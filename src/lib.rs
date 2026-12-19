@@ -75,7 +75,7 @@ use euv::{
     ImageBuffer, InputState, KeyCode, Length, PBR_PSO_VARIANT_ALPHA_BLEND, PBR_PSO_VARIANT_OPAQUE,
     PlatformBackend, PlatformError, PlatformKind, Point, PointerButton, PresentMode,
     PrincipledMaterial3D, QuantizedVertex3D, Rect, RenderBufferPool, RenderConfig, RenderMode,
-    SafeAreaInsets, Size, Style, TextureSlot3D, style,
+    SafeAreaInsets, Signal, Size, Style, TextureSlot3D, style,
 };
 #[cfg(test)]
 use euv::{
@@ -84,7 +84,8 @@ use euv::{
 };
 #[cfg(target_arch = "wasm32")]
 use euv::{
-    KeyEvent, Modifiers, PointerDevice, PointerEvent, ViewportMetrics, WindowEvent, WindowId,
+    KeyEvent, Modifiers, PointerDevice, PointerEvent, ViewportMetrics, WebPlatform, WindowEvent,
+    WindowId,
 };
 #[cfg(target_arch = "wasm32")]
 use js_sys::{Function, Reflect};

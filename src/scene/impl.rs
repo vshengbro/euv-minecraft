@@ -161,9 +161,40 @@ impl MinecraftScene {
             last_frame_instant: Instant::now(),
             last_vp_w: init_w,
             last_vp_h: init_h,
+            safe_area_signal: None,
+            safe_top: 0.0,
             touch_mode,
             touch_ctrl: TouchController::new(),
         }
+    }
+
+    /// Binds the live OS or browser safe-area signal to keep top HUD chrome clear of system bars.
+    ///
+    /// # Arguments
+    ///
+    /// - `Signal<SafeAreaInsets>` - Live signal from `App::safe_area_signal()`.
+    pub fn bind_safe_area_signal(&mut self, sig: Signal<SafeAreaInsets>) {
+        self.set_safe_area_signal(Some(sig));
+    }
+
+    /// Computes effective top inset in logical points, falling back to mobile safe minimums when OS reports zero.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Viewport width in logical points.
+    /// - `f32` - Viewport height in logical points.
+    ///
+    /// # Returns
+    ///
+    /// - `f32` - Sanitized top inset clamped to avoid compressing playable space.
+    pub fn effective_safe_top(&self, vp_w: f32, vp_h: f32) -> f32 {
+        let live: f32 = self
+            .safe_area_signal
+            .as_ref()
+            .map(|sig: &Signal<SafeAreaInsets>| sig.get_untracked().get_top())
+            .filter(|v: &f32| v.is_finite() && *v > 0.0)
+            .unwrap_or(0.0);
+        resolve_safe_top_inset(live, vp_w, vp_h, self.is_touch_active())
     }
 
     /// Returns the currently selected hotbar item.
@@ -1343,6 +1374,7 @@ impl MinecraftScene {
         let biome: BiomeId = self
             .get_world()
             .biome_at(pos[0].floor() as i32, pos[2].floor() as i32);
+        let safe_top: f32 = self.get_safe_top();
         let compact_hud: bool = touch_active || vp_w < 820.0;
         let status_rect: Rect = if compact_hud {
             let line: String = format!(
@@ -1364,10 +1396,11 @@ impl MinecraftScene {
                 (vp_w - 28.0).max(120.0)
             };
             let pw: f32 = (estimate_scene_text_width(&line, fs) + pad_x * 2.0).min(max_w);
-            let r: Rect = Rect::new(10.0, 10.0, pw, ph);
+            let sy: f32 = safe_top + 10.0;
+            let r: Rect = Rect::new(10.0, sy, pw, ph);
             draw_voxel_panel(ctx, r, hud_body, hud_hl, hud_sh, hud_out);
             ctx.draw_text(
-                Point::new(10.0 + pad_x, 10.0 + (ph - fs * 1.25) * 0.5),
+                Point::new(10.0 + pad_x, sy + (ph - fs * 1.25) * 0.5),
                 line,
                 fs,
                 Color::rgba(242, 248, 244, 245),
@@ -1401,16 +1434,17 @@ impl MinecraftScene {
                 .max(estimate_scene_text_width(&line2, f2))
                 + pad_x * 2.0;
             let panel_h: f32 = pad_y * 2.0 + f1 * 1.25 + 6.0 + f2 * 1.25;
-            let r: Rect = Rect::new(14.0, 14.0, panel_w.min(vp_w - 28.0), panel_h);
+            let sy: f32 = safe_top + 14.0;
+            let r: Rect = Rect::new(14.0, sy, panel_w.min(vp_w - 28.0), panel_h);
             draw_voxel_panel(ctx, r, hud_body, hud_hl, hud_sh, hud_out);
             ctx.draw_text(
-                Point::new(14.0 + pad_x, 14.0 + pad_y),
+                Point::new(14.0 + pad_x, sy + pad_y),
                 line1,
                 f1,
                 Color::rgba(246, 250, 246, 248),
             );
             ctx.draw_text(
-                Point::new(14.0 + pad_x, 14.0 + pad_y + f1 * 1.25 + 6.0),
+                Point::new(14.0 + pad_x, sy + pad_y + f1 * 1.25 + 6.0),
                 line2,
                 f2,
                 Color::rgba(202, 214, 208, 240),
@@ -1432,11 +1466,12 @@ impl MinecraftScene {
                 let pw: f32 = estimate_scene_text_width(&label, tf) + 28.0;
                 let ph: f32 = 32.0;
                 let px: f32 = vp_w - pw - 14.0;
+                let py: f32 = safe_top + 14.0;
                 if px > status_rect.get_x() + status_rect.get_width() + 12.0 {
-                    let pill: Rect = Rect::new(px, 14.0, pw, ph);
+                    let pill: Rect = Rect::new(px, py, pw, ph);
                     draw_voxel_panel(ctx, pill, hud_body, hud_hl, hud_sh, hud_out);
                     ctx.draw_text(
-                        Point::new(px + 14.0, 14.0 + (ph - tf * 1.25) * 0.5),
+                        Point::new(px + 14.0, py + (ph - tf * 1.25) * 0.5),
                         label,
                         tf,
                         Color::rgba(255, 242, 186, 250),
@@ -1448,7 +1483,7 @@ impl MinecraftScene {
             let qw: f32 = estimate_scene_text_width(&quest_label, qf) + 26.0;
             let qh: f32 = 28.0;
             let qx: f32 = vp_w - qw - 14.0;
-            let qy: f32 = 54.0;
+            let qy: f32 = safe_top + 54.0;
             if qx > status_rect.get_x() + status_rect.get_width() + 12.0 {
                 let qrect: Rect = Rect::new(qx, qy, qw, qh);
                 let (q_body, q_hl, q_sh): (Color, Color, Color) = if all_done {
@@ -1739,6 +1774,7 @@ impl MinecraftScene {
                 ctx,
                 vp_w,
                 vp_h,
+                safe_top,
                 self.get_touch_ctrl(),
                 self.get_fly_mode(),
                 self.selected_item() == HotbarItem::Bow,
@@ -2118,9 +2154,10 @@ impl GameScene for MinecraftScene {
             }
             let vp_w: f32 = self.get_last_vp_w();
             let vp_h: f32 = self.get_last_vp_h();
+            let safe_top: f32 = self.effective_safe_top(vp_w, vp_h);
             let fly_now: bool = self.get_fly_mode();
             self.get_mut_touch_ctrl()
-                .poll(safe_dt, input, vp_w, vp_h, fly_now)
+                .poll(safe_dt, input, vp_w, vp_h, safe_top, fly_now)
         } else {
             if !self.get_mouse_lock().is_locked() {
                 self.set_bow_drawing(false);
@@ -2535,6 +2572,8 @@ impl GameScene for MinecraftScene {
         let vp_h: f32 = vp.get_height().max(64.0);
         self.set_last_vp_w(vp_w);
         self.set_last_vp_h(vp_h);
+        let top_inset: f32 = self.effective_safe_top(vp_w, vp_h);
+        self.set_safe_top(top_inset);
         let metal_active: bool = ctx.is_direct_gpu_active();
         self.set_using_metal_gpu(metal_active);
         let title_cam: bool = self.is_title_camera();

@@ -153,6 +153,9 @@ pub struct MinecraftScene {
     pub(crate) last_vp_w: f32,
     #[get(type(copy))]
     pub(crate) last_vp_h: f32,
+    pub(crate) safe_area_signal: Option<Signal<SafeAreaInsets>>,
+    #[get(type(copy))]
+    pub(crate) safe_top: f32,
     #[get(type(copy))]
     pub(crate) touch_mode: TouchControlMode,
     pub(crate) touch_ctrl: TouchController,

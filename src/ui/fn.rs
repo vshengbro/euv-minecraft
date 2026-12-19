@@ -221,17 +221,46 @@ pub(crate) fn draw_voxel_close_icon(ctx: &mut GameRenderContext<'_>, r: Rect) {
     ctx.draw_line(Point::new(x1, y0), Point::new(x0, y1), 2.4, fg);
 }
 
+/// Computes the effective top inset in logical points to keep HUD elements below status bars and cutouts.
+///
+/// # Arguments
+///
+/// - `f32` - Live OS or browser top safe-area inset.
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+/// - `bool` - Whether touch/mobile HUD mode is active.
+///
+/// # Returns
+///
+/// - `f32` - Sanitized top safe-area inset clamped to 16% of viewport height.
+pub(crate) fn resolve_safe_top_inset(live_top: f32, vp_w: f32, vp_h: f32, touch: bool) -> f32 {
+    let clean: f32 = if live_top.is_finite() && live_top > 0.0 {
+        live_top
+    } else {
+        0.0
+    };
+    let floor: f32 = if vp_h > vp_w && vp_w < 920.0 {
+        48.0
+    } else if touch || (vp_w >= vp_h && vp_h < 540.0) {
+        28.0
+    } else {
+        0.0
+    };
+    clean.max(floor).min((vp_h.max(240.0) * 0.16).max(0.0))
+}
+
 /// Computes ergonomic mobile touch HUD layout for phone landscape, portrait, and tablet screens.
 ///
 /// # Arguments
 ///
 /// - `f32` - Viewport width in logical points.
 /// - `f32` - Viewport height in logical points.
+/// - `f32` - Effective top safe-area inset in logical points.
 ///
 /// # Returns
 ///
 /// - `TouchHudLayout` - Screen-space bounds for virtual stick, action buttons, and top controls.
-pub(crate) fn compute_touch_hud_layout(vp_w: f32, vp_h: f32) -> TouchHudLayout {
+pub(crate) fn compute_touch_hud_layout(vp_w: f32, vp_h: f32, safe_top: f32) -> TouchHudLayout {
     let compact: bool = vp_w < 680.0 || vp_h < 460.0;
     let (_, bar_y, _, _, _, _): (f32, f32, f32, f32, f32, f32) = compute_hotbar_layout(vp_w, vp_h);
     let safe_x: f32 = if vp_w > vp_h && vp_h < 500.0 {
@@ -242,19 +271,19 @@ pub(crate) fn compute_touch_hud_layout(vp_w: f32, vp_h: f32) -> TouchHudLayout {
     let stick_radius: f32 = if compact { 48.0 } else { 58.0 };
     let bottom_anchor: f32 = (bar_y - 14.0).min(vp_h - stick_radius - 16.0);
     let stick_cx: f32 = safe_x + stick_radius + 10.0;
-    let stick_cy: f32 = (bottom_anchor - stick_radius * 0.68).max(stick_radius + 82.0);
+    let stick_cy: f32 = (bottom_anchor - stick_radius * 0.68).max(stick_radius + safe_top + 82.0);
     let btn_s: f32 = if compact { 50.0 } else { 58.0 };
     let gap: f32 = if compact { 9.0 } else { 12.0 };
     let right_edge: f32 = vp_w - safe_x;
-    let row_bot_y: f32 = (bottom_anchor - btn_s).max(116.0);
-    let row_top_y: f32 = (row_bot_y - btn_s - gap).max(60.0);
+    let row_bot_y: f32 = (bottom_anchor - btn_s).max(safe_top + 116.0);
+    let row_top_y: f32 = (row_bot_y - btn_s - gap).max(safe_top + 60.0);
     let jump_btn: Rect = Rect::new(right_edge - btn_s, row_bot_y, btn_s, btn_s);
     let sneak_btn: Rect = Rect::new(right_edge - btn_s, row_top_y, btn_s, btn_s);
     let use_btn: Rect = Rect::new(jump_btn.get_x() - gap - btn_s, row_bot_y, btn_s, btn_s);
     let attack_btn: Rect = Rect::new(sneak_btn.get_x() - gap - btn_s, row_top_y, btn_s, btn_s);
     let top_s: f32 = if compact { 34.0 } else { 38.0 };
     let top_gap: f32 = 6.0;
-    let top_y: f32 = 10.0;
+    let top_y: f32 = safe_top + 10.0;
     let pause_btn: Rect = Rect::new(right_edge - top_s, top_y, top_s, top_s);
     let inv_btn: Rect = Rect::new(pause_btn.get_x() - top_gap - top_s, top_y, top_s, top_s);
     let camera_btn: Rect = Rect::new(inv_btn.get_x() - top_gap - top_s, top_y, top_s, top_s);
@@ -637,11 +666,12 @@ pub(crate) fn draw_touch_hud(
     ctx: &mut GameRenderContext<'_>,
     vp_w: f32,
     vp_h: f32,
+    safe_top: f32,
     ctrl: &TouchController,
     flying: bool,
     bow_selected: bool,
 ) {
-    let layout: TouchHudLayout = compute_touch_hud_layout(vp_w, vp_h);
+    let layout: TouchHudLayout = compute_touch_hud_layout(vp_w, vp_h, safe_top);
     let center: Point = layout.get_stick_center();
     let rad: f32 = layout.get_stick_radius();
     let stick_active: bool = ctrl.get_active_zone() == TouchZone::Stick;
@@ -1252,7 +1282,9 @@ pub(crate) fn draw_game_menu(
                     state.get_render_radius()
                 );
                 let bw: f32 = estimate_ui_width(&live_badge, 12.0) + 24.0;
-                let badge_rect: Rect = Rect::new(vp_w - bw - 16.0, 14.0, bw, 28.0);
+                let safe_top: f32 =
+                    resolve_safe_top_inset(0.0, vp_w, vp_h, state.get_touch_active());
+                let badge_rect: Rect = Rect::new(vp_w - bw - 16.0, safe_top + 14.0, bw, 28.0);
                 draw_voxel_panel(ctx, badge_rect, stone_body, stone_hl, stone_sh, stone_out);
                 draw_centered_in_rect(
                     ctx,
@@ -1635,7 +1667,8 @@ pub(crate) fn draw_f3_overlay(ctx: &mut GameRenderContext<'_>, vp_w: f32, t: &F3
     let bg: Color = Color::rgba(10, 14, 20, 186);
     let fg: Color = Color::rgba(235, 244, 255, 245);
     let font: f32 = 12.0;
-    let mut y: f32 = 84.0;
+    let safe_top: f32 = resolve_safe_top_inset(0.0, vp_w, 720.0, false);
+    let mut y: f32 = safe_top + 84.0;
     for line in &left_lines {
         let w: f32 = estimate_ui_width(line, font) + 16.0;
         ctx.fill_rect(Rect::new(14.0, y, w.min(vp_w - 28.0), 20.0), bg);

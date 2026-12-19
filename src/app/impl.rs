@@ -79,10 +79,10 @@ impl EuvCraftApp {
             App::new(config)?
         };
         app.set_fps_limit(None);
-        let host: GameEngineHost = GameEngineHost::new(
-            MinecraftScene::create_with_mobile(headless, mobile_preview),
-            FIXED_STEP_SECS,
-        );
+        let mut scene: MinecraftScene =
+            MinecraftScene::create_with_mobile(headless, mobile_preview);
+        scene.bind_safe_area_signal(app.safe_area_signal());
+        let host: GameEngineHost = GameEngineHost::new(scene, FIXED_STEP_SECS);
         app.attach_game_host(host.clone());
         let viewport_style: Style = style! {
             Width::Size(Length::Percent(100.0))
@@ -128,10 +128,9 @@ impl EuvCraftApp {
         ));
         let mut app: App = App::with_platform(config, backend)?;
         app.set_fps_limit(None);
-        let host: GameEngineHost = GameEngineHost::new(
-            MinecraftScene::create_with_mobile(false, true),
-            FIXED_STEP_SECS,
-        );
+        let mut scene: MinecraftScene = MinecraftScene::create_with_mobile(false, true);
+        scene.bind_safe_area_signal(app.safe_area_signal());
+        let host: GameEngineHost = GameEngineHost::new(scene, FIXED_STEP_SECS);
         app.attach_game_host(host.clone());
         let viewport_style: Style = style! {
             Width::Size(Length::Percent(100.0))

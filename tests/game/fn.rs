@@ -444,12 +444,15 @@ fn mobile_responsive_layouts_and_touch_controls_verified() {
         assert!(bx >= 0.0 && bx + bw <= w + 0.5);
         assert!(by >= 0.0 && by + bh <= h + 0.5);
         assert!(slot_sz >= 28.0);
-        let tlay: TouchHudLayout = compute_touch_hud_layout(w, h);
+        let safe_top: f32 = resolve_safe_top_inset(0.0, w, h, true);
+        let tlay: TouchHudLayout = compute_touch_hud_layout(w, h, safe_top);
         assert!(tlay.get_stick_radius() >= 40.0);
         assert!(tlay.get_attack_btn().get_x() + tlay.get_attack_btn().get_width() <= w + 0.5);
         assert!(tlay.get_pause_btn().get_x() + tlay.get_pause_btn().get_width() <= w + 0.5);
+        assert!(tlay.get_pause_btn().get_y() >= safe_top + 9.5);
     }
-    let lay: TouchHudLayout = compute_touch_hud_layout(844.0, 390.0);
+    let safe_top_land: f32 = resolve_safe_top_inset(0.0, 844.0, 390.0, true);
+    let lay: TouchHudLayout = compute_touch_hud_layout(844.0, 390.0, safe_top_land);
     let mut ctrl: TouchController = TouchController::new();
     let mut inp: InputState = InputState::default();
     let c: Point = lay.get_stick_center();
@@ -458,10 +461,10 @@ fn mobile_responsive_layouts_and_touch_controls_verified() {
     let _: bool = inp
         .get_mut_buttons_just_pressed()
         .insert(PointerButton::Primary);
-    let _a0: TouchFrameActions = ctrl.poll(1.0 / 60.0, &inp, 844.0, 390.0, false);
+    let _a0: TouchFrameActions = ctrl.poll(1.0 / 60.0, &inp, 844.0, 390.0, safe_top_land, false);
     inp.begin_frame();
     inp.set_pointer_position(Point::new(c.get_x(), c.get_y() - lay.get_stick_radius()));
-    let a1: TouchFrameActions = ctrl.poll(1.0 / 60.0, &inp, 844.0, 390.0, false);
+    let a1: TouchFrameActions = ctrl.poll(1.0 / 60.0, &inp, 844.0, 390.0, safe_top_land, false);
     assert!(a1.get_stick_y() < -0.8);
     let cfg_mobile: AppConfig = EuvCraftApp::build_config_for(false, true);
     assert_eq!(cfg_mobile.get_window().get_width(), 844);

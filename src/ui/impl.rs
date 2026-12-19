@@ -85,11 +85,12 @@ impl TouchController {
         input: &InputState,
         vp_w: f32,
         vp_h: f32,
+        safe_top: f32,
         flying: bool,
     ) -> TouchFrameActions {
         self.set_clock(self.get_clock() + dt);
         let mut out: TouchFrameActions = TouchFrameActions::default();
-        let layout: TouchHudLayout = compute_touch_hud_layout(vp_w, vp_h);
+        let layout: TouchHudLayout = compute_touch_hud_layout(vp_w, vp_h, safe_top);
         let ptr: Point = input.get_pointer_position();
         let down: bool = input.is_button_down(PointerButton::Primary);
         let just_down: bool = input.is_button_just_pressed(PointerButton::Primary);
