@@ -211,13 +211,6 @@ pub fn euv_minecraft_web_boot() {
     let Some(doc): Option<Document> = win.document() else {
         return;
     };
-    let Ok(Some(el)) = doc.query_selector("#euv-canvas") else {
-        return;
-    };
-    let Ok(canvas) = el.dyn_into::<HtmlCanvasElement>() else {
-        return;
-    };
-    canvas.set_tab_index(0);
     let config: AppConfig = EuvCraftApp::build_config_for(false, false);
     let Ok(mut app) = App::new(config) else {
         return;
@@ -234,6 +227,13 @@ pub fn euv_minecraft_web_boot() {
         Paint::Background(Color::rgb(12, 16, 22))
     };
     app.mount(move || host.mount_viewport(viewport_style));
+    let Ok(Some(el)) = doc.query_selector("canvas") else {
+        return;
+    };
+    let Ok(canvas) = el.dyn_into::<HtmlCanvasElement>() else {
+        return;
+    };
+    canvas.set_tab_index(0);
     WEB_MINECRAFT_APP.with(|slot: &RefCell<Option<App>>| {
         if let Ok(mut guard) = slot.try_borrow_mut() {
             *guard = Some(app);
