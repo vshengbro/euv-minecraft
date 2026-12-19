@@ -153,8 +153,9 @@ jobs:
             --target web \
             --release \
             --package euv-minecraft \
-            --title "EuvCraft" \
+            --app-name "EuvCraft" \
             --out-dir dist/web \
+            --manifest \
             --verify)
           ls -la euv-minecraft/dist/web
 
