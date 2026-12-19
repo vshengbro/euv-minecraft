@@ -518,7 +518,13 @@ impl InfiniteWorld {
             (None, Vec::new());
         let mut world: Self = Self {
             seed,
-            render_radius: if cfg!(target_arch = "wasm32") { 8 } else { 16 },
+            render_radius: if cfg!(any(target_os = "ios", target_os = "android")) {
+                5
+            } else if cfg!(target_arch = "wasm32") {
+                8
+            } else {
+                16
+            },
             chunks: HashMap::new(),
             in_flight: HashSet::new(),
             dirty_chunks: HashSet::new(),

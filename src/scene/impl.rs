@@ -29,16 +29,16 @@ impl MinecraftScene {
         let is_mobile_os: bool = cfg!(any(target_os = "ios", target_os = "android"));
         let preload_r: i32 = if headless {
             1
+        } else if is_mobile_os || mobile_preview {
+            2
         } else if cfg!(target_arch = "wasm32") {
             3
-        } else if mobile_preview || is_mobile_os {
-            6
         } else {
             8
         };
         let mut world: InfiniteWorld = InfiniteWorld::new(WORLD_SEED, preload_r);
         if !headless && (mobile_preview || is_mobile_os) {
-            world.set_render_radius(8);
+            world.set_render_radius(5);
         }
         let spawn: [f32; 3] = world.spawn_position();
         let mut mobs: MobSystem = MobSystem::new(WORLD_SEED);

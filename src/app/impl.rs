@@ -119,7 +119,7 @@ impl EuvCraftApp {
         } else {
             config
                 .get_mut_window()
-                .set_render(RenderConfig::hardware_direct());
+                .set_render(RenderConfig::hardware_direct().with_present_mode(PresentMode::VSync));
         }
         let backend: Box<dyn PlatformBackend> = Box::new(HeadlessPlatform::emulating(
             platform,

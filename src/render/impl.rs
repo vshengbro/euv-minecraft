@@ -248,7 +248,8 @@ impl GpuVoxelRenderer {
     ///
     /// - `&InfiniteWorld` - World containing loaded chunks.
     /// - `[f32; 3]` - Current camera eye position for nearest-first meshing priority.
-    fn sync_chunk_meshes(&mut self, world: &InfiniteWorld, eye: [f32; 3]) {
+    /// - `bool` - Whether mobile OS or compact phone viewport meshing budgets apply.
+    fn sync_chunk_meshes(&mut self, world: &InfiniteWorld, eye: [f32; 3], is_mobile_vp: bool) {
         let world_chunk_count: usize = world.get_chunks().len();
         let scan_cd: u8 = self.get_chunk_scan_cooldown().saturating_sub(1);
         self.set_chunk_scan_cooldown(scan_cd);
@@ -290,17 +291,29 @@ impl GpuVoxelRenderer {
                 self.set_last_sort_chunk(cam_chunk);
                 self.set_has_sort_chunk(true);
             }
-            #[cfg(target_arch = "wasm32")]
-            let budget: usize = if self.get_packed_entries().is_empty() {
-                WASM_FIRST_MESH_BUDGET
+            let budget: usize = if is_mobile_vp {
+                if self.get_packed_entries().is_empty() {
+                    MOBILE_FIRST_MESH_BUDGET
+                } else {
+                    MOBILE_STREAM_MESH_BUDGET
+                }
             } else {
-                WASM_STREAM_MESH_BUDGET
-            };
-            #[cfg(not(target_arch = "wasm32"))]
-            let budget: usize = if self.get_packed_entries().is_empty() {
-                NATIVE_FIRST_MESH_BUDGET
-            } else {
-                NATIVE_STREAM_MESH_BUDGET
+                #[cfg(target_arch = "wasm32")]
+                {
+                    if self.get_packed_entries().is_empty() {
+                        WASM_FIRST_MESH_BUDGET
+                    } else {
+                        WASM_STREAM_MESH_BUDGET
+                    }
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    if self.get_packed_entries().is_empty() {
+                        NATIVE_FIRST_MESH_BUDGET
+                    } else {
+                        NATIVE_STREAM_MESH_BUDGET
+                    }
+                }
             };
             let mut batch_jobs: Vec<(ChunkCoord, LightSnapshot)> = Vec::with_capacity(budget);
             while batch_jobs.len() < budget {
@@ -470,10 +483,12 @@ impl GpuVoxelRenderer {
         let rig: CameraRig = params.get_rig();
         let eye: [f32; 3] = rig.get_eye();
         let lights_forced: bool = self.get_force_repack();
-        self.sync_chunk_meshes(world, eye);
-        let scale: f32 = ctx.scale_factor();
         let vp_w: f32 = params.get_vp_w();
         let vp_h: f32 = params.get_vp_h();
+        let is_mobile_vp: bool =
+            cfg!(any(target_os = "ios", target_os = "android")) || vp_w.min(vp_h) < 600.0;
+        self.sync_chunk_meshes(world, eye, is_mobile_vp);
+        let scale: f32 = ctx.scale_factor();
         let (target_w, target_h): (u32, u32) = resolve_render_target_dims(vp_w, vp_h, scale);
         let aspect: f32 = (target_w as f32 / target_h.max(1) as f32).max(0.1);
         let view_proj: [f32; 16] = build_view_proj(

@@ -27,6 +27,14 @@ pub(crate) const REPACK_STREAMING_COOLDOWN: u8 = 24;
 pub(crate) const LIGHT_REFRESH_DIST_SQ: f32 = 1.5 * 1.5;
 /// Elapsed seconds threshold (10Hz) that triggers a dynamic light refresh.
 pub(crate) const LIGHT_REFRESH_INTERVAL: f32 = 0.10;
+/// Maximum display scale factor applied to mobile phone 3D render targets.
+pub(crate) const MOBILE_MAX_RENDER_SCALE: f32 = 1.0;
+/// Maximum total pixel budget (960x540) for mobile phone 3D render targets.
+pub(crate) const MOBILE_MAX_RENDER_PIXELS: f32 = 960.0 * 540.0;
+/// Initial chunk meshing budget per frame on mobile OS / phone viewports.
+pub(crate) const MOBILE_FIRST_MESH_BUDGET: usize = 16;
+/// Streaming chunk meshing budget per frame on mobile OS / phone viewports.
+pub(crate) const MOBILE_STREAM_MESH_BUDGET: usize = 2;
 /// Maximum display scale factor applied to WebAssembly 3D render targets.
 #[cfg(target_arch = "wasm32")]
 pub(crate) const WASM_MAX_RENDER_SCALE: f32 = 1.5;
