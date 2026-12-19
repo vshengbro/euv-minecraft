@@ -29,10 +29,10 @@ pub(crate) const LIGHT_REFRESH_DIST_SQ: f32 = 1.5 * 1.5;
 pub(crate) const LIGHT_REFRESH_INTERVAL: f32 = 0.10;
 /// Maximum display scale factor applied to WebAssembly 3D render targets.
 #[cfg(target_arch = "wasm32")]
-pub(crate) const WASM_MAX_RENDER_SCALE: f32 = 1.25;
-/// Maximum total pixel budget (1080p) for WebAssembly 3D render targets.
+pub(crate) const WASM_MAX_RENDER_SCALE: f32 = 1.5;
+/// Maximum total pixel budget (2560x1600) for WebAssembly 3D render targets.
 #[cfg(target_arch = "wasm32")]
-pub(crate) const WASM_MAX_RENDER_PIXELS: f32 = 1920.0 * 1080.0;
+pub(crate) const WASM_MAX_RENDER_PIXELS: f32 = 2560.0 * 1600.0;
 /// Maximum display scale factor applied to native desktop 3D render targets.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const NATIVE_MAX_RENDER_SCALE: f32 = 2.0;

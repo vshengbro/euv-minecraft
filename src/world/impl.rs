@@ -518,7 +518,7 @@ impl InfiniteWorld {
             (None, Vec::new());
         let mut world: Self = Self {
             seed,
-            render_radius: if cfg!(target_arch = "wasm32") { 6 } else { 16 },
+            render_radius: if cfg!(target_arch = "wasm32") { 8 } else { 16 },
             chunks: HashMap::new(),
             in_flight: HashSet::new(),
             dirty_chunks: HashSet::new(),
@@ -528,7 +528,7 @@ impl InfiniteWorld {
             res_rx,
             workers,
         };
-        let max_preload: i32 = if cfg!(target_arch = "wasm32") { 3 } else { 12 };
+        let max_preload: i32 = if cfg!(target_arch = "wasm32") { 4 } else { 12 };
         let r: i32 = preload_radius.clamp(1, max_preload);
         let mut initial_coords: Vec<ChunkCoord> = Vec::new();
         for dz in -r..=r {

@@ -30,7 +30,7 @@ impl MinecraftScene {
         let preload_r: i32 = if headless {
             1
         } else if cfg!(target_arch = "wasm32") {
-            2
+            3
         } else if mobile_preview || is_mobile_os {
             6
         } else {
