@@ -567,14 +567,15 @@ impl CommandBar {
     /// - `&mut GameRenderContext<'_>` - Active frame render context.
     /// - `f32` - Viewport width in logical points.
     /// - `f32` - Viewport height in logical points.
-    pub fn draw(&self, ctx: &mut GameRenderContext<'_>, vp_w: f32, vp_h: f32) {
+    /// - `f32` - Effective top safe-area inset in logical points.
+    pub fn draw(&self, ctx: &mut GameRenderContext<'_>, vp_w: f32, vp_h: f32, safe_top: f32) {
         let stone_out: Color = Color::rgba(14, 16, 18, 248);
         if self.get_toast_timer() > 0.0 && !self.get_toast_text().is_empty() {
             let msg: &String = self.get_toast_text();
             let f: f32 = if vp_w < 680.0 { 11.5 } else { 13.0 };
             let w: f32 = (estimate_ui_width(msg, f) + 28.0).min(vp_w - 24.0);
             let x: f32 = (vp_w - w) * 0.5;
-            let y: f32 = if vp_h < 480.0 { 48.0 } else { 58.0 };
+            let y: f32 = safe_top + if vp_w < 680.0 { 52.0 } else { 66.0 };
             draw_voxel_panel(
                 ctx,
                 Rect::new(x, y, w, 28.0),

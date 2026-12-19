@@ -269,7 +269,8 @@ pub(crate) fn compute_touch_hud_layout(vp_w: f32, vp_h: f32, safe_top: f32) -> T
         14.0
     };
     let stick_radius: f32 = if compact { 48.0 } else { 58.0 };
-    let bottom_anchor: f32 = (bar_y - 14.0).min(vp_h - stick_radius - 16.0);
+    let bottom_clear: f32 = if vp_w < 600.0 { 56.0 } else { 14.0 };
+    let bottom_anchor: f32 = (bar_y - bottom_clear).min(vp_h - stick_radius - 16.0);
     let stick_cx: f32 = safe_x + stick_radius + 10.0;
     let stick_cy: f32 = (bottom_anchor - stick_radius * 0.68).max(stick_radius + safe_top + 82.0);
     let btn_s: f32 = if compact { 50.0 } else { 58.0 };

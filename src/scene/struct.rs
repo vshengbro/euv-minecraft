@@ -149,6 +149,9 @@ pub struct MinecraftScene {
     #[cfg(not(target_arch = "wasm32"))]
     #[get(type(copy))]
     pub(crate) last_frame_instant: Instant,
+    #[cfg(target_arch = "wasm32")]
+    #[get(type(copy))]
+    pub(crate) last_frame_ms: f64,
     #[get(type(copy))]
     pub(crate) last_vp_w: f32,
     #[get(type(copy))]

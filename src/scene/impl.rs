@@ -159,6 +159,8 @@ impl MinecraftScene {
             last_render_stats: RenderStats::default(),
             #[cfg(not(target_arch = "wasm32"))]
             last_frame_instant: Instant::now(),
+            #[cfg(target_arch = "wasm32")]
+            last_frame_ms: 0.0,
             last_vp_w: init_w,
             last_vp_h: init_h,
             safe_area_signal: None,
@@ -1391,7 +1393,7 @@ impl MinecraftScene {
             let pad_x: f32 = 10.0;
             let ph: f32 = 28.0;
             let max_w: f32 = if touch_active {
-                (vp_w - 220.0).max(120.0)
+                (vp_w - 180.0).max(120.0)
             } else {
                 (vp_w - 28.0).max(120.0)
             };
@@ -1625,9 +1627,9 @@ impl MinecraftScene {
                         );
                     }
                 }
-                vitals_top_y = oxy_y - 6.0;
+                vitals_top_y = oxy_y - 8.0;
             } else {
-                vitals_top_y = stat_y - 6.0;
+                vitals_top_y = stat_y - 10.0;
             }
         }
         let sel_item: HotbarItem = self.selected_item();
@@ -2567,6 +2569,21 @@ impl GameScene for MinecraftScene {
                 self.set_fps(self.get_fps() * 0.90 + inst_fps * 0.10);
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        {
+            if let Some(perf) = window().and_then(|w: Window| w.performance()) {
+                let now_ms: f64 = perf.now();
+                let prev_ms: f64 = self.get_last_frame_ms();
+                self.set_last_frame_ms(now_ms);
+                if prev_ms > 0.0 && now_ms > prev_ms {
+                    let elapsed: f32 = ((now_ms - prev_ms) / 1000.0) as f32;
+                    if elapsed > 1e-4 && elapsed < 1.0 {
+                        let inst_fps: f32 = 1.0 / elapsed;
+                        self.set_fps(self.get_fps() * 0.90 + inst_fps * 0.10);
+                    }
+                }
+            }
+        }
         let vp: Size = ctx.viewport_size();
         let vp_w: f32 = vp.get_width().max(64.0);
         let vp_h: f32 = vp.get_height().max(64.0);
@@ -2695,6 +2712,7 @@ impl GameScene for MinecraftScene {
             draw_game_menu(ctx, vp_w, vp_h, self.get_last_pointer(), &snap);
         }
         self.get_inventory_ui().draw(ctx, vp_w, vp_h);
-        self.get_command_bar().draw(ctx, vp_w, vp_h);
+        self.get_command_bar()
+            .draw(ctx, vp_w, vp_h, self.get_safe_top());
     }
 }
