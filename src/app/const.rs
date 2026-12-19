@@ -1,0 +1,12 @@
+pub(crate) const APP_WINDOW_TITLE: &str = "EuvCraft 1.21+ 樱花镜湖写实PBR无限世界版 - 我的世界";
+pub(crate) const APP_WINDOW_WIDTH: u32 = 1280;
+pub(crate) const APP_WINDOW_HEIGHT: u32 = 720;
+pub(crate) const APP_MIN_WIDTH: u32 = 360;
+pub(crate) const APP_MIN_HEIGHT: u32 = 360;
+pub(crate) const MOBILE_PREVIEW_WIDTH: u32 = 844;
+pub(crate) const MOBILE_PREVIEW_HEIGHT: u32 = 390;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const HEADLESS_FLAG: &str = "--headless";
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const MOBILE_FLAG: &str = "--mobile";
+pub(crate) const FIXED_STEP_SECS: f32 = 1.0 / 60.0;

@@ -1,0 +1,1970 @@
+use super::*;
+
+/// Returns whether the current viewport or build target should be treated as a mobile form factor.
+///
+/// # Arguments
+///
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+///
+/// # Returns
+///
+/// - `bool` - `true` on iOS/Android targets or compact mobile/tablet viewports.
+pub(crate) fn is_mobile_viewport(vp_w: f32, vp_h: f32) -> bool {
+    cfg!(any(target_os = "ios", target_os = "android")) || vp_w <= 960.0 || vp_h <= 560.0
+}
+
+/// Resolves whether the mobile touch HUD and touch look/move controls are currently active.
+///
+/// # Arguments
+///
+/// - `TouchControlMode` - User-configured touch mode preference.
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+///
+/// # Returns
+///
+/// - `bool` - `true` when touch controls should be active.
+pub(crate) fn resolve_touch_active(mode: TouchControlMode, vp_w: f32, vp_h: f32) -> bool {
+    match mode {
+        TouchControlMode::Auto => is_mobile_viewport(vp_w, vp_h),
+        TouchControlMode::Enabled => true,
+        TouchControlMode::Disabled => false,
+    }
+}
+
+/// Checks whether a 2D point lies inside a rectangle.
+///
+/// # Arguments
+///
+/// - `Point` - Pointer position in logical viewport coordinates.
+/// - `Rect` - Target bounding rectangle.
+///
+/// # Returns
+///
+/// - `bool` - `true` when the point is inside the rectangle.
+pub(crate) fn point_in_rect(pt: Point, r: Rect) -> bool {
+    let x: f32 = pt.get_x();
+    let y: f32 = pt.get_y();
+    let rx: f32 = r.get_x();
+    let ry: f32 = r.get_y();
+    x >= rx && x <= rx + r.get_width() && y >= ry && y <= ry + r.get_height()
+}
+
+/// Computes responsive bottom hotbar geometry for desktop, tablet, and phone viewports.
+///
+/// # Arguments
+///
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+///
+/// # Returns
+///
+/// - `(f32, f32, f32, f32, f32, f32)` - `(bar_x, bar_y, bar_w, bar_h, slot_size, slot_gap)`.
+pub(crate) fn compute_hotbar_layout(vp_w: f32, vp_h: f32) -> (f32, f32, f32, f32, f32, f32) {
+    let compact: bool = vp_w < 680.0 || vp_h < 480.0;
+    let max_bar_w: f32 = (vp_w - 20.0).max(240.0);
+    let slot_gap: f32 = if compact { 3.5 } else { 6.0 };
+    let pad: f32 = if compact { 10.0 } else { 16.0 };
+    let raw_slot: f32 = ((max_bar_w - pad - 8.0 * slot_gap) / 9.0).floor();
+    let slot_size: f32 = raw_slot.clamp(28.0, if compact { 38.0 } else { 48.0 });
+    let bar_w: f32 = 9.0 * slot_size + 8.0 * slot_gap + pad;
+    let bar_h: f32 = slot_size + pad;
+    let bar_x: f32 = (vp_w - bar_w) * 0.5;
+    let bottom_margin: f32 = if compact { 10.0 } else { 16.0 };
+    let bar_y: f32 = vp_h - bar_h - bottom_margin;
+    (bar_x, bar_y, bar_w, bar_h, slot_size, slot_gap)
+}
+
+/// Hit-tests a pointer coordinate against the 9 bottom hotbar slots.
+///
+/// # Arguments
+///
+/// - `Point` - Pointer position in logical viewport coordinates.
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+///
+/// # Returns
+///
+/// - `Option<usize>` - Matched slot index in `0..9`.
+pub(crate) fn hit_test_hotbar_slot(ptr: Point, vp_w: f32, vp_h: f32) -> Option<usize> {
+    let (bar_x, bar_y, bar_w, bar_h, slot_size, slot_gap): (f32, f32, f32, f32, f32, f32) =
+        compute_hotbar_layout(vp_w, vp_h);
+    let pad_half: f32 = (bar_h - slot_size) * 0.5;
+    if !point_in_rect(ptr, Rect::new(bar_x, bar_y, bar_w, bar_h)) {
+        return None;
+    }
+    for idx in 0..9_usize {
+        let sx: f32 = bar_x + pad_half + idx as f32 * (slot_size + slot_gap);
+        let sy: f32 = bar_y + pad_half;
+        if point_in_rect(ptr, Rect::new(sx, sy, slot_size, slot_size)) {
+            return Some(idx);
+        }
+    }
+    None
+}
+
+/// Draws a Minecraft-style 3D beveled voxel panel with crisp stone/wood highlights and corner rivets.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Panel bounding rectangle.
+/// - `Color` - Main stone or wood face fill color.
+/// - `Color` - Top and left raised highlight bevel color.
+/// - `Color` - Bottom and right shadow bevel color.
+/// - `Color` - Outer obsidian border color.
+pub(crate) fn draw_voxel_panel(
+    ctx: &mut GameRenderContext<'_>,
+    r: Rect,
+    body: Color,
+    top_hl: Color,
+    bot_sh: Color,
+    outline: Color,
+) {
+    let x: f32 = r.get_x();
+    let y: f32 = r.get_y();
+    let w: f32 = r.get_width();
+    let h: f32 = r.get_height();
+    let b: f32 = 2.0;
+    ctx.fill_rect(r, body);
+    ctx.fill_rect(Rect::new(x + b, y + b, (w - b * 2.0).max(0.0), b), top_hl);
+    ctx.fill_rect(Rect::new(x + b, y + b, b, (h - b * 2.0).max(0.0)), top_hl);
+    ctx.fill_rect(
+        Rect::new(x + b, y + h - b * 2.0, (w - b * 2.0).max(0.0), b),
+        bot_sh,
+    );
+    ctx.fill_rect(
+        Rect::new(x + w - b * 2.0, y + b, b, (h - b * 2.0).max(0.0)),
+        bot_sh,
+    );
+    ctx.stroke_rect(r, b, outline);
+    if w >= 48.0 && h >= 48.0 {
+        let rv: f32 = 3.0;
+        let off: f32 = 5.0;
+        ctx.fill_rect(Rect::new(x + off, y + off, rv, rv), bot_sh);
+        ctx.fill_rect(Rect::new(x + w - off - rv, y + off, rv, rv), bot_sh);
+        ctx.fill_rect(Rect::new(x + off, y + h - off - rv, rv, rv), top_hl);
+        ctx.fill_rect(
+            Rect::new(x + w - off - rv, y + h - off - rv, rv, rv),
+            top_hl,
+        );
+    }
+}
+
+/// Draws a recessed Minecraft inventory or hotbar slot well with optional selected highlight frame.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Slot bounding rectangle.
+/// - `bool` - Whether this slot is currently selected.
+/// - `Color` - Inner recessed background color.
+pub(crate) fn draw_voxel_slot(
+    ctx: &mut GameRenderContext<'_>,
+    r: Rect,
+    selected: bool,
+    fill_col: Color,
+) {
+    let x: f32 = r.get_x();
+    let y: f32 = r.get_y();
+    let w: f32 = r.get_width();
+    let h: f32 = r.get_height();
+    let b: f32 = 1.5;
+    ctx.fill_rect(r, fill_col);
+    ctx.fill_rect(Rect::new(x, y, w, b), Color::rgba(14, 16, 20, 232));
+    ctx.fill_rect(Rect::new(x, y, b, h), Color::rgba(14, 16, 20, 232));
+    ctx.fill_rect(
+        Rect::new(x, y + h - b, w, b),
+        Color::rgba(128, 134, 144, 148),
+    );
+    ctx.fill_rect(
+        Rect::new(x + w - b, y, b, h),
+        Color::rgba(128, 134, 144, 148),
+    );
+    if selected {
+        ctx.stroke_rect(
+            Rect::new(x - 1.5, y - 1.5, w + 3.0, h + 3.0),
+            2.5,
+            Color::rgba(245, 248, 242, 255),
+        );
+        ctx.stroke_rect(
+            Rect::new(x + 1.0, y + 1.0, (w - 2.0).max(2.0), (h - 2.0).max(2.0)),
+            1.5,
+            Color::rgba(92, 198, 66, 245),
+        );
+    }
+}
+
+/// Draws a redstone-block beveled close button with a crisp geometric X icon (no text).
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Close button bounding rectangle.
+pub(crate) fn draw_voxel_close_icon(ctx: &mut GameRenderContext<'_>, r: Rect) {
+    draw_voxel_panel(
+        ctx,
+        r,
+        Color::rgba(164, 48, 48, 242),
+        Color::rgba(222, 108, 104, 230),
+        Color::rgba(98, 24, 24, 245),
+        Color::rgba(18, 14, 16, 250),
+    );
+    let pad: f32 = (r.get_width() * 0.28).max(5.0);
+    let x0: f32 = r.get_x() + pad;
+    let y0: f32 = r.get_y() + pad;
+    let x1: f32 = r.get_x() + r.get_width() - pad;
+    let y1: f32 = r.get_y() + r.get_height() - pad;
+    let fg: Color = Color::rgba(252, 246, 242, 255);
+    ctx.draw_line(Point::new(x0, y0), Point::new(x1, y1), 2.4, fg);
+    ctx.draw_line(Point::new(x1, y0), Point::new(x0, y1), 2.4, fg);
+}
+
+/// Computes ergonomic mobile touch HUD layout for phone landscape, portrait, and tablet screens.
+///
+/// # Arguments
+///
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+///
+/// # Returns
+///
+/// - `TouchHudLayout` - Screen-space bounds for virtual stick, action buttons, and top controls.
+pub(crate) fn compute_touch_hud_layout(vp_w: f32, vp_h: f32) -> TouchHudLayout {
+    let compact: bool = vp_w < 680.0 || vp_h < 460.0;
+    let (_, bar_y, _, _, _, _): (f32, f32, f32, f32, f32, f32) = compute_hotbar_layout(vp_w, vp_h);
+    let safe_x: f32 = if vp_w > vp_h && vp_h < 500.0 {
+        24.0
+    } else {
+        14.0
+    };
+    let stick_radius: f32 = if compact { 48.0 } else { 58.0 };
+    let bottom_anchor: f32 = (bar_y - 14.0).min(vp_h - stick_radius - 16.0);
+    let stick_cx: f32 = safe_x + stick_radius + 10.0;
+    let stick_cy: f32 = (bottom_anchor - stick_radius * 0.68).max(stick_radius + 82.0);
+    let btn_s: f32 = if compact { 50.0 } else { 58.0 };
+    let gap: f32 = if compact { 9.0 } else { 12.0 };
+    let right_edge: f32 = vp_w - safe_x;
+    let row_bot_y: f32 = (bottom_anchor - btn_s).max(116.0);
+    let row_top_y: f32 = (row_bot_y - btn_s - gap).max(60.0);
+    let jump_btn: Rect = Rect::new(right_edge - btn_s, row_bot_y, btn_s, btn_s);
+    let sneak_btn: Rect = Rect::new(right_edge - btn_s, row_top_y, btn_s, btn_s);
+    let use_btn: Rect = Rect::new(jump_btn.get_x() - gap - btn_s, row_bot_y, btn_s, btn_s);
+    let attack_btn: Rect = Rect::new(sneak_btn.get_x() - gap - btn_s, row_top_y, btn_s, btn_s);
+    let top_s: f32 = if compact { 34.0 } else { 38.0 };
+    let top_gap: f32 = 6.0;
+    let top_y: f32 = 10.0;
+    let pause_btn: Rect = Rect::new(right_edge - top_s, top_y, top_s, top_s);
+    let inv_btn: Rect = Rect::new(pause_btn.get_x() - top_gap - top_s, top_y, top_s, top_s);
+    let camera_btn: Rect = Rect::new(inv_btn.get_x() - top_gap - top_s, top_y, top_s, top_s);
+    let page_btn: Rect = Rect::new(camera_btn.get_x() - top_gap - top_s, top_y, top_s, top_s);
+    TouchHudLayout {
+        stick_center: Point::new(stick_cx, stick_cy),
+        stick_radius,
+        jump_btn,
+        sneak_btn,
+        attack_btn,
+        use_btn,
+        pause_btn,
+        inv_btn,
+        camera_btn,
+        page_btn,
+    }
+}
+
+/// Draws the beveled Minecraft Bedrock-style translucent stone base of an icon-only touch pad.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Touch button bounding rectangle.
+/// - `bool` - Whether the button is currently pressed or latched.
+/// - `bool` - Whether the button uses warm emerald/oak accent emphasis.
+fn draw_touch_pad_base(ctx: &mut GameRenderContext<'_>, r: Rect, active: bool, accent: bool) {
+    let body: Color = if active {
+        if accent {
+            Color::rgba(72, 154, 48, 224)
+        } else {
+            Color::rgba(92, 102, 114, 218)
+        }
+    } else if accent {
+        Color::rgba(46, 56, 44, 174)
+    } else {
+        Color::rgba(36, 40, 46, 168)
+    };
+    let top_hl: Color = if active {
+        if accent {
+            Color::rgba(146, 232, 112, 235)
+        } else {
+            Color::rgba(184, 196, 210, 220)
+        }
+    } else if accent {
+        Color::rgba(116, 178, 96, 165)
+    } else {
+        Color::rgba(156, 164, 174, 132)
+    };
+    let bot_sh: Color = if active {
+        Color::rgba(22, 46, 18, 225)
+    } else {
+        Color::rgba(16, 18, 22, 198)
+    };
+    let outline: Color = Color::rgba(12, 14, 18, 228);
+    draw_voxel_panel(ctx, r, body, top_hl, bot_sh, outline);
+}
+
+/// Draws a crisp upward jump or double-chevron creative ascend icon inside a touch pad.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Touch button bounding rectangle.
+/// - `bool` - Whether creative flight double-chevron style is active.
+/// - `Color` - Foreground icon color.
+fn draw_icon_arrow_up(ctx: &mut GameRenderContext<'_>, r: Rect, double: bool, fg: Color) {
+    let cx: f32 = r.get_x() + r.get_width() * 0.5;
+    let cy: f32 = r.get_y() + r.get_height() * 0.5;
+    let s: f32 = r.get_width().min(r.get_height()) * 0.25;
+    if double {
+        ctx.fill_triangle(
+            Point::new(cx, cy - s * 1.15),
+            Point::new(cx - s, cy - s * 0.15),
+            Point::new(cx + s, cy - s * 0.15),
+            fg,
+        );
+        ctx.fill_triangle(
+            Point::new(cx, cy - s * 0.05),
+            Point::new(cx - s, cy + s * 0.95),
+            Point::new(cx + s, cy + s * 0.95),
+            fg,
+        );
+    } else {
+        ctx.fill_triangle(
+            Point::new(cx, cy - s * 1.05),
+            Point::new(cx - s * 1.05, cy + s * 0.10),
+            Point::new(cx + s * 1.05, cy + s * 0.10),
+            fg,
+        );
+        let sw: f32 = (s * 0.62).max(4.0);
+        ctx.fill_rect(Rect::new(cx - sw * 0.5, cy + s * 0.05, sw, s * 0.95), fg);
+    }
+}
+
+/// Draws a crisp sneak-crouch or double-chevron creative descend icon inside a touch pad.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Touch button bounding rectangle.
+/// - `bool` - Whether creative flight double-chevron style is active.
+/// - `Color` - Foreground icon color.
+fn draw_icon_sneak_down(ctx: &mut GameRenderContext<'_>, r: Rect, double: bool, fg: Color) {
+    let cx: f32 = r.get_x() + r.get_width() * 0.5;
+    let cy: f32 = r.get_y() + r.get_height() * 0.5;
+    let s: f32 = r.get_width().min(r.get_height()) * 0.25;
+    if double {
+        ctx.fill_triangle(
+            Point::new(cx, cy + s * 1.15),
+            Point::new(cx - s, cy + s * 0.15),
+            Point::new(cx + s, cy + s * 0.15),
+            fg,
+        );
+        ctx.fill_triangle(
+            Point::new(cx, cy + s * 0.05),
+            Point::new(cx - s, cy - s * 0.95),
+            Point::new(cx + s, cy - s * 0.95),
+            fg,
+        );
+    } else {
+        ctx.fill_triangle(
+            Point::new(cx, cy - s * 0.85),
+            Point::new(cx - s * 0.85, cy),
+            Point::new(cx + s * 0.85, cy),
+            fg,
+        );
+        ctx.fill_triangle(
+            Point::new(cx, cy + s * 0.85),
+            Point::new(cx - s * 0.85, cy),
+            Point::new(cx + s * 0.85, cy),
+            fg,
+        );
+        ctx.fill_rect(
+            Rect::new(cx - s * 0.28, cy - s * 0.28, s * 0.56, s * 0.56),
+            Color::rgba(28, 32, 38, 220),
+        );
+    }
+}
+
+/// Draws a crisp pixel-craft pickaxe icon for the mine/attack touch pad.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Touch button bounding rectangle.
+/// - `bool` - Whether the button is actively pressed.
+fn draw_icon_pickaxe(ctx: &mut GameRenderContext<'_>, r: Rect, active: bool) {
+    let cx: f32 = r.get_x() + r.get_width() * 0.5;
+    let cy: f32 = r.get_y() + r.get_height() * 0.5;
+    let s: f32 = r.get_width().min(r.get_height()) * 0.30;
+    let shaft: Color = if active {
+        Color::rgba(232, 188, 126, 255)
+    } else {
+        Color::rgba(196, 146, 86, 245)
+    };
+    let head: Color = if active {
+        Color::rgba(146, 252, 255, 255)
+    } else {
+        Color::rgba(92, 228, 236, 248)
+    };
+    ctx.draw_line(
+        Point::new(cx - s * 0.85, cy + s * 0.85),
+        Point::new(cx + s * 0.55, cy - s * 0.55),
+        3.4,
+        shaft,
+    );
+    ctx.draw_line(
+        Point::new(cx - s * 0.45, cy - s * 0.85),
+        Point::new(cx + s * 0.55, cy - s * 0.55),
+        4.2,
+        head,
+    );
+    ctx.draw_line(
+        Point::new(cx + s * 0.85, cy + s * 0.45),
+        Point::new(cx + s * 0.55, cy - s * 0.55),
+        4.2,
+        head,
+    );
+    ctx.fill_rect(
+        Rect::new(cx + s * 0.34, cy - s * 0.76, s * 0.42, s * 0.42),
+        Color::rgba(218, 255, 255, 255),
+    );
+}
+
+/// Draws a crisp 3D isometric voxel block icon for the place/use touch pad.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Touch button bounding rectangle.
+/// - `bool` - Whether the button is actively pressed.
+fn draw_icon_place_cube(ctx: &mut GameRenderContext<'_>, r: Rect, active: bool) {
+    let cx: f32 = r.get_x() + r.get_width() * 0.5;
+    let cy: f32 = r.get_y() + r.get_height() * 0.52;
+    let s: f32 = r.get_width().min(r.get_height()) * 0.28;
+    let top_c: Color = if active {
+        Color::rgba(156, 242, 114, 255)
+    } else {
+        Color::rgba(120, 212, 86, 250)
+    };
+    let left_c: Color = Color::rgba(168, 124, 78, 248);
+    let right_c: Color = Color::rgba(122, 88, 54, 248);
+    let top_p: Point = Point::new(cx, cy - s * 1.05);
+    let mid_p: Point = Point::new(cx, cy - s * 0.08);
+    let left_t: Point = Point::new(cx - s * 0.95, cy - s * 0.56);
+    let right_t: Point = Point::new(cx + s * 0.95, cy - s * 0.56);
+    let left_b: Point = Point::new(cx - s * 0.95, cy + s * 0.52);
+    let right_b: Point = Point::new(cx + s * 0.95, cy + s * 0.52);
+    let bot_p: Point = Point::new(cx, cy + s * 1.0);
+    ctx.fill_triangle(top_p, left_t, mid_p, top_c);
+    ctx.fill_triangle(top_p, mid_p, right_t, top_c);
+    ctx.fill_triangle(left_t, left_b, mid_p, left_c);
+    ctx.fill_triangle(left_b, bot_p, mid_p, left_c);
+    ctx.fill_triangle(right_t, mid_p, right_b, right_c);
+    ctx.fill_triangle(right_b, mid_p, bot_p, right_c);
+    let edge: Color = Color::rgba(20, 24, 20, 210);
+    ctx.draw_line(top_p, left_t, 1.3, edge);
+    ctx.draw_line(top_p, right_t, 1.3, edge);
+    ctx.draw_line(left_t, left_b, 1.3, edge);
+    ctx.draw_line(right_t, right_b, 1.3, edge);
+    ctx.draw_line(left_b, bot_p, 1.3, edge);
+    ctx.draw_line(right_b, bot_p, 1.3, edge);
+}
+
+/// Draws a crisp bow-and-arrow vector icon for the touch bow-charge pad.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Touch button bounding rectangle.
+/// - `bool` - Whether the bow is currently being drawn.
+fn draw_icon_bow(ctx: &mut GameRenderContext<'_>, r: Rect, active: bool) {
+    let cx: f32 = r.get_x() + r.get_width() * 0.5;
+    let cy: f32 = r.get_y() + r.get_height() * 0.5;
+    let s: f32 = r.get_width().min(r.get_height()) * 0.30;
+    let wood: Color = Color::rgba(204, 152, 86, 250);
+    let string_c: Color = Color::rgba(236, 236, 230, 235);
+    let tip_c: Color = if active {
+        Color::rgba(255, 224, 96, 255)
+    } else {
+        Color::rgba(232, 242, 248, 248)
+    };
+    let top_tip: Point = Point::new(cx - s * 0.25, cy - s * 0.92);
+    let mid_limb: Point = Point::new(cx + s * 0.65, cy);
+    let bot_tip: Point = Point::new(cx - s * 0.25, cy + s * 0.92);
+    let pull_x: f32 = if active { cx - s * 0.85 } else { cx - s * 0.32 };
+    ctx.draw_line(top_tip, mid_limb, 3.2, wood);
+    ctx.draw_line(mid_limb, bot_tip, 3.2, wood);
+    ctx.draw_line(top_tip, Point::new(pull_x, cy), 1.6, string_c);
+    ctx.draw_line(Point::new(pull_x, cy), bot_tip, 1.6, string_c);
+    ctx.draw_line(
+        Point::new(pull_x, cy),
+        Point::new(cx + s * 0.95, cy),
+        2.2,
+        tip_c,
+    );
+    ctx.fill_triangle(
+        Point::new(cx + s * 1.05, cy),
+        Point::new(cx + s * 0.55, cy - s * 0.34),
+        Point::new(cx + s * 0.55, cy + s * 0.34),
+        tip_c,
+    );
+}
+
+/// Draws a crisp dual-bar pause icon (`||`) inside a top quick button.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Button bounding rectangle.
+/// - `Color` - Foreground icon color.
+fn draw_icon_pause(ctx: &mut GameRenderContext<'_>, r: Rect, fg: Color) {
+    let cx: f32 = r.get_x() + r.get_width() * 0.5;
+    let cy: f32 = r.get_y() + r.get_height() * 0.5;
+    let bw: f32 = (r.get_width() * 0.14).max(3.5);
+    let bh: f32 = r.get_height() * 0.44;
+    let gap: f32 = (r.get_width() * 0.14).max(4.0);
+    ctx.fill_rect(Rect::new(cx - gap * 0.5 - bw, cy - bh * 0.5, bw, bh), fg);
+    ctx.fill_rect(Rect::new(cx + gap * 0.5, cy - bh * 0.5, bw, bh), fg);
+}
+
+/// Draws a crisp 3x3 Minecraft inventory/crafting grid icon inside a top quick button.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Button bounding rectangle.
+/// - `Color` - Foreground icon color.
+fn draw_icon_inventory_grid(ctx: &mut GameRenderContext<'_>, r: Rect, fg: Color) {
+    let s: f32 = r.get_width().min(r.get_height()) * 0.50;
+    let cell: f32 = (s * 0.26).max(3.0);
+    let gap: f32 = (s - cell * 3.0) * 0.5;
+    let ox: f32 = r.get_x() + (r.get_width() - s) * 0.5;
+    let oy: f32 = r.get_y() + (r.get_height() - s) * 0.5;
+    for row in 0..3_usize {
+        for col in 0..3_usize {
+            let sx: f32 = ox + col as f32 * (cell + gap);
+            let sy: f32 = oy + row as f32 * (cell + gap);
+            ctx.fill_rect(Rect::new(sx, sy, cell, cell), fg);
+        }
+    }
+}
+
+/// Draws a crisp camera/perspective toggle icon inside a top quick button.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Button bounding rectangle.
+/// - `Color` - Foreground icon color.
+fn draw_icon_camera(ctx: &mut GameRenderContext<'_>, r: Rect, fg: Color) {
+    let cx: f32 = r.get_x() + r.get_width() * 0.5;
+    let cy: f32 = r.get_y() + r.get_height() * 0.54;
+    let bw: f32 = r.get_width() * 0.54;
+    let bh: f32 = r.get_height() * 0.36;
+    ctx.fill_rect(
+        Rect::new(cx - bw * 0.24, cy - bh * 0.78, bw * 0.48, bh * 0.32),
+        fg,
+    );
+    ctx.fill_rect(Rect::new(cx - bw * 0.5, cy - bh * 0.5, bw, bh), fg);
+    ctx.fill_circle(
+        Point::new(cx, cy),
+        (bh * 0.32).max(3.0),
+        Color::rgba(32, 36, 42, 240),
+    );
+    ctx.fill_circle(Point::new(cx, cy), (bh * 0.14).max(1.5), fg);
+}
+
+/// Draws a crisp opposing horizontal swap-arrows icon (`⇄`) for hotbar page switching.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Button bounding rectangle.
+/// - `Color` - Foreground icon color.
+fn draw_icon_swap_page(ctx: &mut GameRenderContext<'_>, r: Rect, fg: Color) {
+    let cx: f32 = r.get_x() + r.get_width() * 0.5;
+    let cy: f32 = r.get_y() + r.get_height() * 0.5;
+    let hw: f32 = r.get_width() * 0.26;
+    let dy: f32 = r.get_height() * 0.13;
+    let aw: f32 = (hw * 0.46).max(3.5);
+    ctx.draw_line(
+        Point::new(cx - hw, cy - dy),
+        Point::new(cx + hw - aw * 0.5, cy - dy),
+        2.0,
+        fg,
+    );
+    ctx.fill_triangle(
+        Point::new(cx + hw, cy - dy),
+        Point::new(cx + hw - aw, cy - dy - aw * 0.75),
+        Point::new(cx + hw - aw, cy - dy + aw * 0.75),
+        fg,
+    );
+    ctx.draw_line(
+        Point::new(cx + hw, cy + dy),
+        Point::new(cx - hw + aw * 0.5, cy + dy),
+        2.0,
+        fg,
+    );
+    ctx.fill_triangle(
+        Point::new(cx - hw, cy + dy),
+        Point::new(cx - hw + aw, cy + dy - aw * 0.75),
+        Point::new(cx - hw + aw, cy + dy + aw * 0.75),
+        fg,
+    );
+}
+
+/// Draws the refined zero-text Minecraft Bedrock-style virtual joystick, action pad, and top icons.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+/// - `&TouchController` - Live touch controller state for press highlights and knob offset.
+/// - `bool` - Whether creative flight mode is active.
+/// - `bool` - Whether the player currently holds the bow.
+pub(crate) fn draw_touch_hud(
+    ctx: &mut GameRenderContext<'_>,
+    vp_w: f32,
+    vp_h: f32,
+    ctrl: &TouchController,
+    flying: bool,
+    bow_selected: bool,
+) {
+    let layout: TouchHudLayout = compute_touch_hud_layout(vp_w, vp_h);
+    let center: Point = layout.get_stick_center();
+    let rad: f32 = layout.get_stick_radius();
+    let stick_active: bool = ctrl.get_active_zone() == TouchZone::Stick;
+    let sx: f32 = ctrl.get_stick_x();
+    let sy: f32 = ctrl.get_stick_y();
+    let sprinting_stick: bool = stick_active && sy <= -0.75 && sx.hypot(sy) >= 0.85;
+    ctx.fill_circle(center, rad + 2.0, Color::rgba(14, 16, 20, 205));
+    ctx.fill_circle(
+        center,
+        rad,
+        if stick_active {
+            Color::rgba(52, 58, 66, 178)
+        } else {
+            Color::rgba(36, 40, 46, 152)
+        },
+    );
+    ctx.fill_circle(
+        center,
+        rad - 4.0,
+        if sprinting_stick {
+            Color::rgba(60, 133, 39, 96)
+        } else {
+            Color::rgba(22, 25, 30, 156)
+        },
+    );
+    let chev_d: f32 = rad * 0.70;
+    let chev_s: f32 = (rad * 0.14).max(5.5);
+    let dim_c: Color = Color::rgba(206, 214, 222, 118);
+    let lit_c: Color = Color::rgba(136, 238, 104, 245);
+    let up_c: Color = if sy < -0.25 { lit_c } else { dim_c };
+    let dn_c: Color = if sy > 0.25 { lit_c } else { dim_c };
+    let lt_c: Color = if sx < -0.25 { lit_c } else { dim_c };
+    let rt_c: Color = if sx > 0.25 { lit_c } else { dim_c };
+    let cx: f32 = center.get_x();
+    let cy: f32 = center.get_y();
+    ctx.fill_triangle(
+        Point::new(cx, cy - chev_d - chev_s),
+        Point::new(cx - chev_s, cy - chev_d + chev_s * 0.45),
+        Point::new(cx + chev_s, cy - chev_d + chev_s * 0.45),
+        up_c,
+    );
+    ctx.fill_triangle(
+        Point::new(cx, cy + chev_d + chev_s),
+        Point::new(cx - chev_s, cy + chev_d - chev_s * 0.45),
+        Point::new(cx + chev_s, cy + chev_d - chev_s * 0.45),
+        dn_c,
+    );
+    ctx.fill_triangle(
+        Point::new(cx - chev_d - chev_s, cy),
+        Point::new(cx - chev_d + chev_s * 0.45, cy - chev_s),
+        Point::new(cx - chev_d + chev_s * 0.45, cy + chev_s),
+        lt_c,
+    );
+    ctx.fill_triangle(
+        Point::new(cx + chev_d + chev_s, cy),
+        Point::new(cx + chev_d - chev_s * 0.45, cy - chev_s),
+        Point::new(cx + chev_d - chev_s * 0.45, cy + chev_s),
+        rt_c,
+    );
+    let knob_x: f32 = cx + sx * (rad * 0.52);
+    let knob_y: f32 = cy + sy * (rad * 0.52);
+    let knob_r: f32 = rad * 0.34;
+    ctx.fill_circle(
+        Point::new(knob_x, knob_y),
+        knob_r + 1.5,
+        Color::rgba(14, 16, 20, 224),
+    );
+    ctx.fill_circle(
+        Point::new(knob_x, knob_y),
+        knob_r,
+        if sprinting_stick {
+            Color::rgba(98, 214, 72, 242)
+        } else if stick_active {
+            Color::rgba(196, 208, 218, 232)
+        } else {
+            Color::rgba(154, 164, 174, 198)
+        },
+    );
+    ctx.fill_circle(
+        Point::new(knob_x, knob_y),
+        knob_r * 0.58,
+        if sprinting_stick {
+            Color::rgba(182, 252, 148, 245)
+        } else {
+            Color::rgba(232, 238, 244, 212)
+        },
+    );
+    let fg: Color = Color::rgba(242, 246, 244, 248);
+    let jump_active: bool = ctrl.get_active_zone() == TouchZone::Jump;
+    let sneak_active: bool =
+        ctrl.get_active_zone() == TouchZone::Sneak || (!flying && ctrl.get_sneak_latched());
+    let attack_active: bool = ctrl.get_active_zone() == TouchZone::Attack;
+    let use_active: bool = ctrl.get_active_zone() == TouchZone::Use;
+    draw_touch_pad_base(ctx, layout.get_jump_btn(), jump_active, false);
+    draw_icon_arrow_up(ctx, layout.get_jump_btn(), flying, fg);
+    draw_touch_pad_base(ctx, layout.get_sneak_btn(), sneak_active, sneak_active);
+    draw_icon_sneak_down(ctx, layout.get_sneak_btn(), flying, fg);
+    draw_touch_pad_base(ctx, layout.get_attack_btn(), attack_active, false);
+    draw_icon_pickaxe(ctx, layout.get_attack_btn(), attack_active);
+    draw_touch_pad_base(ctx, layout.get_use_btn(), use_active, true);
+    if bow_selected {
+        draw_icon_bow(ctx, layout.get_use_btn(), use_active);
+    } else {
+        draw_icon_place_cube(ctx, layout.get_use_btn(), use_active);
+    }
+    draw_touch_pad_base(ctx, layout.get_pause_btn(), false, true);
+    draw_icon_pause(ctx, layout.get_pause_btn(), fg);
+    draw_touch_pad_base(ctx, layout.get_inv_btn(), false, false);
+    draw_icon_inventory_grid(ctx, layout.get_inv_btn(), fg);
+    draw_touch_pad_base(ctx, layout.get_camera_btn(), false, false);
+    draw_icon_camera(ctx, layout.get_camera_btn(), fg);
+    draw_touch_pad_base(ctx, layout.get_page_btn(), false, false);
+    draw_icon_swap_page(ctx, layout.get_page_btn(), fg);
+}
+
+/// Draws text horizontally centered inside a target box.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Container rectangle for horizontal and vertical centering.
+/// - `&str` - Text label to draw.
+/// - `f32` - Font size in logical points.
+/// - `Color` - Foreground text color.
+fn draw_centered_in_rect(
+    ctx: &mut GameRenderContext<'_>,
+    r: Rect,
+    text: &str,
+    font: f32,
+    color: Color,
+) {
+    let tw: f32 = estimate_ui_width(text, font);
+    let x: f32 = r.get_x() + (r.get_width() - tw) * 0.5;
+    let y: f32 = r.get_y() + (r.get_height() - font * 1.25) * 0.5;
+    ctx.draw_text(
+        Point::new(x.max(r.get_x() + 6.0), y),
+        text.to_string(),
+        font,
+        color,
+    );
+}
+
+/// Draws a Minecraft Bedrock Ore-UI 3D beveled emerald or chiseled stone menu button.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Button bounding rectangle.
+/// - `&str` - Button caption text.
+/// - `bool` - Whether the pointer currently hovers the button.
+/// - `bool` - Whether this button is the primary emerald call-to-action.
+fn draw_menu_button(
+    ctx: &mut GameRenderContext<'_>,
+    r: Rect,
+    label: &str,
+    hovered: bool,
+    primary: bool,
+) {
+    let (body, top_hl, bot_sh, fg): (Color, Color, Color, Color) = if primary {
+        if hovered {
+            (
+                Color::rgba(76, 162, 51, 248),
+                Color::rgba(136, 224, 98, 245),
+                Color::rgba(36, 88, 22, 250),
+                Color::rgba(255, 255, 250, 255),
+            )
+        } else {
+            (
+                Color::rgba(60, 133, 39, 244),
+                Color::rgba(107, 195, 73, 238),
+                Color::rgba(30, 74, 18, 248),
+                Color::rgba(248, 252, 246, 255),
+            )
+        }
+    } else if hovered {
+        (
+            Color::rgba(94, 102, 114, 246),
+            Color::rgba(154, 164, 178, 238),
+            Color::rgba(52, 56, 64, 248),
+            Color::rgba(255, 248, 214, 255),
+        )
+    } else {
+        (
+            Color::rgba(72, 77, 86, 238),
+            Color::rgba(118, 125, 136, 228),
+            Color::rgba(40, 44, 50, 246),
+            Color::rgba(236, 240, 242, 246),
+        )
+    };
+    let font: f32 = if r.get_height() < 36.0 { 12.5 } else { 14.5 };
+    draw_voxel_panel(ctx, r, body, top_hl, bot_sh, Color::rgba(16, 18, 22, 248));
+    if hovered {
+        ctx.stroke_rect(r, 1.5, Color::rgba(245, 248, 242, 220));
+    }
+    let shadow_r: Rect = Rect::new(
+        r.get_x() + 1.0,
+        r.get_y() + 1.5,
+        r.get_width(),
+        r.get_height(),
+    );
+    draw_centered_in_rect(ctx, shadow_r, label, font, Color::rgba(14, 16, 18, 195));
+    draw_centered_in_rect(ctx, r, label, font, fg);
+}
+
+/// Computes the five button rectangles and actions for the main title screen.
+///
+/// # Arguments
+///
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+///
+/// # Returns
+///
+/// - `[(Rect, &'static str, MenuAction, bool); 5]` - Button layout tuples.
+pub(crate) fn main_menu_buttons(
+    vp_w: f32,
+    vp_h: f32,
+) -> [(Rect, &'static str, MenuAction, bool); 5] {
+    let narrow: bool = vp_w < 680.0;
+    let short: bool = vp_h < 500.0;
+    let bw: f32 = if narrow {
+        (vp_w - 48.0).clamp(220.0, 320.0)
+    } else {
+        300.0_f32.min(vp_w - 96.0)
+    };
+    let bx: f32 = if narrow {
+        (vp_w - bw) * 0.5
+    } else if short {
+        36.0
+    } else {
+        64.0
+    };
+    let bh: f32 = if short { 34.0 } else { 46.0 };
+    let gap: f32 = if short { 7.0 } else { 12.0 };
+    let total_h: f32 = bh * 5.0 + gap * 4.0;
+    let start_y: f32 = if short {
+        (vp_h - total_h - 32.0).max(118.0)
+    } else {
+        (vp_h * 0.36).clamp(180.0, (vp_h - total_h - 48.0).max(160.0))
+    };
+    [
+        (
+            Rect::new(bx, start_y, bw, bh),
+            BTN_START_SURVIVAL_ZH,
+            MenuAction::StartSurvival,
+            true,
+        ),
+        (
+            Rect::new(bx, start_y + (bh + gap), bw, bh),
+            BTN_START_CREATIVE_ZH,
+            MenuAction::StartCreative,
+            false,
+        ),
+        (
+            Rect::new(bx, start_y + (bh + gap) * 2.0, bw, bh),
+            BTN_SETTINGS_ZH,
+            MenuAction::OpenSettings,
+            false,
+        ),
+        (
+            Rect::new(bx, start_y + (bh + gap) * 3.0, bw, bh),
+            BTN_CONTROLS_ZH,
+            MenuAction::OpenControls,
+            false,
+        ),
+        (
+            Rect::new(bx, start_y + (bh + gap) * 4.0, bw, bh),
+            BTN_QUIT_ZH,
+            MenuAction::QuitGame,
+            false,
+        ),
+    ]
+}
+
+/// Computes the five button rectangles and actions for the pause menu.
+///
+/// # Arguments
+///
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+///
+/// # Returns
+///
+/// - `(Rect, [(Rect, &'static str, MenuAction, bool); 5])` - Card rectangle and button list.
+pub(crate) fn pause_menu_layout(
+    vp_w: f32,
+    vp_h: f32,
+) -> (Rect, [(Rect, &'static str, MenuAction, bool); 5]) {
+    let short: bool = vp_h < 480.0;
+    let cw: f32 = (vp_w - 28.0).clamp(280.0, 384.0);
+    let bh: f32 = if short { 34.0 } else { 44.0 };
+    let gap: f32 = if short { 7.0 } else { 11.0 };
+    let header_h: f32 = if short { 68.0 } else { 96.0 };
+    let footer_h: f32 = if short { 26.0 } else { 44.0 };
+    let ch: f32 = (header_h + bh * 5.0 + gap * 4.0 + footer_h).min(vp_h - 16.0);
+    let cx: f32 = (vp_w - cw) * 0.5;
+    let cy: f32 = (vp_h - ch) * 0.5;
+    let side_pad: f32 = if cw < 330.0 { 20.0 } else { 36.0 };
+    let bx: f32 = cx + side_pad;
+    let bw: f32 = cw - side_pad * 2.0;
+    let start_y: f32 = cy + header_h;
+    let btns: [(Rect, &'static str, MenuAction, bool); 5] = [
+        (
+            Rect::new(bx, start_y, bw, bh),
+            BTN_RESUME_ZH,
+            MenuAction::ResumeGame,
+            true,
+        ),
+        (
+            Rect::new(bx, start_y + (bh + gap), bw, bh),
+            BTN_TOGGLE_MODE_ZH,
+            MenuAction::ToggleGameMode,
+            false,
+        ),
+        (
+            Rect::new(bx, start_y + (bh + gap) * 2.0, bw, bh),
+            BTN_SETTINGS_ZH,
+            MenuAction::OpenSettings,
+            false,
+        ),
+        (
+            Rect::new(bx, start_y + (bh + gap) * 3.0, bw, bh),
+            BTN_CONTROLS_ZH,
+            MenuAction::OpenControls,
+            false,
+        ),
+        (
+            Rect::new(bx, start_y + (bh + gap) * 4.0, bw, bh),
+            BTN_RETURN_MAIN_ZH,
+            MenuAction::ReturnToMainMenu,
+            false,
+        ),
+    ];
+    (Rect::new(cx, cy, cw, ch), btns)
+}
+
+/// Computes the panel rectangle, control hitboxes, and back button for the settings screen.
+///
+/// # Arguments
+///
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+///
+/// # Returns
+///
+/// - `(Rect, [Rect; 8], Rect, f32, f32)` - Card rect, 8 control rects, Back rect, row start Y, and row stride.
+fn settings_menu_layout(vp_w: f32, vp_h: f32) -> (Rect, [Rect; 8], Rect, f32, f32) {
+    let short: bool = vp_h < 520.0;
+    let cw: f32 = (vp_w - 24.0).clamp(320.0, 560.0);
+    let row_h: f32 = if short { 34.0 } else { 44.0 };
+    let row_gap: f32 = if short { 6.0 } else { 9.0 };
+    let stride: f32 = row_h + row_gap;
+    let header_h: f32 = if short { 56.0 } else { 86.0 };
+    let back_h: f32 = if short { 34.0 } else { 40.0 };
+    let ch: f32 = (header_h + stride * 6.0 + back_h + 24.0).min(vp_h - 14.0);
+    let cx: f32 = (vp_w - cw) * 0.5;
+    let cy: f32 = (vp_h - ch) * 0.5;
+    let row_y0: f32 = cy + header_h;
+    let ctrl_w: f32 = if cw < 420.0 { 132.0 } else { 176.0 };
+    let step_w: f32 = if cw < 420.0 { 30.0 } else { 36.0 };
+    let btn_h: f32 = (row_h - 8.0).max(24.0);
+    let btn_dy: f32 = (row_h - btn_h) * 0.5;
+    let right_x: f32 = cx + cw - ctrl_w - 22.0;
+    let r0_y: f32 = row_y0;
+    let r1_y: f32 = row_y0 + stride;
+    let r2_y: f32 = row_y0 + stride * 2.0;
+    let r3_y: f32 = row_y0 + stride * 3.0;
+    let r4_y: f32 = row_y0 + stride * 4.0;
+    let r5_y: f32 = row_y0 + stride * 5.0;
+    let ctrls: [Rect; 8] = [
+        Rect::new(right_x, r0_y + btn_dy, step_w, btn_h),
+        Rect::new(right_x + ctrl_w - step_w, r0_y + btn_dy, step_w, btn_h),
+        Rect::new(right_x, r1_y + btn_dy, step_w, btn_h),
+        Rect::new(right_x + ctrl_w - step_w, r1_y + btn_dy, step_w, btn_h),
+        Rect::new(right_x, r2_y + btn_dy, ctrl_w, btn_h),
+        Rect::new(right_x, r3_y + btn_dy, ctrl_w, btn_h),
+        Rect::new(right_x, r4_y + btn_dy, ctrl_w, btn_h),
+        Rect::new(right_x, r5_y + btn_dy, ctrl_w, btn_h),
+    ];
+    let back_w: f32 = (cw - 64.0).min(200.0);
+    let back: Rect = Rect::new(
+        cx + (cw - back_w) * 0.5,
+        cy + ch - back_h - 12.0,
+        back_w,
+        back_h,
+    );
+    (Rect::new(cx, cy, cw, ch), ctrls, back, row_y0, stride)
+}
+
+/// Computes the panel rectangle and back button for the controls guide screen.
+///
+/// # Arguments
+///
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+///
+/// # Returns
+///
+/// - `(Rect, Rect)` - Card rectangle and Back button rectangle.
+fn controls_menu_layout(vp_w: f32, vp_h: f32) -> (Rect, Rect) {
+    let cw: f32 = (vp_w - 24.0).clamp(320.0, 680.0);
+    let ch: f32 = (vp_h - 20.0).clamp(320.0, 460.0);
+    let cx: f32 = (vp_w - cw) * 0.5;
+    let cy: f32 = (vp_h - ch) * 0.5;
+    let back_h: f32 = if ch < 380.0 { 34.0 } else { 42.0 };
+    let back_w: f32 = (cw - 64.0).min(200.0);
+    let back: Rect = Rect::new(
+        cx + (cw - back_w) * 0.5,
+        cy + ch - back_h - 14.0,
+        back_w,
+        back_h,
+    );
+    (Rect::new(cx, cy, cw, ch), back)
+}
+
+/// Hit-tests primary mouse or touch clicks against the active AAA menu screen.
+///
+/// # Arguments
+///
+/// - `&InputState` - Current frame input state.
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+/// - `&MenuStateSnapshot` - Active menu screen state.
+///
+/// # Returns
+///
+/// - `Option<MenuAction>` - Triggered menu action if a button was clicked.
+pub(crate) fn poll_menu_click(
+    input: &InputState,
+    vp_w: f32,
+    vp_h: f32,
+    state: &MenuStateSnapshot,
+) -> Option<MenuAction> {
+    if !input.is_button_just_pressed(PointerButton::Primary) {
+        return None;
+    }
+    let ptr: Point = input.get_pointer_position();
+    match state.get_screen() {
+        UiScreen::Playing => None,
+        UiScreen::MainMenu => {
+            for (rect, _, action, _) in main_menu_buttons(vp_w, vp_h) {
+                if point_in_rect(ptr, rect) {
+                    return Some(action);
+                }
+            }
+            None
+        }
+        UiScreen::PauseMenu => {
+            let (_, btns): (Rect, [(Rect, &'static str, MenuAction, bool); 5]) =
+                pause_menu_layout(vp_w, vp_h);
+            for (rect, _, action, _) in btns {
+                if point_in_rect(ptr, rect) {
+                    return Some(action);
+                }
+            }
+            None
+        }
+        UiScreen::Settings => {
+            let (_, ctrls, back, _, _): (Rect, [Rect; 8], Rect, f32, f32) =
+                settings_menu_layout(vp_w, vp_h);
+            let actions: [MenuAction; 8] = [
+                MenuAction::RadiusDown,
+                MenuAction::RadiusUp,
+                MenuAction::SensDown,
+                MenuAction::SensUp,
+                MenuAction::ToggleMute,
+                MenuAction::ToggleWeather,
+                MenuAction::CycleTime,
+                MenuAction::CycleTouchMode,
+            ];
+            for (idx, rect) in ctrls.iter().enumerate() {
+                if point_in_rect(ptr, *rect) {
+                    return Some(actions[idx]);
+                }
+            }
+            if point_in_rect(ptr, back) {
+                return Some(MenuAction::BackFromSubmenu);
+            }
+            None
+        }
+        UiScreen::Controls => {
+            let (_, back): (Rect, Rect) = controls_menu_layout(vp_w, vp_h);
+            if point_in_rect(ptr, back) {
+                Some(MenuAction::BackFromSubmenu)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Renders the active voxel-crafted title screen, pause menu, settings panel, or controls guide.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+/// - `Point` - Current pointer coordinates for hover highlights.
+/// - `&MenuStateSnapshot` - Live settings and telemetry snapshot.
+pub(crate) fn draw_game_menu(
+    ctx: &mut GameRenderContext<'_>,
+    vp_w: f32,
+    vp_h: f32,
+    ptr: Point,
+    state: &MenuStateSnapshot,
+) {
+    let stone_body: Color = Color::rgba(48, 52, 58, 244);
+    let stone_hl: Color = Color::rgba(110, 116, 126, 224);
+    let stone_sh: Color = Color::rgba(28, 31, 36, 246);
+    let stone_out: Color = Color::rgba(14, 16, 18, 252);
+    let oak_hdr: Color = Color::rgba(104, 74, 46, 242);
+    let oak_hl: Color = Color::rgba(148, 110, 72, 225);
+    let oak_sh: Color = Color::rgba(62, 42, 24, 245);
+    match state.get_screen() {
+        UiScreen::Playing => {}
+        UiScreen::MainMenu => {
+            let narrow: bool = vp_w < 680.0;
+            let short: bool = vp_h < 500.0;
+            let scrim_w: f32 = if narrow {
+                vp_w
+            } else {
+                (vp_w * 0.46).clamp(360.0, 560.0)
+            };
+            let strips: usize = 8;
+            let sw: f32 = scrim_w / strips as f32;
+            for i in 0..strips {
+                let t: f32 = if narrow {
+                    0.78
+                } else {
+                    1.0 - (i as f32 / strips as f32)
+                };
+                let alpha: u8 = (t * t * 196.0).clamp(14.0, 196.0) as u8;
+                ctx.fill_rect(
+                    Rect::new(i as f32 * sw, 0.0, sw + 1.0, vp_h),
+                    Color::rgba(18, 20, 22, alpha),
+                );
+            }
+            let btns: [(Rect, &'static str, MenuAction, bool); 5] = main_menu_buttons(vp_w, vp_h);
+            let left_x: f32 = btns[0].0.get_x();
+            let title_y: f32 = if short {
+                38.0
+            } else {
+                (vp_h * 0.14).clamp(58.0, 148.0)
+            };
+            if !short {
+                let badge_w: f32 = 236.0_f32.min(vp_w - left_x - 20.0);
+                let badge_r: Rect = Rect::new(left_x, title_y - 30.0, badge_w, 24.0);
+                draw_voxel_panel(ctx, badge_r, oak_hdr, oak_hl, oak_sh, stone_out);
+                ctx.draw_text(
+                    Point::new(left_x + 10.0, title_y - 25.0),
+                    MENU_BADGE_ZH.to_string(),
+                    11.0,
+                    Color::rgba(255, 242, 206, 250),
+                );
+            }
+            let title_font: f32 = if short { 32.0 } else { 44.0 };
+            ctx.draw_text(
+                Point::new(left_x + 3.0, title_y + 3.0),
+                MENU_TITLE_EN.to_string(),
+                title_font,
+                Color::rgba(16, 18, 20, 235),
+            );
+            ctx.draw_text(
+                Point::new(left_x, title_y),
+                MENU_TITLE_EN.to_string(),
+                title_font,
+                Color::rgba(248, 252, 244, 255),
+            );
+            let bar_y: f32 = title_y + title_font + 8.0;
+            ctx.fill_rect(
+                Rect::new(left_x, bar_y, 52.0, 5.0),
+                Color::rgba(92, 198, 66, 250),
+            );
+            ctx.fill_rect(
+                Rect::new(left_x + 56.0, bar_y, 26.0, 5.0),
+                Color::rgba(196, 146, 86, 250),
+            );
+            ctx.fill_rect(
+                Rect::new(left_x + 86.0, bar_y, 12.0, 5.0),
+                Color::rgba(92, 228, 236, 250),
+            );
+            ctx.draw_text(
+                Point::new(left_x, bar_y + 11.0),
+                MENU_SUBTITLE_ZH.to_string(),
+                if short { 12.0 } else { 13.5 },
+                Color::rgba(222, 230, 224, 242),
+            );
+            for (rect, label, _, primary) in btns {
+                draw_menu_button(ctx, rect, label, point_in_rect(ptr, rect), primary);
+            }
+            let footer: &str = if state.get_touch_active() {
+                MENU_FOOTER_TOUCH_ZH
+            } else {
+                MENU_FOOTER_ZH
+            };
+            ctx.draw_text(
+                Point::new(left_x, vp_h - 28.0),
+                footer.to_string(),
+                11.5,
+                Color::rgba(210, 218, 214, 220),
+            );
+            if vp_w >= 620.0 {
+                let live_badge: String = format!(
+                    "{:.0} FPS · {} 区块 · 视距 {}",
+                    state.get_fps(),
+                    state.get_loaded_chunks(),
+                    state.get_render_radius()
+                );
+                let bw: f32 = estimate_ui_width(&live_badge, 12.0) + 24.0;
+                let badge_rect: Rect = Rect::new(vp_w - bw - 16.0, 14.0, bw, 28.0);
+                draw_voxel_panel(ctx, badge_rect, stone_body, stone_hl, stone_sh, stone_out);
+                draw_centered_in_rect(
+                    ctx,
+                    badge_rect,
+                    &live_badge,
+                    12.0,
+                    Color::rgba(236, 244, 236, 245),
+                );
+            }
+        }
+        UiScreen::PauseMenu => {
+            ctx.fill_rect(
+                Rect::new(0.0, 0.0, vp_w, vp_h),
+                Color::rgba(12, 14, 16, 148),
+            );
+            let (card, btns): (Rect, [(Rect, &'static str, MenuAction, bool); 5]) =
+                pause_menu_layout(vp_w, vp_h);
+            draw_voxel_panel(ctx, card, stone_body, stone_hl, stone_sh, stone_out);
+            let short: bool = vp_h < 480.0;
+            let hdr_h: f32 = if short { 54.0 } else { 78.0 };
+            draw_voxel_panel(
+                ctx,
+                Rect::new(
+                    card.get_x() + 4.0,
+                    card.get_y() + 4.0,
+                    card.get_width() - 8.0,
+                    hdr_h,
+                ),
+                oak_hdr,
+                oak_hl,
+                oak_sh,
+                stone_out,
+            );
+            draw_centered_in_rect(
+                ctx,
+                Rect::new(
+                    card.get_x(),
+                    card.get_y() + if short { 10.0 } else { 16.0 },
+                    card.get_width(),
+                    28.0,
+                ),
+                PAUSE_TITLE_ZH,
+                if short { 17.5 } else { 21.0 },
+                Color::rgba(255, 248, 224, 255),
+            );
+            let sub: String = format!(
+                "{} · 视距 {} 区块",
+                state.get_mode().name_zh(),
+                state.get_render_radius()
+            );
+            draw_centered_in_rect(
+                ctx,
+                Rect::new(
+                    card.get_x(),
+                    card.get_y() + if short { 34.0 } else { 50.0 },
+                    card.get_width(),
+                    20.0,
+                ),
+                &sub,
+                12.0,
+                Color::rgba(234, 224, 200, 236),
+            );
+            for (rect, label, _, primary) in btns {
+                draw_menu_button(ctx, rect, label, point_in_rect(ptr, rect), primary);
+            }
+            if !short {
+                draw_centered_in_rect(
+                    ctx,
+                    Rect::new(
+                        card.get_x(),
+                        card.get_y() + card.get_height() - 34.0,
+                        card.get_width(),
+                        22.0,
+                    ),
+                    PAUSE_FOOTER_ZH,
+                    11.5,
+                    Color::rgba(196, 204, 208, 218),
+                );
+            }
+        }
+        UiScreen::Settings => {
+            ctx.fill_rect(
+                Rect::new(0.0, 0.0, vp_w, vp_h),
+                Color::rgba(12, 14, 16, 158),
+            );
+            let (card, ctrls, back, row_y0, stride): (Rect, [Rect; 8], Rect, f32, f32) =
+                settings_menu_layout(vp_w, vp_h);
+            let short: bool = vp_h < 520.0;
+            let row_h: f32 = if short { 34.0 } else { 44.0 };
+            draw_voxel_panel(ctx, card, stone_body, stone_hl, stone_sh, stone_out);
+            let hdr_h: f32 = if short { 44.0 } else { 70.0 };
+            draw_voxel_panel(
+                ctx,
+                Rect::new(
+                    card.get_x() + 4.0,
+                    card.get_y() + 4.0,
+                    card.get_width() - 8.0,
+                    hdr_h,
+                ),
+                oak_hdr,
+                oak_hl,
+                oak_sh,
+                stone_out,
+            );
+            draw_centered_in_rect(
+                ctx,
+                Rect::new(
+                    card.get_x(),
+                    card.get_y() + if short { 10.0 } else { 14.0 },
+                    card.get_width(),
+                    26.0,
+                ),
+                SETTINGS_TITLE_ZH,
+                if short { 17.0 } else { 20.5 },
+                Color::rgba(255, 248, 224, 255),
+            );
+            if !short {
+                draw_centered_in_rect(
+                    ctx,
+                    Rect::new(card.get_x(), card.get_y() + 44.0, card.get_width(), 22.0),
+                    SETTINGS_SUB_ZH,
+                    12.0,
+                    Color::rgba(234, 224, 200, 232),
+                );
+            }
+            let labels: [&str; 6] = [
+                SET_RADIUS_LABEL_ZH,
+                SET_SENS_LABEL_ZH,
+                SET_AUDIO_LABEL_ZH,
+                SET_WEATHER_LABEL_ZH,
+                SET_TIME_LABEL_ZH,
+                SET_TOUCH_LABEL_ZH,
+            ];
+            let label_font: f32 = if short { 12.0 } else { 13.5 };
+            for (idx, label) in labels.iter().enumerate() {
+                let ry: f32 = row_y0 + idx as f32 * stride;
+                let row_rect: Rect =
+                    Rect::new(card.get_x() + 18.0, ry, card.get_width() - 36.0, row_h);
+                draw_voxel_slot(ctx, row_rect, false, Color::rgba(34, 38, 44, 236));
+                ctx.draw_text(
+                    Point::new(
+                        row_rect.get_x() + 12.0,
+                        ry + (row_h - label_font * 1.25) * 0.5,
+                    ),
+                    (*label).to_string(),
+                    label_font,
+                    Color::rgba(240, 244, 242, 248),
+                );
+            }
+            draw_menu_button(ctx, ctrls[0], "-", point_in_rect(ptr, ctrls[0]), false);
+            draw_menu_button(ctx, ctrls[1], "+", point_in_rect(ptr, ctrls[1]), false);
+            let rad_val: String = format!("{} 区块", state.get_render_radius());
+            let mid0_x: f32 = ctrls[0].get_x() + ctrls[0].get_width();
+            let mid0_w: f32 = (ctrls[1].get_x() - mid0_x).max(40.0);
+            draw_centered_in_rect(
+                ctx,
+                Rect::new(mid0_x, ctrls[0].get_y(), mid0_w, ctrls[0].get_height()),
+                &rad_val,
+                12.5,
+                Color::rgba(156, 242, 114, 255),
+            );
+            draw_menu_button(ctx, ctrls[2], "-", point_in_rect(ptr, ctrls[2]), false);
+            draw_menu_button(ctx, ctrls[3], "+", point_in_rect(ptr, ctrls[3]), false);
+            let sens_val: String = format!("{:.1}x", state.get_mouse_sens_scale());
+            let mid1_x: f32 = ctrls[2].get_x() + ctrls[2].get_width();
+            let mid1_w: f32 = (ctrls[3].get_x() - mid1_x).max(40.0);
+            draw_centered_in_rect(
+                ctx,
+                Rect::new(mid1_x, ctrls[2].get_y(), mid1_w, ctrls[2].get_height()),
+                &sens_val,
+                12.5,
+                Color::rgba(156, 242, 114, 255),
+            );
+            let audio_label: &str = if state.get_muted() {
+                SET_AUDIO_OFF_ZH
+            } else {
+                SET_AUDIO_ON_ZH
+            };
+            draw_menu_button(
+                ctx,
+                ctrls[4],
+                audio_label,
+                point_in_rect(ptr, ctrls[4]),
+                !state.get_muted(),
+            );
+            let weather_label: &str = if state.get_raining() {
+                SET_WEATHER_RAIN_ZH
+            } else {
+                SET_WEATHER_CLEAR_ZH
+            };
+            draw_menu_button(
+                ctx,
+                ctrls[5],
+                weather_label,
+                point_in_rect(ptr, ctrls[5]),
+                false,
+            );
+            let time_btn: String = format!("{} · 切换", state.get_time_label());
+            draw_menu_button(
+                ctx,
+                ctrls[6],
+                &time_btn,
+                point_in_rect(ptr, ctrls[6]),
+                false,
+            );
+            draw_menu_button(
+                ctx,
+                ctrls[7],
+                state.get_touch_mode().label_zh(),
+                point_in_rect(ptr, ctrls[7]),
+                state.get_touch_active(),
+            );
+            draw_menu_button(ctx, back, BTN_BACK_ZH, point_in_rect(ptr, back), true);
+        }
+        UiScreen::Controls => {
+            ctx.fill_rect(
+                Rect::new(0.0, 0.0, vp_w, vp_h),
+                Color::rgba(12, 14, 16, 158),
+            );
+            let (card, back): (Rect, Rect) = controls_menu_layout(vp_w, vp_h);
+            let compact: bool = card.get_width() < 560.0 || card.get_height() < 390.0;
+            draw_voxel_panel(ctx, card, stone_body, stone_hl, stone_sh, stone_out);
+            let hdr_h: f32 = if compact { 42.0 } else { 70.0 };
+            draw_voxel_panel(
+                ctx,
+                Rect::new(
+                    card.get_x() + 4.0,
+                    card.get_y() + 4.0,
+                    card.get_width() - 8.0,
+                    hdr_h,
+                ),
+                oak_hdr,
+                oak_hl,
+                oak_sh,
+                stone_out,
+            );
+            draw_centered_in_rect(
+                ctx,
+                Rect::new(
+                    card.get_x(),
+                    card.get_y() + if compact { 10.0 } else { 15.0 },
+                    card.get_width(),
+                    28.0,
+                ),
+                CONTROLS_TITLE_ZH,
+                if compact { 17.5 } else { 20.5 },
+                Color::rgba(255, 248, 224, 255),
+            );
+            let box_y: f32 = card.get_y() + if compact { 52.0 } else { 86.0 };
+            let box_h: f32 = (back.get_y() - box_y - 12.0).max(156.0);
+            if !compact {
+                draw_centered_in_rect(
+                    ctx,
+                    Rect::new(card.get_x(), card.get_y() + 46.0, card.get_width(), 22.0),
+                    CONTROLS_SUB_ZH,
+                    12.5,
+                    Color::rgba(234, 224, 200, 232),
+                );
+            }
+            if card.get_width() < 520.0 {
+                let single_x: f32 = card.get_x() + 16.0;
+                let single_w: f32 = card.get_width() - 32.0;
+                draw_voxel_slot(
+                    ctx,
+                    Rect::new(single_x, box_y, single_w, box_h),
+                    false,
+                    Color::rgba(34, 38, 44, 236),
+                );
+                ctx.draw_text(
+                    Point::new(single_x + 12.0, box_y + 10.0),
+                    CONTROLS_RIGHT_HEADER_ZH.to_string(),
+                    13.0,
+                    Color::rgba(156, 242, 114, 252),
+                );
+                let line_step: f32 = ((box_h - 42.0) / 7.0).clamp(20.0, 32.0);
+                for (idx, line) in CONTROLS_RIGHT_LINES_ZH.iter().enumerate() {
+                    ctx.draw_text(
+                        Point::new(single_x + 12.0, box_y + 36.0 + idx as f32 * line_step),
+                        (*line).to_string(),
+                        11.5,
+                        Color::rgba(236, 240, 242, 245),
+                    );
+                }
+            } else {
+                let pad: f32 = if compact { 16.0 } else { 26.0 };
+                let col_w: f32 = (card.get_width() - pad * 2.0 - 14.0) * 0.5;
+                let left_x: f32 = card.get_x() + pad;
+                let right_x: f32 = left_x + col_w + 14.0;
+                draw_voxel_slot(
+                    ctx,
+                    Rect::new(left_x, box_y, col_w, box_h),
+                    false,
+                    Color::rgba(34, 38, 44, 236),
+                );
+                draw_voxel_slot(
+                    ctx,
+                    Rect::new(right_x, box_y, col_w, box_h),
+                    false,
+                    Color::rgba(34, 38, 44, 236),
+                );
+                let hdr_font: f32 = if compact { 12.5 } else { 14.0 };
+                let line_font: f32 = if compact { 11.0 } else { 12.5 };
+                let line_step: f32 = ((box_h - 44.0) / 7.0).clamp(20.0, 32.0);
+                ctx.draw_text(
+                    Point::new(left_x + 14.0, box_y + 12.0),
+                    CONTROLS_LEFT_HEADER_ZH.to_string(),
+                    hdr_font,
+                    Color::rgba(248, 224, 152, 252),
+                );
+                ctx.draw_text(
+                    Point::new(right_x + 14.0, box_y + 12.0),
+                    CONTROLS_RIGHT_HEADER_ZH.to_string(),
+                    hdr_font,
+                    Color::rgba(156, 242, 114, 252),
+                );
+                for (idx, line) in CONTROLS_LEFT_LINES_ZH.iter().enumerate() {
+                    ctx.draw_text(
+                        Point::new(left_x + 14.0, box_y + 40.0 + idx as f32 * line_step),
+                        (*line).to_string(),
+                        line_font,
+                        Color::rgba(236, 240, 242, 245),
+                    );
+                }
+                for (idx, line) in CONTROLS_RIGHT_LINES_ZH.iter().enumerate() {
+                    ctx.draw_text(
+                        Point::new(right_x + 14.0, box_y + 40.0 + idx as f32 * line_step),
+                        (*line).to_string(),
+                        line_font,
+                        Color::rgba(236, 240, 242, 245),
+                    );
+                }
+            }
+            draw_menu_button(ctx, back, BTN_BACK_ZH, point_in_rect(ptr, back), true);
+        }
+    }
+}
+
+/// Draws the Minecraft-style F3 debug telemetry lines in the upper-left corner.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `f32` - Viewport width in logical points.
+/// - `&F3Telemetry<'_>` - Telemetry values to display.
+pub(crate) fn draw_f3_overlay(ctx: &mut GameRenderContext<'_>, vp_w: f32, t: &F3Telemetry<'_>) {
+    let pos: [f32; 3] = t.get_pos();
+    let vel: [f32; 3] = t.get_vel();
+    let cx: i32 = (pos[0].floor() as i32).div_euclid(16);
+    let cz: i32 = (pos[2].floor() as i32).div_euclid(16);
+    let speed: f32 = vel[0].hypot(vel[2]);
+    let left_lines: [String; 5] = [
+        UI_F3_TITLE.to_string(),
+        format!(
+            "{:.0} FPS | Vis Chunks: {}/{} (R={}) | Tris: {} | Batches: {}",
+            t.get_fps(),
+            t.get_visible_chunks(),
+            t.get_loaded_chunks(),
+            t.get_render_radius(),
+            t.get_total_triangles(),
+            t.get_draw_batches()
+        ),
+        format!(
+            "XYZ: {:.2} / {:.2} / {:.2}  |  Chunk: ({}, {})  |  Speed: {:.2} m/s",
+            pos[0], pos[1], pos[2], cx, cz, speed
+        ),
+        format!(
+            "Facing: {} ({:.1}° / {:.1}°)  |  Camera: {}  |  Biome: {}",
+            t.get_facing_zh(),
+            t.get_yaw_deg(),
+            t.get_pitch_deg(),
+            t.get_perspective().name_zh(),
+            t.get_biome().name_zh()
+        ),
+        format!(
+            "Seed: {}  |  Target: {}",
+            t.get_seed(),
+            t.get_target_name().unwrap_or(UI_NONE_ZH)
+        ),
+    ];
+    let bg: Color = Color::rgba(10, 14, 20, 186);
+    let fg: Color = Color::rgba(235, 244, 255, 245);
+    let font: f32 = 12.0;
+    let mut y: f32 = 84.0;
+    for line in &left_lines {
+        let w: f32 = estimate_ui_width(line, font) + 16.0;
+        ctx.fill_rect(Rect::new(14.0, y, w.min(vp_w - 28.0), 20.0), bg);
+        ctx.draw_text(Point::new(22.0, y + 3.0), line.clone(), font, fg);
+        y += 22.0;
+    }
+}
+
+/// Estimates horizontal text width for mixed ASCII and CJK HUD labels.
+///
+/// # Arguments
+///
+/// - `&str` - String to measure.
+/// - `f32` - Font size in logical points.
+///
+/// # Returns
+///
+/// - `f32` - Estimated width in logical points.
+pub(crate) fn estimate_ui_width(text: &str, font: f32) -> f32 {
+    text.chars()
+        .map(|c: char| {
+            if c.is_ascii() {
+                font * 0.58
+            } else {
+                font * 1.02
+            }
+        })
+        .sum()
+}
+
+/// Generates a crisp 32x32 RGBA8 isometric cube or tool icon for hotbar and inventory slots.
+///
+/// # Arguments
+///
+/// - `HotbarItem` - Item to render into an icon image buffer.
+///
+/// # Returns
+///
+/// - `ImageBuffer` - 32x32 RGBA8 icon image buffer.
+pub(crate) fn build_item_icon(item: HotbarItem) -> ImageBuffer {
+    let size: u32 = 32;
+    let mut px: Vec<u8> = vec![0; (size * size * 4) as usize];
+    match item {
+        HotbarItem::DiamondPickaxe => {
+            for y in 0..size {
+                for x in 0..size {
+                    let xf: f32 = x as f32 / 31.0;
+                    let yf: f32 = y as f32 / 31.0;
+                    let diag: f32 = ((1.0 - xf) - yf).abs();
+                    let head_arc: f32 = ((xf - 0.56).powi(2) + (yf - 0.30).powi(2)).sqrt();
+                    let is_head: bool =
+                        head_arc > 0.16 && head_arc < 0.33 && (xf + (1.0 - yf)) > 0.85;
+                    let is_shaft: bool = diag < 0.09 && xf > 0.14 && xf < 0.78 && yf > 0.22;
+                    let idx: usize = ((y * size + x) * 4) as usize;
+                    if is_head {
+                        px[idx] = 68;
+                        px[idx + 1] = 232;
+                        px[idx + 2] = 238;
+                        px[idx + 3] = 255;
+                    } else if is_shaft {
+                        px[idx] = 148;
+                        px[idx + 1] = 102;
+                        px[idx + 2] = 58;
+                        px[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+        HotbarItem::DiamondSword => {
+            for y in 0..size {
+                for x in 0..size {
+                    let xf: f32 = x as f32 / 31.0;
+                    let yf: f32 = y as f32 / 31.0;
+                    let diag: f32 = ((1.0 - xf) - yf).abs();
+                    let guard: bool = (xf + yf - 1.0).abs() < 0.08 && xf > 0.16 && xf < 0.56;
+                    let blade: bool = diag < 0.095 && xf > 0.34 && yf < 0.66;
+                    let hilt: bool = diag < 0.08 && (0.14..=0.34).contains(&xf) && yf >= 0.66;
+                    let idx: usize = ((y * size + x) * 4) as usize;
+                    if blade {
+                        px[idx] = 82;
+                        px[idx + 1] = 240;
+                        px[idx + 2] = 246;
+                        px[idx + 3] = 255;
+                    } else if guard {
+                        px[idx] = 44;
+                        px[idx + 1] = 178;
+                        px[idx + 2] = 192;
+                        px[idx + 3] = 255;
+                    } else if hilt {
+                        px[idx] = 148;
+                        px[idx + 1] = 102;
+                        px[idx + 2] = 58;
+                        px[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+        HotbarItem::DiamondAxe => {
+            for y in 0..size {
+                for x in 0..size {
+                    let xf: f32 = x as f32 / 31.0;
+                    let yf: f32 = y as f32 / 31.0;
+                    let diag: f32 = ((1.0 - xf) - yf).abs();
+                    let is_head: bool = xf > 0.44 && xf < 0.86 && yf > 0.12 && yf < 0.48;
+                    let is_shaft: bool = diag < 0.09 && xf > 0.14 && xf < 0.72 && yf > 0.28;
+                    let idx: usize = ((y * size + x) * 4) as usize;
+                    if is_head {
+                        px[idx] = 72;
+                        px[idx + 1] = 232;
+                        px[idx + 2] = 240;
+                        px[idx + 3] = 255;
+                    } else if is_shaft {
+                        px[idx] = 148;
+                        px[idx + 1] = 102;
+                        px[idx + 2] = 58;
+                        px[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+        HotbarItem::DiamondShovel => {
+            for y in 0..size {
+                for x in 0..size {
+                    let xf: f32 = x as f32 / 31.0;
+                    let yf: f32 = y as f32 / 31.0;
+                    let diag: f32 = ((1.0 - xf) - yf).abs();
+                    let tip: f32 = ((xf - 0.74).powi(2) + (yf - 0.26).powi(2)).sqrt();
+                    let is_shaft: bool = diag < 0.085 && xf > 0.14 && xf < 0.66 && yf > 0.34;
+                    let idx: usize = ((y * size + x) * 4) as usize;
+                    if tip < 0.18 {
+                        px[idx] = 76;
+                        px[idx + 1] = 236;
+                        px[idx + 2] = 242;
+                        px[idx + 3] = 255;
+                    } else if is_shaft {
+                        px[idx] = 148;
+                        px[idx + 1] = 102;
+                        px[idx + 2] = 58;
+                        px[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+        HotbarItem::Bow => {
+            for y in 0..size {
+                for x in 0..size {
+                    let xf: f32 = x as f32 / 31.0;
+                    let yf: f32 = y as f32 / 31.0;
+                    let arc: f32 = ((xf - 0.34).powi(2) + (yf - 0.50).powi(2)).sqrt();
+                    let is_wood: bool = arc > 0.26 && arc < 0.38 && xf > 0.34;
+                    let is_string: bool = (xf - 0.34).abs() < 0.045 && yf > 0.16 && yf < 0.84;
+                    let idx: usize = ((y * size + x) * 4) as usize;
+                    if is_wood {
+                        px[idx] = 158;
+                        px[idx + 1] = 110;
+                        px[idx + 2] = 62;
+                        px[idx + 3] = 255;
+                    } else if is_string {
+                        px[idx] = 236;
+                        px[idx + 1] = 232;
+                        px[idx + 2] = 224;
+                        px[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+        HotbarItem::Apple => {
+            for y in 0..size {
+                for x in 0..size {
+                    let dx: f32 = x as f32 - 15.5;
+                    let dy: f32 = y as f32 - 17.5;
+                    let r: f32 = dx.hypot(dy);
+                    let idx: usize = ((y * size + x) * 4) as usize;
+                    if r < 9.5 {
+                        px[idx] = 222;
+                        px[idx + 1] = 42;
+                        px[idx + 2] = 46;
+                        px[idx + 3] = 255;
+                    } else if (14..=17).contains(&x) && (4..=9).contains(&y) {
+                        px[idx] = 92;
+                        px[idx + 1] = 168;
+                        px[idx + 2] = 54;
+                        px[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+        HotbarItem::CookedSteak => {
+            for y in 0..size {
+                for x in 0..size {
+                    let dx: f32 = (x as f32 - 15.5) / 11.5;
+                    let dy: f32 = (y as f32 - 16.0) / 7.5;
+                    let r: f32 = dx.hypot(dy);
+                    let idx: usize = ((y * size + x) * 4) as usize;
+                    if r < 1.0 {
+                        let rim: bool = r > 0.72;
+                        px[idx] = if rim { 104 } else { 156 };
+                        px[idx + 1] = if rim { 52 } else { 78 };
+                        px[idx + 2] = if rim { 34 } else { 48 };
+                        px[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+        HotbarItem::EmptyBucket | HotbarItem::WaterBucket | HotbarItem::LavaBucket => {
+            for y in 0..size {
+                for x in 0..size {
+                    let idx: usize = ((y * size + x) * 4) as usize;
+                    let in_body: bool = (7..=24).contains(&x) && (9..=26).contains(&y);
+                    let in_top: bool = (9..=22).contains(&x) && (10..=15).contains(&y);
+                    if in_top && item != HotbarItem::EmptyBucket {
+                        let c: [u8; 3] = if item == HotbarItem::WaterBucket {
+                            [42, 148, 236]
+                        } else {
+                            [252, 110, 24]
+                        };
+                        px[idx] = c[0];
+                        px[idx + 1] = c[1];
+                        px[idx + 2] = c[2];
+                        px[idx + 3] = 255;
+                    } else if in_body {
+                        px[idx] = 186;
+                        px[idx + 1] = 194;
+                        px[idx + 2] = 204;
+                        px[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+        HotbarItem::WindCharge => {
+            for y in 0..size {
+                for x in 0..size {
+                    let dx: f32 = x as f32 - 15.5;
+                    let dy: f32 = y as f32 - 15.5;
+                    let r: f32 = dx.hypot(dy);
+                    let idx: usize = ((y * size + x) * 4) as usize;
+                    if r < 11.5 {
+                        let k: f32 = (1.0 - r / 11.5).clamp(0.0, 1.0);
+                        px[idx] = (140.0 + k * 115.0) as u8;
+                        px[idx + 1] = (218.0 + k * 37.0) as u8;
+                        px[idx + 2] = 255;
+                        px[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+        HotbarItem::Block(block) => {
+            let (top_c, side_c): ([u8; 3], [u8; 3]) = icon_block_colors(block);
+            for y in 0..size {
+                for x in 0..size {
+                    let u: f32 = (x as f32 - 15.5) / 13.0;
+                    let v: f32 = (y as f32 - 15.5) / 13.0;
+                    let idx: usize = ((y * size + x) * 4) as usize;
+                    let in_top: bool = u.abs() * 0.52 + (v + 0.42).abs() <= 0.50;
+                    let in_left: bool = (-0.96..=0.0).contains(&u)
+                        && v >= -0.42 + u.abs() * 0.52
+                        && v <= 0.88 - (0.96 + u) * 0.52;
+                    let in_right: bool = u > 0.0
+                        && u <= 0.96
+                        && v >= -0.42 + u.abs() * 0.52
+                        && v <= 0.88 - (0.96 - u) * 0.52;
+                    let rgb: Option<[u8; 3]> = if in_top {
+                        Some(top_c)
+                    } else if in_left {
+                        Some([
+                            (side_c[0] as f32 * 0.84) as u8,
+                            (side_c[1] as f32 * 0.84) as u8,
+                            (side_c[2] as f32 * 0.84) as u8,
+                        ])
+                    } else if in_right {
+                        Some([
+                            (side_c[0] as f32 * 0.66) as u8,
+                            (side_c[1] as f32 * 0.66) as u8,
+                            (side_c[2] as f32 * 0.66) as u8,
+                        ])
+                    } else {
+                        None
+                    };
+                    if let Some(c) = rgb {
+                        px[idx] = c[0];
+                        px[idx + 1] = c[1];
+                        px[idx + 2] = c[2];
+                        px[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+    }
+    ImageBuffer::new(size, size, px)
+}
+
+/// Returns top and side RGB colors for a block's isometric hotbar icon.
+///
+/// # Arguments
+///
+/// - `BlockId` - Block kind.
+///
+/// # Returns
+///
+/// - `([u8; 3], [u8; 3])` - Top face and side face RGB colors.
+fn icon_block_colors(block: BlockId) -> ([u8; 3], [u8; 3]) {
+    match block {
+        BlockId::Grass => ([94, 168, 66], [134, 96, 62]),
+        BlockId::Dirt => ([134, 96, 62], [122, 86, 54]),
+        BlockId::Stone => ([138, 142, 148], [128, 132, 138]),
+        BlockId::Cobblestone => ([116, 120, 126], [104, 108, 114]),
+        BlockId::Deepslate => ([74, 78, 86], [64, 68, 76]),
+        BlockId::TuffBricks => ([110, 114, 106], [98, 102, 94]),
+        BlockId::OakLog => ([168, 132, 84], [108, 78, 46]),
+        BlockId::OakPlanks => ([186, 144, 88], [176, 134, 80]),
+        BlockId::OakLeaves => ([66, 144, 52], [58, 132, 46]),
+        BlockId::CherryLog => ([204, 152, 142], [72, 44, 52]),
+        BlockId::CherryPlanks => ([234, 182, 194], [224, 168, 182]),
+        BlockId::CherryLeaves => ([246, 162, 198], [236, 144, 184]),
+        BlockId::Sand => ([226, 208, 156], [216, 198, 146]),
+        BlockId::Snow => ([244, 248, 254], [234, 240, 248]),
+        BlockId::Ice => ([146, 206, 248], [132, 194, 240]),
+        BlockId::Water => ([58, 148, 214], [48, 132, 198]),
+        BlockId::Glass => ([188, 226, 248], [166, 212, 238]),
+        BlockId::Brick => ([178, 84, 68], [164, 74, 58]),
+        BlockId::CopperBlock => ([206, 122, 86], [192, 110, 76]),
+        BlockId::Amethyst => ([168, 104, 236], [152, 88, 220]),
+        BlockId::GoldOre => ([234, 194, 72], [148, 140, 114]),
+        BlockId::DiamondOre => ([74, 234, 242], [122, 148, 154]),
+        BlockId::Obsidian => ([36, 24, 54], [28, 18, 44]),
+        BlockId::Lantern => ([255, 212, 108], [76, 84, 96]),
+        BlockId::Glowstone => ([252, 214, 118], [242, 196, 98]),
+        BlockId::Lava => ([255, 116, 28], [232, 84, 18]),
+        BlockId::Tnt => ([214, 186, 146], [206, 54, 46]),
+        BlockId::Bedrock | BlockId::Air => ([64, 66, 70], [54, 56, 60]),
+    }
+}

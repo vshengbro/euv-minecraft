@@ -1,0 +1,179 @@
+use super::*;
+
+/// Snapshot of runtime telemetry displayed in the F3 debug overlay.
+#[derive(Clone, Copy, CustomDebug, Getter)]
+pub struct F3Telemetry<'a> {
+    #[get(type(copy))]
+    pub(crate) fps: f32,
+    #[get(type(copy))]
+    pub(crate) pos: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) vel: [f32; 3],
+    #[get(type(copy))]
+    pub(crate) yaw_deg: f32,
+    #[get(type(copy))]
+    pub(crate) pitch_deg: f32,
+    #[get(type(copy))]
+    pub(crate) facing_zh: &'a str,
+    #[get(type(copy))]
+    pub(crate) biome: BiomeId,
+    #[get(type(copy))]
+    pub(crate) loaded_chunks: usize,
+    #[get(type(copy))]
+    pub(crate) visible_chunks: usize,
+    #[get(type(copy))]
+    pub(crate) total_triangles: usize,
+    #[get(type(copy))]
+    pub(crate) draw_batches: usize,
+    #[get(type(copy))]
+    pub(crate) render_radius: i32,
+    #[get(type(copy))]
+    pub(crate) seed: u32,
+    #[get(type(copy))]
+    pub(crate) perspective: CameraPerspective,
+    #[get(type(copy))]
+    pub(crate) target_name: Option<&'a str>,
+}
+
+/// Static Minecraft crafting recipe definition.
+#[derive(Clone, Copy, CustomDebug, Getter)]
+pub struct CraftingRecipe {
+    #[get(type(copy))]
+    pub(crate) label_zh: &'static str,
+    #[get(type(copy))]
+    pub(crate) input_a: (HotbarItem, u16),
+    #[get(type(copy))]
+    pub(crate) input_b: Option<(HotbarItem, u16)>,
+    #[get(type(copy))]
+    pub(crate) output: (HotbarItem, u16),
+}
+
+/// Creative block picker and survival crafting modal toggled with `E`.
+#[derive(Clone, CustomDebug, Data)]
+pub struct InventoryUi {
+    #[get(type(copy))]
+    pub(crate) open: bool,
+    pub(crate) items: Vec<(HotbarItem, ImageBuffer)>,
+    pub(crate) recipe_icons: Vec<ImageBuffer>,
+}
+
+/// Read-only snapshot of game settings and telemetry rendered by the AAA menu overlays.
+#[derive(Clone, Copy, CustomDebug, Getter)]
+pub struct MenuStateSnapshot {
+    #[get(type(copy))]
+    pub(crate) screen: UiScreen,
+    #[get(type(copy))]
+    pub(crate) return_screen: UiScreen,
+    #[get(type(copy))]
+    pub(crate) mode: GameMode,
+    #[get(type(copy))]
+    pub(crate) render_radius: i32,
+    #[get(type(copy))]
+    pub(crate) mouse_sens_scale: f32,
+    #[get(type(copy))]
+    pub(crate) muted: bool,
+    #[get(type(copy))]
+    pub(crate) raining: bool,
+    #[get(type(copy))]
+    pub(crate) time_label: &'static str,
+    #[get(type(copy))]
+    pub(crate) touch_mode: TouchControlMode,
+    #[get(type(copy))]
+    pub(crate) touch_active: bool,
+    #[get(type(copy))]
+    pub(crate) fps: f32,
+    #[get(type(copy))]
+    pub(crate) loaded_chunks: usize,
+}
+
+/// Responsive geometry for the mobile virtual joystick, action pad, and top quick bar.
+#[derive(Clone, Copy, CustomDebug, Getter)]
+pub struct TouchHudLayout {
+    #[get(type(copy))]
+    pub(crate) stick_center: Point,
+    #[get(type(copy))]
+    pub(crate) stick_radius: f32,
+    #[get(type(copy))]
+    pub(crate) jump_btn: Rect,
+    #[get(type(copy))]
+    pub(crate) sneak_btn: Rect,
+    #[get(type(copy))]
+    pub(crate) attack_btn: Rect,
+    #[get(type(copy))]
+    pub(crate) use_btn: Rect,
+    #[get(type(copy))]
+    pub(crate) pause_btn: Rect,
+    #[get(type(copy))]
+    pub(crate) inv_btn: Rect,
+    #[get(type(copy))]
+    pub(crate) camera_btn: Rect,
+    #[get(type(copy))]
+    pub(crate) page_btn: Rect,
+}
+
+/// Single-frame outputs emitted by [`TouchController::poll`] for mobile play.
+#[derive(Clone, Copy, CustomDebug, Data, Default)]
+pub struct TouchFrameActions {
+    #[get(type(copy))]
+    pub(crate) stick_x: f32,
+    #[get(type(copy))]
+    pub(crate) stick_y: f32,
+    #[get(type(copy))]
+    pub(crate) look_dx: f32,
+    #[get(type(copy))]
+    pub(crate) look_dy: f32,
+    #[get(type(copy))]
+    pub(crate) jump_down: bool,
+    #[get(type(copy))]
+    pub(crate) jump_just: bool,
+    #[get(type(copy))]
+    pub(crate) double_tap_jump: bool,
+    #[get(type(copy))]
+    pub(crate) sneak_down: bool,
+    #[get(type(copy))]
+    pub(crate) attack_down: bool,
+    #[get(type(copy))]
+    pub(crate) attack_just: bool,
+    #[get(type(copy))]
+    pub(crate) use_down: bool,
+    #[get(type(copy))]
+    pub(crate) use_just: bool,
+    #[get(type(copy))]
+    pub(crate) open_pause: bool,
+    #[get(type(copy))]
+    pub(crate) open_inventory: bool,
+    #[get(type(copy))]
+    pub(crate) cycle_camera: bool,
+    #[get(type(copy))]
+    pub(crate) cycle_page: bool,
+    #[get(type(copy))]
+    pub(crate) hotbar_slot: Option<usize>,
+}
+
+/// Stateful mobile touch HUD controller managing virtual stick drag, look drag, and action buttons.
+#[derive(Clone, Copy, CustomDebug, Data)]
+pub struct TouchController {
+    #[get(type(copy))]
+    pub(crate) active_zone: TouchZone,
+    #[get(type(copy))]
+    pub(crate) stick_x: f32,
+    #[get(type(copy))]
+    pub(crate) stick_y: f32,
+    #[get(type(copy))]
+    pub(crate) sneak_latched: bool,
+    #[get(type(copy))]
+    pub(crate) last_jump_tap: f32,
+    #[get(type(copy))]
+    pub(crate) clock: f32,
+}
+
+/// Interactive slash command and toast notification bar toggled with `T` or `/`.
+#[derive(Clone, CustomDebug, Data)]
+pub struct CommandBar {
+    #[get(type(copy))]
+    pub(crate) open: bool,
+    pub(crate) buffer: String,
+    pub(crate) toast_text: String,
+    #[get(type(copy))]
+    pub(crate) toast_timer: f32,
+}

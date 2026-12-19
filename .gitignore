@@ -1,3 +1,6 @@
 target/
+/dist
+/.euv-updates
+Cargo.lock
 .DS_Store
-EuvCraft.app/Contents/MacOS/EuvCraft
+*.app/

@@ -1,0 +1,556 @@
+use super::*;
+
+impl<'a> DynamicPbrFrame<'a> {
+    /// Creates a new per-frame instanced PBR collector with a fresh material cache.
+    ///
+    /// # Arguments
+    ///
+    /// - `&'a mut Vec<GpuPbrInstance3D>` - Destination instance buffer.
+    /// - `&'a mut Vec<GpuPbrDrawBatch>` - Destination draw batch buffer.
+    /// - `&'a mut Vec<GpuMaterialData3D>` - Destination material buffer.
+    ///
+    /// # Returns
+    ///
+    /// - `Self` - Initialized per-frame collector.
+    pub(crate) fn new(
+        instances: &'a mut Vec<GpuPbrInstance3D>,
+        batches: &'a mut Vec<GpuPbrDrawBatch>,
+        materials: &'a mut Vec<GpuMaterialData3D>,
+    ) -> Self {
+        Self {
+            instances,
+            batches,
+            materials,
+            color_mat_cache: HashMap::with_capacity(48),
+        }
+    }
+
+    /// Resolves or creates a deduplicated solid-color PBR material for dynamic entities and tools.
+    ///
+    /// # Arguments
+    ///
+    /// - `[u8; 3]` - Linear-ish sRGB color `[r, g, b]`.
+    /// - `[u8; 3]` - PBR finish `[metallic_u8, roughness_u8, emissive_u8]`.
+    ///
+    /// # Returns
+    ///
+    /// - `u32` - Assigned material index in the frame material buffer.
+    pub(crate) fn resolve_solid_material(&mut self, rgb: [u8; 3], pbr_finish: [u8; 3]) -> u32 {
+        let key: (u8, u8, u8, u8, u8, u8) = (
+            rgb[0],
+            rgb[1],
+            rgb[2],
+            pbr_finish[0],
+            pbr_finish[1],
+            pbr_finish[2],
+        );
+        if let Some(&idx) = self.get_color_mat_cache().get(&key) {
+            return idx;
+        }
+        let r: f32 = (rgb[0] as f32 / 255.0).powf(2.2);
+        let g: f32 = (rgb[1] as f32 / 255.0).powf(2.2);
+        let b: f32 = (rgb[2] as f32 / 255.0).powf(2.2);
+        let metallic: f32 = pbr_finish[0] as f32 / 255.0;
+        let roughness: f32 = (pbr_finish[1] as f32 / 255.0).clamp(0.06, 1.0);
+        let emissive_s: f32 = (pbr_finish[2] as f32 / 255.0) * 2.4;
+        let mut mat: PrincipledMaterial3D = PrincipledMaterial3D::default();
+        mat.set_base_color_factor([r, g, b, 1.0]);
+        mat.set_metallic_factor(metallic);
+        mat.set_roughness_factor(roughness);
+        if emissive_s > 0.01 {
+            mat.set_emissive_factor([r * emissive_s, g * emissive_s, b * emissive_s]);
+        }
+        mat.set_alpha_mode(AlphaMode3D::Opaque);
+        let idx: u32 = self.get_materials().len() as u32;
+        self.get_mut_materials().push(mat.to_gpu_data());
+        let _: Option<u32> = self.get_mut_color_mat_cache().insert(key, idx);
+        idx
+    }
+
+    /// Emits an instanced draw of the baked static unit cube using a 4x4 model matrix.
+    ///
+    /// # Arguments
+    ///
+    /// - `[f32; 16]` - Column-major world-space 4x4 model transform matrix.
+    /// - `u32` - Default material index when `face_mats` is `None`.
+    /// - `bool` - Whether alpha-blended translucency sorting is required.
+    /// - `Option<[u32; 6]>` - Optional per-face material indices for textured 3D blocks.
+    pub(crate) fn emit_unit_cube_instance(
+        &mut self,
+        model: [f32; 16],
+        mat_idx: u32,
+        is_translucent: bool,
+        face_mats: Option<[u32; 6]>,
+    ) {
+        let inst_idx: u32 = self.get_instances().len() as u32;
+        self.get_mut_instances().push(GpuPbrInstance3D::new(
+            model,
+            [-0.5, -0.5, -0.5, 0.0],
+            [1.0, 1.0, 1.0, 0.0],
+            [0, 0, 0, 0],
+        ));
+        let pso: u8 = if is_translucent {
+            PBR_PSO_VARIANT_ALPHA_BLEND
+        } else {
+            PBR_PSO_VARIANT_OPAQUE
+        };
+        if let Some(mats) = face_mats {
+            for (fi, f_mat) in mats.into_iter().enumerate() {
+                let mut b: GpuPbrDrawBatch = GpuPbrDrawBatch::default();
+                b.set_index_start((fi as u32) * UNIT_CUBE_FACE_INDEX_COUNT);
+                b.set_index_count(UNIT_CUBE_FACE_INDEX_COUNT);
+                b.set_base_vertex(0);
+                b.set_instance_start(inst_idx);
+                b.set_instance_count(1);
+                b.set_material_index(f_mat);
+                b.set_pso_variant(pso);
+                b.set_sort_key(if is_translucent {
+                    (1_u64 << 60) | 0xFFFF_FFFF_u64
+                } else {
+                    f_mat as u64
+                });
+                b.set_lod_level(0);
+                self.get_mut_batches().push(b);
+            }
+        } else {
+            let mut b: GpuPbrDrawBatch = GpuPbrDrawBatch::default();
+            b.set_index_start(0);
+            b.set_index_count(UNIT_CUBE_INDEX_COUNT);
+            b.set_base_vertex(0);
+            b.set_instance_start(inst_idx);
+            b.set_instance_count(1);
+            b.set_material_index(mat_idx);
+            b.set_pso_variant(pso);
+            b.set_sort_key(if is_translucent {
+                (1_u64 << 60) | 0xFFFF_FFFF_u64
+            } else {
+                mat_idx as u64
+            });
+            b.set_lod_level(0);
+            self.get_mut_batches().push(b);
+        }
+    }
+}
+
+/// Default construction for [`GpuVoxelRenderer`].
+impl Default for GpuVoxelRenderer {
+    /// Creates an empty placeholder GPU renderer for temporary swaps.
+    ///
+    /// # Returns
+    ///
+    /// - `Self` - Empty renderer instance.
+    fn default() -> Self {
+        Self {
+            chunk_meshes: HashMap::new(),
+            pending_mesh_queue: Vec::new(),
+            pending_mesh_set: HashSet::new(),
+            packed_entries: Vec::new(),
+            packed_instances: Vec::new(),
+            cached_mesh_buffer: Arc::new(GpuPbrMeshBuffer::default()),
+            packed_revision: 0,
+            buffer_dirty: false,
+            force_repack: false,
+            repack_cooldown: 0,
+            materials: Vec::new(),
+            pending_mip_uploads: Vec::new(),
+            prev_view_proj: identity_mat4(),
+            last_view_proj: identity_mat4(),
+        }
+    }
+}
+
+/// Inherent implementation of [`GpuVoxelRenderer`].
+impl GpuVoxelRenderer {
+    /// Synthesizes all 29 dedicated 512x512 seamless PBR materials plus the vertex-colored entity material.
+    ///
+    /// # Arguments
+    ///
+    /// - `bool` - When `true`, skips expensive 512x512 CPU texture synthesis.
+    ///
+    /// # Returns
+    ///
+    /// - `Self` - Initialized hardware GPU voxel renderer.
+    pub fn new(headless: bool) -> Self {
+        let (mut materials, pending_mip_uploads): (
+            Vec<GpuMaterialData3D>,
+            Vec<GpuTextureMipUpload>,
+        ) = build_all_pbr_assets(headless);
+        let mut entity_mat: PrincipledMaterial3D = PrincipledMaterial3D::default();
+        entity_mat.set_name(ENTITY_MAT_NAME.to_string());
+        entity_mat.set_base_color_factor([1.0, 1.0, 1.0, 1.0]);
+        entity_mat.set_metallic_factor(0.05);
+        entity_mat.set_roughness_factor(0.58);
+        entity_mat.set_alpha_mode(AlphaMode3D::Opaque);
+        materials.push(entity_mat.to_gpu_data());
+        Self {
+            chunk_meshes: HashMap::new(),
+            pending_mesh_queue: Vec::new(),
+            pending_mesh_set: HashSet::new(),
+            packed_entries: Vec::new(),
+            packed_instances: Vec::new(),
+            cached_mesh_buffer: Arc::new(GpuPbrMeshBuffer::default()),
+            packed_revision: 0,
+            buffer_dirty: true,
+            force_repack: true,
+            repack_cooldown: 0,
+            materials,
+            pending_mip_uploads,
+            prev_view_proj: identity_mat4(),
+            last_view_proj: identity_mat4(),
+        }
+    }
+
+    /// Returns the most recently submitted camera view-projection matrix.
+    ///
+    /// # Returns
+    ///
+    /// - `[f32; 16]` - Column-major 4x4 view-projection matrix.
+    pub fn last_view_proj(&self) -> [f32; 16] {
+        self.get_last_view_proj()
+    }
+
+    /// Enqueues newly streamed or modified chunks for parallel greedy meshing.
+    ///
+    /// # Arguments
+    ///
+    /// - `&[ChunkCoord]` - Chunk coordinates requiring remeshing.
+    pub fn mark_chunks_dirty(&mut self, coords: &[ChunkCoord]) {
+        if coords.len() <= 5 {
+            self.set_force_repack(true);
+        }
+        for &c in coords {
+            if self.get_mut_pending_mesh_set().insert(c) {
+                self.get_mut_pending_mesh_queue().push(c);
+            }
+        }
+    }
+
+    /// Parallel greedy-meshes dirty chunks across CPU cores and repacks the cached GPU buffer.
+    ///
+    /// # Arguments
+    ///
+    /// - `&InfiniteWorld` - World containing loaded chunks.
+    /// - `[f32; 3]` - Current camera eye position for nearest-first meshing priority.
+    fn sync_chunk_meshes(&mut self, world: &InfiniteWorld, eye: [f32; 3]) {
+        let before: usize = self.get_chunk_meshes().len();
+        self.get_mut_chunk_meshes()
+            .retain(|c: &ChunkCoord, _: &mut ChunkMesh| world.get_chunks().contains_key(c));
+        if self.get_chunk_meshes().len() != before {
+            self.set_buffer_dirty(true);
+        }
+        let missing: Vec<ChunkCoord> = world
+            .get_chunks()
+            .keys()
+            .copied()
+            .filter(|coord: &ChunkCoord| !self.get_chunk_meshes().contains_key(coord))
+            .collect();
+        for coord in missing {
+            if self.get_mut_pending_mesh_set().insert(coord) {
+                self.get_mut_pending_mesh_queue().push(coord);
+            }
+        }
+        let cam_chunk: ChunkCoord = ChunkCoord::from_world_pos(eye[0], eye[2]);
+        if !self.get_pending_mesh_queue().is_empty() {
+            self.get_mut_pending_mesh_queue()
+                .sort_by_key(|c: &ChunkCoord| {
+                    let dx: i32 = c.get_cx() - cam_chunk.get_cx();
+                    let dz: i32 = c.get_cz() - cam_chunk.get_cz();
+                    -(dx * dx + dz * dz)
+                });
+            let budget: usize = if self.get_packed_entries().is_empty() {
+                192
+            } else {
+                48
+            };
+            let mut batch_jobs: Vec<(ChunkCoord, LightSnapshot)> = Vec::with_capacity(budget);
+            while batch_jobs.len() < budget {
+                let Some(coord) = self.get_mut_pending_mesh_queue().pop() else {
+                    break;
+                };
+                self.get_mut_pending_mesh_set().remove(&coord);
+                if let Some(snap) = world.light_snapshot(coord) {
+                    batch_jobs.push((coord, snap));
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                for (coord, snap) in batch_jobs {
+                    let mesh: ChunkMesh = build_chunk_mesh(coord, &snap);
+                    self.get_mut_chunk_meshes().insert(coord, mesh);
+                    self.set_buffer_dirty(true);
+                }
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if batch_jobs.len() >= 4 {
+                let workers: usize = available_parallelism()
+                    .map(|n: NonZeroUsize| n.get().clamp(2, 8))
+                    .unwrap_or(4);
+                let group_len: usize = batch_jobs.len().div_ceil(workers);
+                let built: Vec<(ChunkCoord, ChunkMesh)> = scope(|s: &Scope<'_, '_>| {
+                    let mut handles: Vec<ScopedJoinHandle<'_, Vec<(ChunkCoord, ChunkMesh)>>> =
+                        Vec::new();
+                    for group in batch_jobs.chunks(group_len) {
+                        handles.push(s.spawn(move || {
+                            group
+                                .iter()
+                                .map(|(coord, snap): &(ChunkCoord, LightSnapshot)| {
+                                    (*coord, build_chunk_mesh(*coord, snap))
+                                })
+                                .collect::<Vec<(ChunkCoord, ChunkMesh)>>()
+                        }));
+                    }
+                    let mut out: Vec<(ChunkCoord, ChunkMesh)> =
+                        Vec::with_capacity(batch_jobs.len());
+                    for h in handles {
+                        if let Ok(mut part) = h.join() {
+                            out.append(&mut part);
+                        }
+                    }
+                    out
+                });
+                for (coord, mesh) in built {
+                    self.get_mut_chunk_meshes().insert(coord, mesh);
+                    self.set_buffer_dirty(true);
+                }
+            } else {
+                for (coord, snap) in batch_jobs {
+                    let mesh: ChunkMesh = build_chunk_mesh(coord, &snap);
+                    self.get_mut_chunk_meshes().insert(coord, mesh);
+                    self.set_buffer_dirty(true);
+                }
+            }
+        }
+        let cd: u8 = self.get_repack_cooldown().saturating_sub(1);
+        self.set_repack_cooldown(cd);
+        let queue_empty: bool = self.get_pending_mesh_queue().is_empty();
+        let first_pack: bool = self.get_packed_entries().is_empty();
+        let urgent: bool = first_pack || self.get_force_repack();
+        let ready: bool = queue_empty || cd == 0;
+        let should_repack: bool = self.get_buffer_dirty() && (urgent || ready);
+        if should_repack {
+            self.repack_static_chunk_buffer();
+            self.set_buffer_dirty(false);
+            self.set_force_repack(false);
+            self.set_repack_cooldown(10);
+        }
+    }
+
+    /// Repacks the baked unit cube plus all cached chunk meshes into one zero-copy `Arc<GpuPbrMeshBuffer>`.
+    fn repack_static_chunk_buffer(&mut self) {
+        let count: usize = self.get_chunk_meshes().len();
+        let mut vertices: Vec<QuantizedVertex3D> = Vec::with_capacity(24 + count * 1400);
+        let mut indices: Vec<u32> = Vec::with_capacity(36 + count * 2100);
+        append_unit_cube_mesh(&mut vertices, &mut indices);
+        let mut instances: Vec<GpuPbrInstance3D> = Vec::with_capacity(count);
+        let mut entries: Vec<PackedChunkEntry> = Vec::with_capacity(count);
+        let mut coords: Vec<ChunkCoord> = self.get_chunk_meshes().keys().copied().collect();
+        coords.sort();
+        for coord in coords {
+            let Some(mesh) = self.get_chunk_meshes().get(&coord) else {
+                continue;
+            };
+            if mesh.get_slices().is_empty() {
+                continue;
+            }
+            let instance_idx: u32 = instances.len() as u32;
+            let (ox, oz): (i32, i32) = coord.world_origin();
+            instances.push(GpuPbrInstance3D::new(
+                identity_mat4(),
+                [ox as f32, 0.0, oz as f32, 0.0],
+                [
+                    CHUNK_SIZE as f32,
+                    CHUNK_HEIGHT as f32,
+                    CHUNK_SIZE as f32,
+                    0.0,
+                ],
+                [0, 0, 0, 0],
+            ));
+            let mut packed_slices: Vec<PackedSliceRange> =
+                Vec::with_capacity(mesh.get_slices().len());
+            for slice in mesh.get_slices() {
+                let base_vertex: u32 = vertices.len() as u32;
+                let index_start: u32 = indices.len() as u32;
+                vertices.extend_from_slice(slice.get_vertices());
+                indices.extend_from_slice(slice.get_indices());
+                packed_slices.push(PackedSliceRange::new(
+                    slice.get_material_id().index() as u32,
+                    slice.get_is_translucent(),
+                    index_start,
+                    slice.get_indices().len() as u32,
+                    base_vertex,
+                ));
+            }
+            entries.push(PackedChunkEntry::new(
+                coord,
+                instance_idx,
+                mesh.get_total_triangles(),
+                packed_slices,
+            ));
+        }
+        let next_rev: u64 = self.get_packed_revision().wrapping_add(1).max(1);
+        self.set_packed_revision(next_rev);
+        let mut buf: GpuPbrMeshBuffer = GpuPbrMeshBuffer::default();
+        buf.set_revision(next_rev);
+        buf.set_vertices(vertices);
+        buf.set_indices(indices);
+        buf.set_mesh_bounds_min(vec![[0.0, 0.0, 0.0, 0.0]]);
+        buf.set_mesh_bounds_extent(vec![[
+            CHUNK_SIZE as f32,
+            CHUNK_HEIGHT as f32,
+            CHUNK_SIZE as f32,
+            0.0,
+        ]]);
+        self.set_cached_mesh_buffer(Arc::new(buf));
+        self.set_packed_instances(instances);
+        self.set_packed_entries(entries);
+    }
+
+    /// Submits a zero-copy 1:1 native Retina hardware Metal PBR scene pass with frustum culling,
+    /// opaque-first / back-to-front translucent sorting, instanced mobs, dropped items, and sculpted 3D held item.
+    ///
+    /// # Arguments
+    ///
+    /// - `&mut GameRenderContext<'_>` - Active frame render context.
+    /// - `&InfiniteWorld` - World containing chunks and light emitters.
+    /// - `&MobSystem` - Active living 3D mob ecosystem.
+    /// - `&BallisticsSystem` - Active 3D dropped items, arrows, and wind charge projectiles.
+    /// - `SceneRenderParams` - Viewport, camera, atmosphere, and held-item parameters.
+    ///
+    /// # Returns
+    ///
+    /// - `RenderStats` - Visible chunk, triangle, and draw-batch counts for this frame.
+    pub fn submit(
+        &mut self,
+        ctx: &mut GameRenderContext<'_>,
+        world: &InfiniteWorld,
+        mobs: &MobSystem,
+        ballistics: &BallisticsSystem,
+        params: SceneRenderParams,
+    ) -> RenderStats {
+        let rig: CameraRig = params.get_rig();
+        let eye: [f32; 3] = rig.get_eye();
+        self.sync_chunk_meshes(world, eye);
+        let scale: f32 = ctx.scale_factor();
+        let vp_w: f32 = params.get_vp_w();
+        let vp_h: f32 = params.get_vp_h();
+        let target_w: u32 = ((vp_w * scale).round() as u32).clamp(64, 16384);
+        let target_h: u32 = ((vp_h * scale).round() as u32).clamp(64, 16384);
+        let aspect: f32 = (target_w as f32 / target_h.max(1) as f32).max(0.1);
+        let view_proj: [f32; 16] = build_view_proj(
+            eye,
+            rig.get_forward(),
+            aspect,
+            params.get_fov_deg().clamp(50.0, 100.0).to_radians(),
+            RENDER_NEAR_PLANE,
+            RENDER_FAR_PLANE,
+        );
+        let prev_vp: [f32; 16] = self.get_prev_view_proj();
+        self.set_prev_view_proj(view_proj);
+        self.set_last_view_proj(view_proj);
+        let atmo: AtmosphereParams = compute_atmosphere(
+            params.get_time_of_day(),
+            params.get_raining(),
+            params.get_underwater(),
+        );
+        let local_lights: Vec<GpuPackedLocalLight> =
+            collect_dynamic_lights(world, eye, params.get_anim_time());
+        let mut pbr: Box<GpuPbrScenePass> = GameRenderContext::take_recycled_pbr_scene_pass();
+        pbr.set_target_width(target_w);
+        pbr.set_target_height(target_h);
+        pbr.set_view_proj(view_proj);
+        pbr.set_prev_view_proj(prev_vp);
+        pbr.set_camera_pos_exposure([eye[0], eye[1], eye[2], atmo.get_exposure()]);
+        let sun_dir: [f32; 3] = atmo.get_sun_dir();
+        pbr.set_sun_dir_fog([sun_dir[0], sun_dir[1], sun_dir[2], atmo.get_fog_density()]);
+        let sun_color: [f32; 3] = atmo.get_sun_color();
+        pbr.set_sun_color_ambient([
+            sun_color[0],
+            sun_color[1],
+            sun_color[2],
+            atmo.get_ambient_strength(),
+        ]);
+        let sky_h: [f32; 3] = atmo.get_sky_horizon();
+        pbr.set_sky_horizon_tod([sky_h[0], sky_h[1], sky_h[2], params.get_time_of_day()]);
+        let sky_z: [f32; 3] = atmo.get_sky_zenith();
+        pbr.set_sky_zenith_agx([sky_z[0], sky_z[1], sky_z[2], 1.0]);
+        pbr.set_ibl_sh(atmo.get_ibl_sh());
+        pbr.set_local_lights(local_lights);
+        pbr.set_debug_view_mode(0);
+        if !self.get_pending_mip_uploads().is_empty() {
+            let uploads: Vec<GpuTextureMipUpload> = take(self.get_mut_pending_mip_uploads());
+            pbr.set_texture_uploads(uploads);
+        } else {
+            pbr.get_mut_texture_uploads().clear();
+        }
+        let mut frame_materials: Vec<GpuMaterialData3D> = self.get_materials().clone();
+        let mut frame_instances: Vec<GpuPbrInstance3D> = self.get_packed_instances().clone();
+        let mut frame_batches: Vec<GpuPbrDrawBatch> =
+            Vec::with_capacity(self.get_packed_entries().len() * 4 + 128);
+        let planes: [[f32; 4]; 6] = extract_frustum_planes(&view_proj);
+        let mut visible_chunks: usize = 0;
+        let mut total_triangles: usize = 0;
+        for entry in self.get_packed_entries() {
+            if !chunk_in_frustum(entry.get_coord(), &planes) {
+                continue;
+            }
+            visible_chunks += 1;
+            total_triangles += entry.get_triangles();
+            let (ox, oz): (i32, i32) = entry.get_coord().world_origin();
+            let cx: f32 = ox as f32 + 8.0;
+            let cz: f32 = oz as f32 + 8.0;
+            let dist_sq: f32 = (cx - eye[0]).powi(2) + (cz - eye[2]).powi(2);
+            for slice in entry.get_slices() {
+                let mut b: GpuPbrDrawBatch = GpuPbrDrawBatch::default();
+                b.set_index_start(slice.get_index_start());
+                b.set_index_count(slice.get_index_count());
+                b.set_base_vertex(slice.get_base_vertex());
+                b.set_instance_start(entry.get_instance_idx());
+                b.set_instance_count(1);
+                b.set_material_index(slice.get_material_index());
+                if slice.get_is_translucent() {
+                    b.set_pso_variant(PBR_PSO_VARIANT_ALPHA_BLEND);
+                    let inv_dist: u64 = 0x0FFF_FFFF_u64.saturating_sub((dist_sq * 4.0) as u64);
+                    b.set_sort_key(
+                        (1_u64 << 60) | (inv_dist << 8) | slice.get_material_index() as u64,
+                    );
+                } else {
+                    b.set_pso_variant(PBR_PSO_VARIANT_OPAQUE);
+                    b.set_sort_key(slice.get_material_index() as u64);
+                }
+                b.set_lod_level(0);
+                frame_batches.push(b);
+            }
+        }
+        let mut dyn_frame: DynamicPbrFrame<'_> = DynamicPbrFrame::new(
+            &mut frame_instances,
+            &mut frame_batches,
+            &mut frame_materials,
+        );
+        mobs.append_pbr_meshes(eye, &mut dyn_frame);
+        append_ballistics_3d_meshes(ballistics, eye, &mut dyn_frame);
+        if let Some((item, anim)) = params.get_held_item_3d() {
+            append_first_person_3d_item(rig, item, anim, &mut dyn_frame);
+        }
+        frame_batches.sort_unstable_by_key(|b: &GpuPbrDrawBatch| b.get_sort_key());
+        let draw_batches: usize = frame_batches.len();
+        pbr.set_materials(frame_materials);
+        pbr.set_instances(frame_instances);
+        pbr.set_draw_batches(frame_batches);
+        pbr.set_mesh_buffer(Arc::clone(self.get_cached_mesh_buffer()));
+        ctx.submit_gpu_scene_pass(
+            Rect::new(0.0, 0.0, vp_w, vp_h),
+            DirectGpuScenePass::PbrScene(pbr),
+        );
+        if let Some(hit) = params.get_target_hit() {
+            draw_target_block_wireframe(
+                ctx,
+                vp_w,
+                vp_h,
+                &view_proj,
+                hit,
+                params.get_mining_progress(),
+            );
+        }
+        RenderStats::new(visible_chunks, total_triangles, draw_batches)
+    }
+}

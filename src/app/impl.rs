@@ -1,0 +1,112 @@
+use super::*;
+
+/// Inherent implementation of [`EuvCraftApp`].
+impl EuvCraftApp {
+    /// Builds the native window and rendering configuration for desktop or headless execution.
+    ///
+    /// # Arguments
+    ///
+    /// - `bool` - Whether to configure software rendering for headless tests.
+    ///
+    /// # Returns
+    ///
+    /// - `AppConfig` - Configured `euv` application settings.
+    pub fn build_config(headless: bool) -> AppConfig {
+        Self::build_config_for(headless, false)
+    }
+
+    /// Builds the native window and rendering configuration with optional mobile viewport sizing.
+    ///
+    /// # Arguments
+    ///
+    /// - `bool` - Whether to configure software rendering for headless tests.
+    /// - `bool` - Whether to launch in compact mobile landscape preview dimensions.
+    ///
+    /// # Returns
+    ///
+    /// - `AppConfig` - Configured `euv` application settings.
+    pub fn build_config_for(headless: bool, mobile_preview: bool) -> AppConfig {
+        let mut config: AppConfig = AppConfig::default();
+        config
+            .get_mut_window()
+            .set_title(APP_WINDOW_TITLE.to_string());
+        let (width, height): (u32, u32) = if mobile_preview {
+            (MOBILE_PREVIEW_WIDTH, MOBILE_PREVIEW_HEIGHT)
+        } else {
+            (APP_WINDOW_WIDTH, APP_WINDOW_HEIGHT)
+        };
+        config.get_mut_window().set_size(width, height);
+        config
+            .get_mut_window()
+            .set_min_window_size(APP_MIN_WIDTH, APP_MIN_HEIGHT);
+        let render_cfg: RenderConfig = if headless {
+            RenderConfig::software()
+        } else {
+            RenderConfig::hardware_direct().with_present_mode(PresentMode::Immediate)
+        };
+        config.get_mut_window().set_render(render_cfg);
+        config
+    }
+
+    /// Launches the EuvCraft application loop in either desktop Metal or headless mode.
+    ///
+    /// # Arguments
+    ///
+    /// - `bool` - Whether to run a short headless frame verification instead of a desktop window.
+    ///
+    /// # Returns
+    ///
+    /// - `Result<(), PlatformError>` - Ok when the application exits cleanly.
+    pub fn run(headless: bool) -> Result<(), PlatformError> {
+        Self::run_with_mode(headless, false)
+    }
+
+    /// Launches the EuvCraft application loop with optional mobile touch preview mode.
+    ///
+    /// # Arguments
+    ///
+    /// - `bool` - Whether to run a short headless frame verification.
+    /// - `bool` - Whether to start in mobile touch preview layout.
+    ///
+    /// # Returns
+    ///
+    /// - `Result<(), PlatformError>` - Ok when the application exits cleanly.
+    pub fn run_with_mode(headless: bool, mobile_preview: bool) -> Result<(), PlatformError> {
+        let config: AppConfig = Self::build_config_for(headless, mobile_preview);
+        let mut app: App = if headless {
+            App::headless(config)?
+        } else {
+            App::new(config)?
+        };
+        app.set_fps_limit(None);
+        let host: GameEngineHost = GameEngineHost::new(
+            MinecraftScene::create_with_mobile(headless, mobile_preview),
+            FIXED_STEP_SECS,
+        );
+        app.attach_game_host(host.clone());
+        let viewport_style: Style = style! {
+            Width::Size(Length::Percent(100.0))
+            Height::Size(Length::Percent(100.0))
+            Flex::Grow(FlexFactor::One)
+            Paint::Background(Color::rgb(12, 16, 22))
+        };
+        app.mount(move || host.mount_viewport(viewport_style));
+        if headless {
+            let _: FrameStats = app.run_frames(Some(3))?;
+        } else {
+            let _: FrameStats = app.run_frames(None)?;
+        }
+        Ok(())
+    }
+
+    /// Entrypoint invoked by the binary target, parsing `--headless` and `--mobile`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn run_cli() {
+        let headless: bool = args().any(|arg: String| arg == HEADLESS_FLAG);
+        let mobile_preview: bool = args().any(|arg: String| arg == MOBILE_FLAG);
+        if let Err(err) = Self::run_with_mode(headless, mobile_preview) {
+            eprintln!("EuvCraft launch failed: {err:?}");
+            exit(1);
+        }
+    }
+}

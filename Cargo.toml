@@ -2,10 +2,21 @@
 name = "euv-minecraft"
 version = "0.1.0"
 edition = "2024"
-description = "Playable 3D Minecraft voxel sandbox game built with the euv native Rust framework"
+publish = false
+autotests = false
+description = "Photorealistic 3D voxel sandbox game built with the euv native Rust framework"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "euv-minecraft"
+path = "src/main.rs"
 
 [dependencies]
 euv = { path = "../euv" }
+
+lombok-macros = "12.0.0"
 
 [profile.dev]
 opt-level = 3
@@ -13,3 +24,19 @@ opt-level = 3
 [profile.release]
 opt-level = 3
 lto = "thin"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3.107"
+wasm-bindgen = "0.2.130"
+web-sys = { version = "0.3.107", features = [
+    "Window",
+    "DomRect",
+    "Element",
+    "Document",
+    "MouseEvent",
+    "WheelEvent",
+    "EventTarget",
+    "Performance",
+    "KeyboardEvent",
+    "HtmlCanvasElement",
+] }

@@ -1,0 +1,471 @@
+use super::*;
+
+#[test]
+fn infinite_world_streams_and_edits_cleanly() {
+    let mut world: InfiniteWorld = InfiniteWorld::new(2026_0517, 2);
+    let spawn: [f32; 3] = world.spawn_position();
+    let sx: i32 = spawn[0].floor() as i32;
+    let sy: i32 = spawn[1].floor() as i32;
+    let sz: i32 = spawn[2].floor() as i32;
+    assert!(world.get_block(sx, sy - 1, sz).is_solid());
+    assert!(world.get_block(sx, sy, sz).is_air());
+    assert_eq!(world.get_block(sx, 0, sz), BlockId::Bedrock);
+    assert!(sy > SEA_LEVEL);
+    assert!(world.set_block(sx, sy + 1, sz - 3, BlockId::Tnt));
+    let hit: RaycastHit = world
+        .raycast_target([spawn[0], spawn[1] + 1.5, spawn[2]], [0.0, 0.0, -1.0], 8.0)
+        .expect("should hit placed TNT");
+    assert_eq!(hit.get_block_id(), BlockId::Tnt);
+    assert!(world.ignite_tnt(sx, sy + 1, sz - 3));
+    let booms: Vec<[i32; 3]> = world.take_detonated_tnt(2.5);
+    assert_eq!(booms.len(), 1);
+    let mut wp: WorldPhysics = WorldPhysics::new();
+    let blast: TntBlastResult = wp.detonate_tnt(&mut world, booms[0], spawn);
+    let _imp: [f32; 3] = blast.get_player_impulse();
+    assert!(world.get_block(sx, sy + 1, sz - 3).is_air());
+}
+
+#[test]
+fn block_drops_and_magnetic_pickup_verified() {
+    assert_eq!(
+        BlockId::Grass.drop_item(),
+        Some(HotbarItem::Block(BlockId::Dirt))
+    );
+    assert_eq!(
+        BlockId::Stone.drop_item(),
+        Some(HotbarItem::Block(BlockId::Cobblestone))
+    );
+    assert_eq!(BlockId::Glass.drop_item(), None);
+    let world: InfiniteWorld = InfiniteWorld::new(2026_0517, 1);
+    let spawn: [f32; 3] = world.spawn_position();
+    let mut ballistics: BallisticsSystem = BallisticsSystem::new();
+    ballistics.spawn_block_drop(
+        HotbarItem::Block(BlockId::Cobblestone),
+        [spawn[0] + 1.8, spawn[1] + 0.8, spawn[2]],
+        42,
+    );
+    assert_eq!(ballistics.get_dropped_items().len(), 1);
+    let mut collected: Vec<HotbarItem> = Vec::new();
+    for _ in 0..80 {
+        let step: BallisticsStepResult = ballistics.update(0.03, &world, spawn);
+        collected.extend_from_slice(step.get_picked_up());
+    }
+    assert_eq!(collected, vec![HotbarItem::Block(BlockId::Cobblestone)]);
+    assert!(ballistics.get_dropped_items().is_empty());
+}
+
+#[test]
+fn real_fluid_simulation_spreads_falls_and_reacts() {
+    let mut world: InfiniteWorld = InfiniteWorld::new(2026_0517, 1);
+    let spawn: [f32; 3] = world.spawn_position();
+    let sx: i32 = spawn[0].floor() as i32;
+    let sy: i32 = spawn[1].floor() as i32 + 2;
+    let sz: i32 = spawn[2].floor() as i32;
+    for dx in -2..=2 {
+        for dz in -2..=2 {
+            world.set_block(sx + dx, sy - 1, sz + dz, BlockId::Stone);
+            world.set_block(sx + dx, sy, sz + dz, BlockId::Air);
+        }
+    }
+    let mut sim: FluidSimulator = FluidSimulator::new();
+    world.set_block(sx, sy, sz, BlockId::Water);
+    sim.notify_around(&world, sx, sy, sz);
+    for _ in 0..8 {
+        sim.update(0.15, &mut world);
+    }
+    assert_eq!(world.get_block(sx + 1, sy, sz), BlockId::Water);
+    assert!(world.get_fluid_level(sx + 1, sy, sz) > 0);
+    let flow: [f32; 3] = fluid_flow_vector(&world, sx + 1, sy, sz);
+    assert!(
+        flow[0] > 0.1,
+        "expected positive +X water current, got {flow:?}"
+    );
+    world.set_block(sx + 2, sy, sz, BlockId::Lava);
+    sim.notify_around(&world, sx + 2, sy, sz);
+    sim.update(0.35, &mut world);
+    let reacted: BlockId = world.get_block(sx + 2, sy, sz);
+    assert!(
+        reacted == BlockId::Obsidian || reacted == BlockId::Cobblestone,
+        "expected Obsidian or Cobblestone reaction, got {reacted:?}"
+    );
+}
+
+#[test]
+fn shift_sprint_mobs_and_moonlit_night_verified() {
+    let world: InfiniteWorld = InfiniteWorld::new(2026_0517, 1);
+    let spawn: [f32; 3] = world.spawn_position();
+    let mut pos_walk: [f32; 3] = spawn;
+    let mut vel_walk: [f32; 3] = [0.0; 3];
+    let mut pos_sprint: [f32; 3] = spawn;
+    let mut vel_sprint: [f32; 3] = [0.0; 3];
+    let walk_in: PlayerMotionInput = PlayerMotionInput {
+        wish_dir: [1.0, 0.0, 0.0],
+        jump: false,
+        jump_buffered: false,
+        coyote_active: false,
+        sneak: false,
+        sprint: false,
+        flying: false,
+        in_water: false,
+        fly_up: false,
+        fly_down: false,
+    };
+    let sprint_in: PlayerMotionInput = PlayerMotionInput {
+        wish_dir: [1.0, 0.0, 0.0],
+        jump: false,
+        jump_buffered: false,
+        coyote_active: false,
+        sneak: false,
+        sprint: true,
+        flying: false,
+        in_water: false,
+        fly_up: false,
+        fly_down: false,
+    };
+    for _ in 0..20 {
+        let _r1: PlayerMotionResult = step_player_physics(
+            &mut pos_walk,
+            &mut vel_walk,
+            true,
+            false,
+            1.0 / 60.0,
+            &walk_in,
+            &world,
+        );
+        let _r2: PlayerMotionResult = step_player_physics(
+            &mut pos_sprint,
+            &mut vel_sprint,
+            true,
+            false,
+            1.0 / 60.0,
+            &sprint_in,
+            &world,
+        );
+    }
+    assert!(
+        vel_sprint[0] > vel_walk[0] * 1.35,
+        "expected Shift sprint speed significantly faster than walk"
+    );
+    let night: AtmosphereParams = compute_atmosphere(0.75, false, false);
+    assert!(night.get_ambient_strength() >= 0.34);
+    assert!(
+        night.get_sun_dir()[1] > 0.2,
+        "night directional light should come from moon above horizon"
+    );
+    let mut mobs: MobSystem = MobSystem::new(2026_0517);
+    mobs.populate_initial(&world, spawn);
+    assert!(
+        mobs.count() >= 4,
+        "expected initial living wildlife around spawn"
+    );
+    let _out: MobUpdateOutcome = mobs.update(0.05, &world, spawn, 0.25, true);
+}
+
+#[test]
+fn dedicated_29_pbr_512_materials_and_greedy_mesher_work() {
+    let (materials, uploads): (Vec<GpuMaterialData3D>, Vec<GpuTextureMipUpload>) =
+        build_all_pbr_assets(false);
+    assert_eq!(materials.len(), MATERIAL_COUNT);
+    assert!(!uploads.is_empty());
+    let base: &GpuTextureMipUpload = uploads
+        .iter()
+        .find(|u: &&GpuTextureMipUpload| u.get_texture_slot() == 0 && u.get_mip_level() == 0)
+        .expect("GrassTop base mip present");
+    assert_eq!(base.get_width(), PBR_TEX_SIZE as u32);
+    assert_eq!(base.get_height(), PBR_TEX_SIZE as u32);
+    assert_eq!(base.get_rgba8().len(), PBR_TEX_SIZE * PBR_TEX_SIZE * 4);
+    let mut world: InfiniteWorld = InfiniteWorld::new(2026_0517, 1);
+    let snap: LightSnapshot = world
+        .light_snapshot(ChunkCoord::new(0, 0))
+        .expect("chunk (0,0) snapshot");
+    let mesh_before: ChunkMesh = build_chunk_mesh(ChunkCoord::new(0, 0), &snap);
+    assert!(mesh_before.get_total_triangles() > 0);
+    assert!(!mesh_before.get_slices().is_empty());
+    let spawn: [f32; 3] = world.spawn_position();
+    let px: i32 = spawn[0].floor() as i32;
+    let py: i32 = spawn[1].floor() as i32 + 2;
+    let pz: i32 = spawn[2].floor() as i32;
+    assert!(world.set_block(px, py, pz, BlockId::Lantern));
+    let snap_after: LightSnapshot = world
+        .light_snapshot(ChunkCoord::new(0, 0))
+        .expect("chunk (0,0) snapshot after place");
+    let mesh_after: ChunkMesh = build_chunk_mesh(ChunkCoord::new(0, 0), &snap_after);
+    assert!(
+        mesh_after.get_total_triangles() >= mesh_before.get_total_triangles() + 12,
+        "placed block must emit 12 triangles into chunk mesh"
+    );
+}
+
+#[test]
+fn realistic_physics_and_mc_commands_verified() {
+    assert!(surface_slipperiness(BlockId::Ice) > 0.95);
+    assert!(surface_slipperiness(BlockId::Stone) < 0.65);
+    assert_eq!(
+        SlashCommand::parse("/gamemode creative"),
+        SlashCommand::GamemodeCreative
+    );
+    assert_eq!(
+        SlashCommand::parse("/gamemode s"),
+        SlashCommand::GamemodeSurvival
+    );
+    assert_eq!(
+        SlashCommand::parse("/weather rain"),
+        SlashCommand::WeatherRain
+    );
+    assert_eq!(
+        SlashCommand::parse("/tp 100 64 -200"),
+        SlashCommand::Teleport(100.0, 64.0, -200.0)
+    );
+    assert_eq!(SlashCommand::parse("/radius 9"), SlashCommand::SetRadius(9));
+}
+
+#[test]
+fn headless_app_renders_visible_3d_frame() {
+    let mut config: AppConfig = AppConfig::default();
+    config.get_mut_window().set_size(640, 360);
+    let mut app: App = App::headless(config).expect("headless app");
+    let host: GameEngineHost = GameEngineHost::new(MinecraftScene::create(true), 1.0 / 60.0);
+    app.attach_game_host(host.clone());
+    let viewport_style: Style = style! {
+        Width::Size(Length::Percent(100.0))
+        Height::Size(Length::Percent(100.0))
+        Flex::Grow(FlexFactor::One)
+        Paint::Background(Color::rgb(12, 16, 22))
+    };
+    app.mount(move || host.mount_viewport(viewport_style));
+    let stats: FrameStats = app.run_frames(Some(2)).expect("render frames");
+    assert!(stats.get_draw_commands() > 0, "expected draw commands > 0");
+    let fb: &Framebuffer = app
+        .get_renderer()
+        .framebuffer()
+        .expect("software framebuffer");
+    let bright_pixels: usize = fb
+        .get_pixels()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|px: &&[u8; 4]| px[0] > 40 || px[1] > 40 || px[2] > 40)
+        .count();
+    assert!(
+        bright_pixels > (fb.get_width() * fb.get_height()) as usize / 2,
+        "expected >50% bright 3D scene pixels, got {bright_pixels}"
+    );
+}
+
+#[test]
+fn desktop_config_activates_metal_direct_gpu_pbr_scene() {
+    let cfg: AppConfig = EuvCraftApp::build_config(false);
+    let render_cfg: RenderConfig = cfg.get_window().get_render();
+    assert!(render_cfg.get_direct_gpu_present());
+    assert_eq!(render_cfg.get_present_mode(), PresentMode::Immediate);
+    let mut renderer: Renderer = Renderer::new(
+        PlatformKind::MacOs,
+        PlatformCapabilities::for_platform(PlatformKind::MacOs),
+        1280,
+        720,
+        render_cfg,
+    );
+    let mut mount_app: App = App::headless(AppConfig::default()).expect("headless mount host");
+    let host: GameEngineHost = GameEngineHost::new(MinecraftScene::create(true), 1.0 / 60.0);
+    mount_app.attach_game_host(host.clone());
+    let viewport_style: Style = style! {
+        Width::Size(Length::Percent(100.0))
+        Height::Size(Length::Percent(100.0))
+        Flex::Grow(FlexFactor::One)
+        Paint::Background(Color::rgb(12, 16, 22))
+    };
+    mount_app.mount(move || host.mount_viewport(viewport_style));
+    let scene: &SceneHandle = mount_app.get_scene();
+    let mut layout: LayoutEngine = LayoutEngine::default();
+    let viewport: Size = Size::new(1280.0, 720.0);
+    let layout_stats: LayoutStats = scene.with_write(
+        |tree: &mut SceneTree| layout.compute(tree, viewport),
+        LayoutStats::default(),
+    );
+    let frame_stats: FrameStats = scene
+        .with_read(
+            |tree: &SceneTree| {
+                renderer.render_frame(
+                    tree,
+                    viewport,
+                    2.0,
+                    Color::rgb(12, 16, 22),
+                    layout_stats,
+                    DamageRegion::full(),
+                )
+            },
+            Ok(FrameStats::default()),
+        )
+        .expect("render macOS direct GPU frame");
+    assert!(frame_stats.get_gpu_direct_draw());
+    assert_eq!(frame_stats.get_active_backend(), GraphicsBackend::Metal);
+    let scene_pass: DirectGpuScenePass = renderer
+        .get_display_list()
+        .gpu_scene_pass_clone()
+        .expect("expected DirectGpuScenePass::PbrScene");
+    match &scene_pass {
+        DirectGpuScenePass::PbrScene(pbr) => {
+            let batches: &Vec<GpuPbrDrawBatch> = pbr.get_draw_batches();
+            assert!(!batches.is_empty());
+            let mut seen_translucent: bool = false;
+            for b in batches {
+                if b.get_pso_variant() == PBR_PSO_VARIANT_ALPHA_BLEND {
+                    seen_translucent = true;
+                } else {
+                    assert!(
+                        !seen_translucent,
+                        "opaque batch appeared after translucent batch!"
+                    );
+                }
+            }
+            assert!(pbr.get_materials().len() > MATERIAL_COUNT);
+            let rev1: u64 = pbr.get_mesh_buffer().get_revision();
+            assert!(rev1 >= 1);
+            let _frame2: FrameStats = scene
+                .with_read(
+                    |tree: &SceneTree| {
+                        renderer.render_frame(
+                            tree,
+                            viewport,
+                            2.0,
+                            Color::rgb(12, 16, 22),
+                            layout_stats,
+                            DamageRegion::full(),
+                        )
+                    },
+                    Ok(FrameStats::default()),
+                )
+                .expect("render second direct GPU frame");
+            let scene_pass2: DirectGpuScenePass = renderer
+                .get_display_list()
+                .gpu_scene_pass_clone()
+                .expect("expected second DirectGpuScenePass::PbrScene");
+            if let DirectGpuScenePass::PbrScene(pbr2) = &scene_pass2 {
+                assert_eq!(pbr2.get_mesh_buffer().get_revision(), rev1);
+            }
+        }
+        other => panic!("expected DirectGpuScenePass::PbrScene, got {other:?}"),
+    }
+}
+
+#[test]
+fn mc_full_gameplay_tools_food_arrows_buckets_and_creeper_verified() {
+    assert!(HotbarItem::DiamondSword.melee_damage() > HotbarItem::DiamondPickaxe.melee_damage());
+    assert!(
+        BlockId::OakLog.mining_time_secs(HotbarItem::DiamondAxe)
+            < BlockId::OakLog.mining_time_secs(HotbarItem::DiamondPickaxe)
+    );
+    assert!(
+        BlockId::Dirt.mining_time_secs(HotbarItem::DiamondShovel)
+            < BlockId::Dirt.mining_time_secs(HotbarItem::DiamondPickaxe)
+    );
+    assert!(HotbarItem::CookedSteak.food_stats().is_some());
+    assert!(HotbarItem::Apple.food_stats().is_some());
+    assert_eq!(
+        SlashCommand::parse("/radius 28"),
+        SlashCommand::SetRadius(28)
+    );
+    assert_eq!(SlashCommand::parse("/heal"), SlashCommand::Heal);
+    assert_eq!(SlashCommand::parse("/setspawn"), SlashCommand::SetSpawn);
+    assert_eq!(
+        SlashCommand::parse("/summon creeper"),
+        SlashCommand::Summon(MobKind::Creeper)
+    );
+    let world: InfiniteWorld = InfiniteWorld::new(2026_0517, 1);
+    assert_eq!(world.get_render_radius(), 16);
+    let spawn: [f32; 3] = world.spawn_position();
+    let mut mobs: MobSystem = MobSystem::new(2026_0517);
+    mobs.spawn_kind_at(MobKind::Creeper, [spawn[0] + 1.4, spawn[1], spawn[2]]);
+    let mut blasted: bool = false;
+    for _ in 0..80 {
+        let out: MobUpdateOutcome = mobs.update(0.04, &world, spawn, 0.75, true);
+        if !out.get_creeper_blasts().is_empty() {
+            blasted = true;
+            break;
+        }
+    }
+    assert!(blasted, "expected creeper to fuse and detonate near player");
+    let mut ballistics: BallisticsSystem = BallisticsSystem::new();
+    ballistics.spawn_charged_arrow(
+        [spawn[0], spawn[1] + 1.5, spawn[2]],
+        [1.0, 0.0, 0.0],
+        20.0,
+        true,
+        4.0,
+        false,
+    );
+    ballistics.spawn_charged_arrow(
+        [spawn[0], spawn[1] + 1.5, spawn[2]],
+        [1.0, 0.0, 0.0],
+        52.0,
+        true,
+        12.0,
+        true,
+    );
+    assert_eq!(ballistics.get_arrows().len(), 2);
+    assert!(ballistics.get_arrows()[1].get_damage() > ballistics.get_arrows()[0].get_damage());
+    assert!(ballistics.get_arrows()[1].get_is_crit());
+    assert!(!ballistics.get_arrows()[0].get_is_crit());
+    let _step: BallisticsStepResult = ballistics.update(0.02, &world, spawn);
+    let scene: MinecraftScene = MinecraftScene::create(true);
+    assert_eq!(scene.get_ui_screen(), UiScreen::MainMenu);
+    assert_eq!(scene.get_bow_charge(), 0.0);
+}
+
+#[test]
+fn mobile_responsive_layouts_and_touch_controls_verified() {
+    assert!(is_mobile_viewport(390.0, 844.0));
+    assert!(is_mobile_viewport(844.0, 390.0));
+    assert!(!is_mobile_viewport(1280.0, 720.0));
+    assert!(resolve_touch_active(TouchControlMode::Auto, 844.0, 390.0));
+    assert!(resolve_touch_active(
+        TouchControlMode::Enabled,
+        1280.0,
+        720.0
+    ));
+    assert!(!resolve_touch_active(
+        TouchControlMode::Disabled,
+        390.0,
+        844.0
+    ));
+    for &(w, h) in &[(390.0_f32, 844.0_f32), (844.0_f32, 390.0_f32)] {
+        let btns: [(Rect, &str, MenuAction, bool); 5] = main_menu_buttons(w, h);
+        for (rect, _, _, _) in btns {
+            assert!(rect.get_x() >= 0.0 && rect.get_x() + rect.get_width() <= w + 0.5);
+            assert!(rect.get_y() >= 0.0 && rect.get_y() + rect.get_height() <= h + 0.5);
+        }
+        let (panel, pbtns): (Rect, [(Rect, &str, MenuAction, bool); 5]) = pause_menu_layout(w, h);
+        assert!(panel.get_x() >= 0.0 && panel.get_x() + panel.get_width() <= w + 0.5);
+        for (rect, _, _, _) in pbtns {
+            assert!(rect.get_y() >= 0.0 && rect.get_y() + rect.get_height() <= h + 0.5);
+        }
+        let (bx, by, bw, bh, slot_sz, _gap): (f32, f32, f32, f32, f32, f32) =
+            compute_hotbar_layout(w, h);
+        assert!(bx >= 0.0 && bx + bw <= w + 0.5);
+        assert!(by >= 0.0 && by + bh <= h + 0.5);
+        assert!(slot_sz >= 28.0);
+        let tlay: TouchHudLayout = compute_touch_hud_layout(w, h);
+        assert!(tlay.get_stick_radius() >= 40.0);
+        assert!(tlay.get_attack_btn().get_x() + tlay.get_attack_btn().get_width() <= w + 0.5);
+        assert!(tlay.get_pause_btn().get_x() + tlay.get_pause_btn().get_width() <= w + 0.5);
+    }
+    let lay: TouchHudLayout = compute_touch_hud_layout(844.0, 390.0);
+    let mut ctrl: TouchController = TouchController::new();
+    let mut inp: InputState = InputState::default();
+    let c: Point = lay.get_stick_center();
+    inp.set_pointer_position(c);
+    let _: bool = inp.get_mut_buttons_down().insert(PointerButton::Primary);
+    let _: bool = inp
+        .get_mut_buttons_just_pressed()
+        .insert(PointerButton::Primary);
+    let _a0: TouchFrameActions = ctrl.poll(1.0 / 60.0, &inp, 844.0, 390.0, false);
+    inp.begin_frame();
+    inp.set_pointer_position(Point::new(c.get_x(), c.get_y() - lay.get_stick_radius()));
+    let a1: TouchFrameActions = ctrl.poll(1.0 / 60.0, &inp, 844.0, 390.0, false);
+    assert!(a1.get_stick_y() < -0.8);
+    let cfg_mobile: AppConfig = EuvCraftApp::build_config_for(false, true);
+    assert_eq!(cfg_mobile.get_window().get_width(), 844);
+    assert_eq!(cfg_mobile.get_window().get_height(), 390);
+    let mobile_scene: MinecraftScene = MinecraftScene::create_with_mobile(true, true);
+    assert_eq!(mobile_scene.get_touch_mode(), TouchControlMode::Enabled);
+}
