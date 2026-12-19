@@ -56,6 +56,9 @@ impl TouchController {
             sneak_latched: false,
             last_jump_tap: -10.0,
             clock: 0.0,
+            last_look_x: 0.0,
+            last_look_y: 0.0,
+            has_last_look: false,
         }
     }
 
@@ -64,6 +67,7 @@ impl TouchController {
         self.set_active_zone(TouchZone::None);
         self.set_stick_x(0.0);
         self.set_stick_y(0.0);
+        self.set_has_last_look(false);
     }
 
     /// Polls pointer and virtual stick input against the mobile HUD layout.
@@ -146,6 +150,9 @@ impl TouchController {
                 out.set_use_just(true);
             } else {
                 self.set_active_zone(TouchZone::Look);
+                self.set_last_look_x(ptr.get_x());
+                self.set_last_look_y(ptr.get_y());
+                self.set_has_last_look(true);
             }
         }
         if !down {
@@ -170,9 +177,23 @@ impl TouchController {
                 out.set_stick_y(dy);
             }
             TouchZone::Look => {
-                let delta: Point = input.get_pointer_delta();
-                out.set_look_dx(delta.get_x());
-                out.set_look_dy(delta.get_y());
+                let raw_delta: Point = input.get_pointer_delta();
+                let (dx, dy): (f32, f32) =
+                    if raw_delta.get_x().abs() > 0.01 || raw_delta.get_y().abs() > 0.01 {
+                        (raw_delta.get_x(), raw_delta.get_y())
+                    } else if self.get_has_last_look() {
+                        (
+                            (ptr.get_x() - self.get_last_look_x()).clamp(-64.0, 64.0),
+                            (ptr.get_y() - self.get_last_look_y()).clamp(-64.0, 64.0),
+                        )
+                    } else {
+                        (0.0, 0.0)
+                    };
+                self.set_last_look_x(ptr.get_x());
+                self.set_last_look_y(ptr.get_y());
+                self.set_has_last_look(true);
+                out.set_look_dx(dx);
+                out.set_look_dy(dy);
             }
             TouchZone::Jump => {
                 out.set_jump_down(true);

@@ -165,6 +165,12 @@ pub struct TouchController {
     pub(crate) last_jump_tap: f32,
     #[get(type(copy))]
     pub(crate) clock: f32,
+    #[get(type(copy))]
+    pub(crate) last_look_x: f32,
+    #[get(type(copy))]
+    pub(crate) last_look_y: f32,
+    #[get(type(copy))]
+    pub(crate) has_last_look: bool,
 }
 
 /// Interactive slash command and toast notification bar toggled with `T` or `/`.
