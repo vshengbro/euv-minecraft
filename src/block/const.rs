@@ -42,7 +42,6 @@ pub(crate) const HOTBAR_PAGES: [[HotbarItem; 9]; 3] = [
 
 /// Localized names of the three hotbar pages.
 pub(crate) const HOTBAR_PAGE_NAMES: [&str; 3] = ["工具/生存", "采集/建筑", "原木/光追"];
-
 pub(crate) const NAME_SWORD: &str = "钻石剑";
 pub(crate) const NAME_PICKAXE: &str = "钻石镐";
 pub(crate) const NAME_AXE: &str = "钻石斧";

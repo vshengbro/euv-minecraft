@@ -5,7 +5,6 @@ pub(crate) const MENU_TITLE_EN: &str = "EUVCRAFT";
 pub(crate) const MENU_SUBTITLE_ZH: &str = "樱花镜湖 · 遗迹秘宝 · 物理流体 · 自由建造";
 pub(crate) const MENU_FOOTER_ZH: &str = "按 Enter 快速开始 · 实时 3D 开放世界环绕预览";
 pub(crate) const MENU_FOOTER_TOUCH_ZH: &str = "点选模式立即进入 · 触控与桌面双端自适应";
-
 pub(crate) const BTN_START_SURVIVAL_ZH: &str = "开始冒险（生存模式）";
 pub(crate) const BTN_START_CREATIVE_ZH: &str = "自由创造（创造模式）";
 pub(crate) const BTN_RESUME_ZH: &str = "继续游戏";
@@ -15,10 +14,8 @@ pub(crate) const BTN_CONTROLS_ZH: &str = "操作指南";
 pub(crate) const BTN_RETURN_MAIN_ZH: &str = "返回主界面";
 pub(crate) const BTN_QUIT_ZH: &str = "退出游戏";
 pub(crate) const BTN_BACK_ZH: &str = "返回";
-
 pub(crate) const PAUSE_TITLE_ZH: &str = "游戏已暂停";
 pub(crate) const PAUSE_FOOTER_ZH: &str = "按 Esc 键或点击继续按钮返回游戏";
-
 pub(crate) const SETTINGS_TITLE_ZH: &str = "系统设置";
 pub(crate) const SETTINGS_SUB_ZH: &str = "实时调整视距、灵敏度、触控模式与世界环境";
 pub(crate) const SET_RADIUS_LABEL_ZH: &str = "视距半径（区块）";
@@ -34,7 +31,6 @@ pub(crate) const SET_WEATHER_RAIN_ZH: &str = "雨天";
 pub(crate) const TOUCH_MODE_AUTO_ZH: &str = "自动适配";
 pub(crate) const TOUCH_MODE_ON_ZH: &str = "强制开启";
 pub(crate) const TOUCH_MODE_OFF_ZH: &str = "桌面键鼠";
-
 pub(crate) const CONTROLS_TITLE_ZH: &str = "操作指南";
 pub(crate) const CONTROLS_SUB_ZH: &str = "桌面键鼠与移动端触控操作一览";
 pub(crate) const CONTROLS_LEFT_HEADER_ZH: &str = "桌面键鼠 · 移动与战斗";
@@ -57,7 +53,6 @@ pub(crate) const CONTROLS_RIGHT_LINES_ZH: [&str; 7] = [
     "1-9 / 点击槽位 / ⇄   切换快捷物品栏",
     "Esc / F3 / F5 / [ ]  暂停 / 调试 / 视角 / 视距",
 ];
-
 pub(crate) const UI_F3_TITLE: &str = "EuvCraft 1.21+ (Infinite PBR 512x512 / 29 Materials)";
 pub(crate) const UI_NONE_ZH: &str = "无";
 pub(crate) const UI_INVENTORY_TITLE: &str = "背包与工作台（点物品装备 / 点配方合成）";
@@ -74,7 +69,6 @@ pub(crate) const UI_CMD_GIVE_USAGE: &str =
     "用法: /give sword|pickaxe|axe|shovel|bow|apple|steak|bucket|water|lava|tnt|wood [数量]";
 pub(crate) const UI_CMD_SUMMON_USAGE: &str =
     "用法: /summon sheep|cow|pig|chicken|wolf|zombie|skeleton|creeper";
-
 pub(crate) const CMD_GAMEMODE: &str = "gamemode";
 pub(crate) const CMD_CREATIVE: &str = "creative";
 pub(crate) const CMD_SURVIVAL: &str = "survival";
@@ -96,7 +90,6 @@ pub(crate) const CMD_HEAL: &str = "heal";
 pub(crate) const CMD_SETSPAWN: &str = "setspawn";
 pub(crate) const CMD_SUMMON: &str = "summon";
 pub(crate) const CMD_KILL: &str = "kill";
-
 pub(crate) const CRAFTING_RECIPES: [CraftingRecipe; 9] = [
     CraftingRecipe {
         label_zh: "1橡木→4木板",
@@ -153,7 +146,6 @@ pub(crate) const CRAFTING_RECIPES: [CraftingRecipe; 9] = [
         output: (HotbarItem::EmptyBucket, 1),
     },
 ];
-
 pub(crate) const INVENTORY_ALL_ITEMS: [HotbarItem; 37] = [
     HotbarItem::DiamondSword,
     HotbarItem::DiamondPickaxe,
