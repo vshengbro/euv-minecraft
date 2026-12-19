@@ -71,15 +71,16 @@ use std::{
 use euv::{
     AlphaMode3D, App, AppConfig, Color, DirectGpuScenePass, FlexFactor, FrameStats, GameEngineHost,
     GameRenderContext, GameScene, GpuMaterialData3D, GpuPackedLocalLight, GpuPbrDrawBatch,
-    GpuPbrInstance3D, GpuPbrMeshBuffer, GpuPbrScenePass, GpuTextureMipUpload, ImageBuffer,
-    InputState, KeyCode, Length, PBR_PSO_VARIANT_ALPHA_BLEND, PBR_PSO_VARIANT_OPAQUE,
-    PlatformError, Point, PointerButton, PresentMode, PrincipledMaterial3D, QuantizedVertex3D,
-    Rect, RenderBufferPool, RenderConfig, Size, Style, TextureSlot3D, style,
+    GpuPbrInstance3D, GpuPbrMeshBuffer, GpuPbrScenePass, GpuTextureMipUpload, HeadlessPlatform,
+    ImageBuffer, InputState, KeyCode, Length, PBR_PSO_VARIANT_ALPHA_BLEND, PBR_PSO_VARIANT_OPAQUE,
+    PlatformBackend, PlatformError, PlatformKind, Point, PointerButton, PresentMode,
+    PrincipledMaterial3D, QuantizedVertex3D, Rect, RenderBufferPool, RenderConfig, RenderMode,
+    SafeAreaInsets, Size, Style, TextureSlot3D, style,
 };
 #[cfg(test)]
 use euv::{
     DamageRegion, Framebuffer, GraphicsBackend, LayoutEngine, LayoutStats, PlatformCapabilities,
-    PlatformKind, Renderer, SceneHandle, SceneTree,
+    Renderer, SceneHandle, SceneTree,
 };
 #[cfg(target_arch = "wasm32")]
 use euv::{
