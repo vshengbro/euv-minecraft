@@ -472,3 +472,22 @@ fn mobile_responsive_layouts_and_touch_controls_verified() {
     let mobile_scene: MinecraftScene = MinecraftScene::create_with_mobile(true, true);
     assert_eq!(mobile_scene.get_touch_mode(), TouchControlMode::Enabled);
 }
+
+#[test]
+fn hotbar_wheel_scroll_direction_matches_platform_delta() {
+    let mut tracker: McInputTracker = McInputTracker::create();
+    let mut inp_down: InputState = InputState::default();
+    inp_down.set_scroll_delta(Point::new(0.0, 12.0));
+    assert_eq!(
+        tracker
+            .poll(1.0 / 60.0, &inp_down, false)
+            .get_scroll_delta(),
+        1
+    );
+    let mut inp_up: InputState = InputState::default();
+    inp_up.set_scroll_delta(Point::new(0.0, -12.0));
+    assert_eq!(
+        tracker.poll(1.0 / 60.0, &inp_up, false).get_scroll_delta(),
+        -1
+    );
+}

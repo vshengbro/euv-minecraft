@@ -154,7 +154,7 @@ impl McInputTracker {
         }
         let wheel: f32 = input.get_scroll_delta().get_y();
         if wheel.abs() > 0.01 {
-            act.set_scroll_delta(if wheel > 0.0 { -1 } else { 1 });
+            act.set_scroll_delta(if wheel > 0.0 { 1 } else { -1 });
         }
         act
     }
