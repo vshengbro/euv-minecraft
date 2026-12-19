@@ -1,5 +1,40 @@
 use super::*;
 
+/// Computes clamped 3D render target dimensions respecting per-platform pixel budgets.
+///
+/// # Arguments
+///
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+/// - `f32` - Display backing scale factor.
+///
+/// # Returns
+///
+/// - `(u32, u32)` - Clamped `(width, height)` in physical pixels.
+pub(crate) fn resolve_render_target_dims(vp_w: f32, vp_h: f32, scale: f32) -> (u32, u32) {
+    #[cfg(target_arch = "wasm32")]
+    let (w, h): (f32, f32) = {
+        let eff_scale: f32 = scale.min(WASM_MAX_RENDER_SCALE);
+        let raw_w: f32 = (vp_w * eff_scale).max(64.0);
+        let raw_h: f32 = (vp_h * eff_scale).max(64.0);
+        let pixels: f32 = raw_w * raw_h;
+        if pixels > WASM_MAX_RENDER_PIXELS {
+            let ratio: f32 = (WASM_MAX_RENDER_PIXELS / pixels).sqrt();
+            (raw_w * ratio, raw_h * ratio)
+        } else {
+            (raw_w, raw_h)
+        }
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let (w, h): (f32, f32) = {
+        let eff_scale: f32 = scale.min(NATIVE_MAX_RENDER_SCALE);
+        ((vp_w * eff_scale).max(64.0), (vp_h * eff_scale).max(64.0))
+    };
+    let target_w: u32 = (w.round() as u32).clamp(64, 16384);
+    let target_h: u32 = (h.round() as u32).clamp(64, 16384);
+    (target_w, target_h)
+}
+
 /// Appends a canonical 24-vertex, 36-index unit cube quantized to `[0..65535]` for GPU instancing.
 ///
 /// Face index ranges in order: Top (`0..6`), Bottom (`6..12`), +X (`12..18`), -X (`18..24`),

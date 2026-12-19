@@ -155,6 +155,14 @@ impl Default for GpuVoxelRenderer {
             pending_mip_uploads: Vec::new(),
             prev_view_proj: identity_mat4(),
             last_view_proj: identity_mat4(),
+            cached_lights: Vec::new(),
+            cached_lights_eye: [0.0; 3],
+            cached_lights_time: 0.0,
+            cached_lights_valid: false,
+            cached_chunk_count: 0,
+            chunk_scan_cooldown: 0,
+            last_sort_chunk: ChunkCoord::new(0, 0),
+            has_sort_chunk: false,
         }
     }
 }
@@ -197,6 +205,14 @@ impl GpuVoxelRenderer {
             pending_mip_uploads,
             prev_view_proj: identity_mat4(),
             last_view_proj: identity_mat4(),
+            cached_lights: Vec::new(),
+            cached_lights_eye: [0.0; 3],
+            cached_lights_time: 0.0,
+            cached_lights_valid: false,
+            cached_chunk_count: 0,
+            chunk_scan_cooldown: 0,
+            last_sort_chunk: ChunkCoord::new(0, 0),
+            has_sort_chunk: false,
         }
     }
 
@@ -221,6 +237,7 @@ impl GpuVoxelRenderer {
         for &c in coords {
             if self.get_mut_pending_mesh_set().insert(c) {
                 self.get_mut_pending_mesh_queue().push(c);
+                self.set_has_sort_chunk(false);
             }
         }
     }
@@ -232,35 +249,58 @@ impl GpuVoxelRenderer {
     /// - `&InfiniteWorld` - World containing loaded chunks.
     /// - `[f32; 3]` - Current camera eye position for nearest-first meshing priority.
     fn sync_chunk_meshes(&mut self, world: &InfiniteWorld, eye: [f32; 3]) {
-        let before: usize = self.get_chunk_meshes().len();
-        self.get_mut_chunk_meshes()
-            .retain(|c: &ChunkCoord, _: &mut ChunkMesh| world.get_chunks().contains_key(c));
-        if self.get_chunk_meshes().len() != before {
-            self.set_buffer_dirty(true);
-        }
-        let missing: Vec<ChunkCoord> = world
-            .get_chunks()
-            .keys()
-            .copied()
-            .filter(|coord: &ChunkCoord| !self.get_chunk_meshes().contains_key(coord))
-            .collect();
-        for coord in missing {
-            if self.get_mut_pending_mesh_set().insert(coord) {
-                self.get_mut_pending_mesh_queue().push(coord);
+        let world_chunk_count: usize = world.get_chunks().len();
+        let scan_cd: u8 = self.get_chunk_scan_cooldown().saturating_sub(1);
+        self.set_chunk_scan_cooldown(scan_cd);
+        let mut enqueued_any: bool = false;
+        if world_chunk_count != self.get_cached_chunk_count() || scan_cd == 0 {
+            self.set_cached_chunk_count(world_chunk_count);
+            self.set_chunk_scan_cooldown(CHUNK_SCAN_INTERVAL);
+            let before: usize = self.get_chunk_meshes().len();
+            self.get_mut_chunk_meshes()
+                .retain(|c: &ChunkCoord, _: &mut ChunkMesh| world.get_chunks().contains_key(c));
+            if self.get_chunk_meshes().len() != before {
+                self.set_buffer_dirty(true);
+            }
+            let missing: Vec<ChunkCoord> = world
+                .get_chunks()
+                .keys()
+                .copied()
+                .filter(|coord: &ChunkCoord| !self.get_chunk_meshes().contains_key(coord))
+                .collect();
+            for coord in missing {
+                if self.get_mut_pending_mesh_set().insert(coord) {
+                    self.get_mut_pending_mesh_queue().push(coord);
+                    enqueued_any = true;
+                }
             }
         }
         let cam_chunk: ChunkCoord = ChunkCoord::from_world_pos(eye[0], eye[2]);
         if !self.get_pending_mesh_queue().is_empty() {
-            self.get_mut_pending_mesh_queue()
-                .sort_by_key(|c: &ChunkCoord| {
-                    let dx: i32 = c.get_cx() - cam_chunk.get_cx();
-                    let dz: i32 = c.get_cz() - cam_chunk.get_cz();
-                    -(dx * dx + dz * dz)
-                });
+            let need_sort: bool = enqueued_any
+                || !self.get_has_sort_chunk()
+                || cam_chunk != self.get_last_sort_chunk();
+            if need_sort {
+                self.get_mut_pending_mesh_queue()
+                    .sort_by_key(|c: &ChunkCoord| {
+                        let dx: i32 = c.get_cx() - cam_chunk.get_cx();
+                        let dz: i32 = c.get_cz() - cam_chunk.get_cz();
+                        -(dx * dx + dz * dz)
+                    });
+                self.set_last_sort_chunk(cam_chunk);
+                self.set_has_sort_chunk(true);
+            }
+            #[cfg(target_arch = "wasm32")]
             let budget: usize = if self.get_packed_entries().is_empty() {
-                192
+                WASM_FIRST_MESH_BUDGET
             } else {
-                48
+                WASM_STREAM_MESH_BUDGET
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            let budget: usize = if self.get_packed_entries().is_empty() {
+                NATIVE_FIRST_MESH_BUDGET
+            } else {
+                NATIVE_STREAM_MESH_BUDGET
             };
             let mut batch_jobs: Vec<(ChunkCoord, LightSnapshot)> = Vec::with_capacity(budget);
             while batch_jobs.len() < budget {
@@ -331,7 +371,7 @@ impl GpuVoxelRenderer {
             self.repack_static_chunk_buffer();
             self.set_buffer_dirty(false);
             self.set_force_repack(false);
-            self.set_repack_cooldown(10);
+            self.set_repack_cooldown(REPACK_STREAMING_COOLDOWN);
         }
     }
 
@@ -429,12 +469,12 @@ impl GpuVoxelRenderer {
     ) -> RenderStats {
         let rig: CameraRig = params.get_rig();
         let eye: [f32; 3] = rig.get_eye();
+        let lights_forced: bool = self.get_force_repack();
         self.sync_chunk_meshes(world, eye);
         let scale: f32 = ctx.scale_factor();
         let vp_w: f32 = params.get_vp_w();
         let vp_h: f32 = params.get_vp_h();
-        let target_w: u32 = ((vp_w * scale).round() as u32).clamp(64, 16384);
-        let target_h: u32 = ((vp_h * scale).round() as u32).clamp(64, 16384);
+        let (target_w, target_h): (u32, u32) = resolve_render_target_dims(vp_w, vp_h, scale);
         let aspect: f32 = (target_w as f32 / target_h.max(1) as f32).max(0.1);
         let view_proj: [f32; 16] = build_view_proj(
             eye,
@@ -452,8 +492,24 @@ impl GpuVoxelRenderer {
             params.get_raining(),
             params.get_underwater(),
         );
-        let local_lights: Vec<GpuPackedLocalLight> =
-            collect_dynamic_lights(world, eye, params.get_anim_time());
+        let light_eye: [f32; 3] = self.get_cached_lights_eye();
+        let ldx: f32 = eye[0] - light_eye[0];
+        let ldy: f32 = eye[1] - light_eye[1];
+        let ldz: f32 = eye[2] - light_eye[2];
+        let light_dist_sq: f32 = ldx * ldx + ldy * ldy + ldz * ldz;
+        let light_dt: f32 = (params.get_anim_time() - self.get_cached_lights_time()).abs();
+        let refresh_lights: bool = !self.get_cached_lights_valid()
+            || lights_forced
+            || light_dist_sq > LIGHT_REFRESH_DIST_SQ
+            || light_dt >= LIGHT_REFRESH_INTERVAL;
+        if refresh_lights {
+            let fresh_lights: Vec<GpuPackedLocalLight> =
+                collect_dynamic_lights(world, eye, params.get_anim_time());
+            self.set_cached_lights(fresh_lights);
+            self.set_cached_lights_eye(eye);
+            self.set_cached_lights_time(params.get_anim_time());
+            self.set_cached_lights_valid(true);
+        }
         let mut pbr: Box<GpuPbrScenePass> = GameRenderContext::take_recycled_pbr_scene_pass();
         pbr.set_target_width(target_w);
         pbr.set_target_height(target_h);
@@ -474,7 +530,9 @@ impl GpuVoxelRenderer {
         let sky_z: [f32; 3] = atmo.get_sky_zenith();
         pbr.set_sky_zenith_agx([sky_z[0], sky_z[1], sky_z[2], 1.0]);
         pbr.set_ibl_sh(atmo.get_ibl_sh());
-        pbr.set_local_lights(local_lights);
+        pbr.get_mut_local_lights().clear();
+        pbr.get_mut_local_lights()
+            .extend_from_slice(self.get_cached_lights());
         pbr.set_debug_view_mode(0);
         if !self.get_pending_mip_uploads().is_empty() {
             let uploads: Vec<GpuTextureMipUpload> = take(self.get_mut_pending_mip_uploads());
@@ -482,10 +540,14 @@ impl GpuVoxelRenderer {
         } else {
             pbr.get_mut_texture_uploads().clear();
         }
-        let mut frame_materials: Vec<GpuMaterialData3D> = self.get_materials().clone();
-        let mut frame_instances: Vec<GpuPbrInstance3D> = self.get_packed_instances().clone();
-        let mut frame_batches: Vec<GpuPbrDrawBatch> =
-            Vec::with_capacity(self.get_packed_entries().len() * 4 + 128);
+        let mut frame_materials: Vec<GpuMaterialData3D> = take(pbr.get_mut_materials());
+        frame_materials.clear();
+        frame_materials.extend_from_slice(self.get_materials());
+        let mut frame_instances: Vec<GpuPbrInstance3D> = take(pbr.get_mut_instances());
+        frame_instances.clear();
+        frame_instances.extend_from_slice(self.get_packed_instances());
+        let mut frame_batches: Vec<GpuPbrDrawBatch> = take(pbr.get_mut_draw_batches());
+        frame_batches.clear();
         let planes: [[f32; 4]; 6] = extract_frustum_planes(&view_proj);
         let mut visible_chunks: usize = 0;
         let mut total_triangles: usize = 0;

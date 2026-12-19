@@ -46,27 +46,27 @@ pub(crate) fn compute_atmosphere(
         night_moon_col[2] * night_factor + day_sun_col[2] * day_factor,
     ];
     let ambient_strength: f32 = if underwater {
-        0.42
+        0.40
     } else {
-        (0.38 + day_factor * 0.26 + blue_hour * 0.06) * if raining { 0.88 } else { 1.0 }
+        (0.36 + day_factor * 0.14 + blue_hour * 0.04) * if raining { 0.88 } else { 1.0 }
     };
     let mut sky_zenith: [f32; 3] = [
-        (0.048 + day_factor * 0.045 + sunset * 0.14 + blue_hour * 0.05) * rain_dim,
-        (0.088 + day_factor * 0.36 + sunset * 0.06 + blue_hour * 0.09) * rain_dim,
-        (0.225 + day_factor * 0.78 + sunset * 0.04 + blue_hour * 0.18) * rain_dim,
+        (0.036 + day_factor * 0.038 + sunset * 0.16 + blue_hour * 0.04) * rain_dim,
+        (0.072 + day_factor * 0.28 + sunset * 0.07 + blue_hour * 0.08) * rain_dim,
+        (0.215 + day_factor * 0.72 + sunset * 0.06 + blue_hour * 0.22) * rain_dim,
     ];
     let mut sky_horizon: [f32; 3] = [
-        (0.115 + day_factor * 0.48 + sunset * 0.72 + blue_hour * 0.34) * rain_dim,
-        (0.155 + day_factor * 0.70 + sunset * 0.30 + blue_hour * 0.20) * rain_dim,
-        (0.310 + day_factor * 0.76 + sunset * 0.14 + blue_hour * 0.18) * rain_dim,
+        (0.095 + day_factor * 0.36 + sunset * 0.86 + blue_hour * 0.26) * rain_dim,
+        (0.135 + day_factor * 0.58 + sunset * 0.38 + blue_hour * 0.16) * rain_dim,
+        (0.295 + day_factor * 0.74 + sunset * 0.12 + blue_hour * 0.26) * rain_dim,
     ];
-    let mut fog_density: f32 = if raining { 0.0028 } else { 0.00055 };
+    let mut fog_density: f32 = if raining { 0.0036 } else { 0.0012 };
     let exposure: f32 = if underwater {
-        0.96
+        0.94
     } else if raining {
         1.06
     } else {
-        1.14 + night_factor * 0.10 + sunset * 0.06
+        0.98 + sunset * 0.08 + night_factor * 0.20
     };
     if underwater {
         sky_zenith = [0.02, 0.18, 0.36];
@@ -74,32 +74,32 @@ pub(crate) fn compute_atmosphere(
         fog_density = 0.034;
     }
     let ground: [f32; 3] = [
-        0.16 + day_factor * 0.14 + sunset * 0.06,
-        0.20 + day_factor * 0.15 + sunset * 0.02,
-        0.25 + day_factor * 0.09,
+        0.12 + day_factor * 0.11 + sunset * 0.06,
+        0.15 + day_factor * 0.12 + sunset * 0.02,
+        0.20 + day_factor * 0.07,
     ];
     let l0: [f32; 4] = [
-        sky_zenith[0] * 0.36 + sky_horizon[0] * 0.44 + ground[0] * 0.20 + sun_color[0] * 0.05,
-        sky_zenith[1] * 0.36 + sky_horizon[1] * 0.44 + ground[1] * 0.20 + sun_color[1] * 0.05,
-        sky_zenith[2] * 0.36 + sky_horizon[2] * 0.44 + ground[2] * 0.20 + sun_color[2] * 0.05,
+        sky_zenith[0] * 0.34 + sky_horizon[0] * 0.46 + ground[0] * 0.20 + sun_color[0] * 0.05,
+        sky_zenith[1] * 0.34 + sky_horizon[1] * 0.46 + ground[1] * 0.20 + sun_color[1] * 0.05,
+        sky_zenith[2] * 0.34 + sky_horizon[2] * 0.46 + ground[2] * 0.20 + sun_color[2] * 0.05,
         0.0,
     ];
     let l1_y: [f32; 4] = [
-        (sky_zenith[0] - ground[0]) * 0.42,
-        (sky_zenith[1] - ground[1]) * 0.42,
-        (sky_zenith[2] - ground[2]) * 0.42,
+        (sky_zenith[0] - ground[0]) * 0.56,
+        (sky_zenith[1] - ground[1]) * 0.56,
+        (sky_zenith[2] - ground[2]) * 0.56,
         0.0,
     ];
     let l1_x: [f32; 4] = [
-        light_dir[0] * sun_color[0] * 0.12,
-        light_dir[0] * sun_color[1] * 0.12,
-        light_dir[0] * sun_color[2] * 0.12,
+        light_dir[0] * sun_color[0] * 0.18,
+        light_dir[0] * sun_color[1] * 0.18,
+        light_dir[0] * sun_color[2] * 0.18,
         0.0,
     ];
     let l1_z: [f32; 4] = [
-        light_dir[2] * sun_color[0] * 0.12,
-        light_dir[2] * sun_color[1] * 0.12,
-        light_dir[2] * sun_color[2] * 0.12,
+        light_dir[2] * sun_color[0] * 0.18,
+        light_dir[2] * sun_color[1] * 0.18,
+        light_dir[2] * sun_color[2] * 0.18,
         0.0,
     ];
     let ibl_sh: [[f32; 4]; 9] = [

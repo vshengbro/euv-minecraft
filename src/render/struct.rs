@@ -110,6 +110,29 @@ pub struct GpuVoxelRenderer {
     pub(crate) prev_view_proj: [f32; 16],
     #[get(type(copy))]
     pub(crate) last_view_proj: [f32; 16],
+    /// Cached nearest dynamic point lights reused across frames.
+    pub(crate) cached_lights: Vec<GpuPackedLocalLight>,
+    /// Camera eye position at the last dynamic light refresh.
+    #[get(type(copy))]
+    pub(crate) cached_lights_eye: [f32; 3],
+    /// Animation clock timestamp at the last dynamic light refresh.
+    #[get(type(copy))]
+    pub(crate) cached_lights_time: f32,
+    /// Whether the cached dynamic light buffer is valid for reuse.
+    #[get(type(copy))]
+    pub(crate) cached_lights_valid: bool,
+    /// Last observed loaded world chunk count for scan throttling.
+    #[get(type(copy))]
+    pub(crate) cached_chunk_count: usize,
+    /// Remaining frames until the next periodic missing-chunk scan.
+    #[get(type(copy))]
+    pub(crate) chunk_scan_cooldown: u8,
+    /// Camera chunk coordinate used for the last pending-mesh queue sort.
+    #[get(type(copy))]
+    pub(crate) last_sort_chunk: ChunkCoord,
+    /// Whether `last_sort_chunk` has been initialized.
+    #[get(type(copy))]
+    pub(crate) has_sort_chunk: bool,
 }
 
 /// Camera-space or local-space box transform and PBR finish for instanced 3D items.

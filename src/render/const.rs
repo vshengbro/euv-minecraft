@@ -18,3 +18,33 @@ pub(crate) const WIREFRAME_CUBE_EDGES: [(usize, usize); 12] = [
     (2, 6),
     (3, 7),
 ];
+
+/// Frame interval between periodic missing-chunk scans when chunk count is unchanged.
+pub(crate) const CHUNK_SCAN_INTERVAL: u8 = 12;
+/// Frame cooldown between streaming static chunk buffer repacks.
+pub(crate) const REPACK_STREAMING_COOLDOWN: u8 = 24;
+/// Squared camera travel distance threshold that triggers a dynamic light refresh.
+pub(crate) const LIGHT_REFRESH_DIST_SQ: f32 = 1.5 * 1.5;
+/// Elapsed seconds threshold (10Hz) that triggers a dynamic light refresh.
+pub(crate) const LIGHT_REFRESH_INTERVAL: f32 = 0.10;
+/// Maximum display scale factor applied to WebAssembly 3D render targets.
+#[cfg(target_arch = "wasm32")]
+pub(crate) const WASM_MAX_RENDER_SCALE: f32 = 1.25;
+/// Maximum total pixel budget (1080p) for WebAssembly 3D render targets.
+#[cfg(target_arch = "wasm32")]
+pub(crate) const WASM_MAX_RENDER_PIXELS: f32 = 1920.0 * 1080.0;
+/// Maximum display scale factor applied to native desktop 3D render targets.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const NATIVE_MAX_RENDER_SCALE: f32 = 2.0;
+/// Initial chunk meshing budget per frame on WebAssembly.
+#[cfg(target_arch = "wasm32")]
+pub(crate) const WASM_FIRST_MESH_BUDGET: usize = 64;
+/// Streaming chunk meshing budget per frame on WebAssembly.
+#[cfg(target_arch = "wasm32")]
+pub(crate) const WASM_STREAM_MESH_BUDGET: usize = 6;
+/// Initial chunk meshing budget per frame on native desktop.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const NATIVE_FIRST_MESH_BUDGET: usize = 128;
+/// Streaming chunk meshing budget per frame on native desktop.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const NATIVE_STREAM_MESH_BUDGET: usize = 16;
