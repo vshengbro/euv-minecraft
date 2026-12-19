@@ -2,8 +2,11 @@
 name = "euv-minecraft"
 version = "0.1.1"
 edition = "2024"
+license = "MIT"
+readme = "README.md"
 publish = false
 autotests = false
+exclude = ["AGENTS.md", ".github/", ".githooks/", "scripts/", "tests/"]
 description = "Photorealistic 3D voxel sandbox game built with the euv native Rust framework"
 
 [lib]
