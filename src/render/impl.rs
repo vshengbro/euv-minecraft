@@ -388,55 +388,117 @@ impl GpuVoxelRenderer {
         }
     }
 
-    /// Repacks the baked unit cube plus all cached chunk meshes into one zero-copy `Arc<GpuPbrMeshBuffer>`.
+    /// Repacks the baked unit cube plus all cached chunk meshes merged into `4x4` GPU super-regions.
     fn repack_static_chunk_buffer(&mut self) {
         let count: usize = self.get_chunk_meshes().len();
         let mut vertices: Vec<QuantizedVertex3D> = Vec::with_capacity(24 + count * 1400);
         let mut indices: Vec<u32> = Vec::with_capacity(36 + count * 2100);
         append_unit_cube_mesh(&mut vertices, &mut indices);
-        let mut instances: Vec<GpuPbrInstance3D> = Vec::with_capacity(count);
-        let mut entries: Vec<PackedChunkEntry> = Vec::with_capacity(count);
-        let mut coords: Vec<ChunkCoord> = self.get_chunk_meshes().keys().copied().collect();
-        coords.sort();
-        for coord in coords {
-            let Some(mesh) = self.get_chunk_meshes().get(&coord) else {
+        let mut regions: HashMap<ChunkCoord, Vec<ChunkCoord>> = HashMap::new();
+        for &coord in self.get_chunk_meshes().keys() {
+            let rx: i32 = coord.get_cx().div_euclid(REGION_CHUNKS) * REGION_CHUNKS;
+            let rz: i32 = coord.get_cz().div_euclid(REGION_CHUNKS) * REGION_CHUNKS;
+            regions
+                .entry(ChunkCoord::new(rx, rz))
+                .or_default()
+                .push(coord);
+        }
+        let mut region_keys: Vec<ChunkCoord> = regions.keys().copied().collect();
+        region_keys.sort();
+        let region_span_blocks: f32 = (CHUNK_SIZE as i32 * REGION_CHUNKS) as f32;
+        let mut instances: Vec<GpuPbrInstance3D> = Vec::with_capacity(region_keys.len());
+        let mut entries: Vec<PackedChunkEntry> = Vec::with_capacity(region_keys.len());
+        for region_coord in region_keys {
+            let Some(mut members) = regions.remove(&region_coord) else {
                 continue;
             };
-            if mesh.get_slices().is_empty() {
+            members.sort();
+            let mut mat_buckets: HashMap<(u32, bool), (Vec<QuantizedVertex3D>, Vec<u32>)> =
+                HashMap::new();
+            let mut region_tris: usize = 0;
+            let mut region_chunks: usize = 0;
+            for coord in members {
+                let Some(mesh) = self.get_chunk_meshes().get(&coord) else {
+                    continue;
+                };
+                if mesh.get_slices().is_empty() {
+                    continue;
+                }
+                region_tris += mesh.get_total_triangles();
+                region_chunks += 1;
+                let lcx: u32 = coord.get_cx().rem_euclid(REGION_CHUNKS) as u32;
+                let lcz: u32 = coord.get_cz().rem_euclid(REGION_CHUNKS) as u32;
+                for slice in mesh.get_slices() {
+                    let key: (u32, bool) = (
+                        slice.get_material_id().index() as u32,
+                        slice.get_is_translucent(),
+                    );
+                    let (b_verts, b_inds): &mut (Vec<QuantizedVertex3D>, Vec<u32>) =
+                        mat_buckets.entry(key).or_default();
+                    let v_ofs: u32 = b_verts.len() as u32;
+                    for v in slice.get_vertices() {
+                        let q: [u16; 3] = v.get_pos_q16();
+                        let nx: u16 =
+                            ((lcx * 65535 + q[0] as u32) / REGION_CHUNKS as u32).min(65535) as u16;
+                        let nz: u16 =
+                            ((lcz * 65535 + q[2] as u32) / REGION_CHUNKS as u32).min(65535) as u16;
+                        b_verts.push(QuantizedVertex3D::new(
+                            [nx, q[1], nz],
+                            v.get_pad_flags(),
+                            v.get_normal_oct(),
+                            v.get_tangent_oct_sign(),
+                            v.get_uv0_f16(),
+                            v.get_color0_rgba8(),
+                        ));
+                    }
+                    for &idx in slice.get_indices() {
+                        b_inds.push(v_ofs + idx);
+                    }
+                }
+            }
+            if mat_buckets.is_empty() {
                 continue;
             }
             let instance_idx: u32 = instances.len() as u32;
-            let (ox, oz): (i32, i32) = coord.world_origin();
+            let (ox, oz): (i32, i32) = region_coord.world_origin();
             instances.push(GpuPbrInstance3D::new(
                 identity_mat4(),
                 [ox as f32, 0.0, oz as f32, 0.0],
                 [
-                    CHUNK_SIZE as f32,
+                    region_span_blocks,
                     CHUNK_HEIGHT as f32,
-                    CHUNK_SIZE as f32,
+                    region_span_blocks,
                     0.0,
                 ],
                 [0, 0, 0, 0],
             ));
-            let mut packed_slices: Vec<PackedSliceRange> =
-                Vec::with_capacity(mesh.get_slices().len());
-            for slice in mesh.get_slices() {
+            let mut bucket_keys: Vec<(u32, bool)> = mat_buckets.keys().copied().collect();
+            bucket_keys.sort();
+            let mut packed_slices: Vec<PackedSliceRange> = Vec::with_capacity(bucket_keys.len());
+            for key in bucket_keys {
+                let Some((b_verts, b_inds)) = mat_buckets.remove(&key) else {
+                    continue;
+                };
+                if b_inds.is_empty() {
+                    continue;
+                }
                 let base_vertex: u32 = vertices.len() as u32;
                 let index_start: u32 = indices.len() as u32;
-                vertices.extend_from_slice(slice.get_vertices());
-                indices.extend_from_slice(slice.get_indices());
+                vertices.extend_from_slice(&b_verts);
+                indices.extend_from_slice(&b_inds);
                 packed_slices.push(PackedSliceRange::new(
-                    slice.get_material_id().index() as u32,
-                    slice.get_is_translucent(),
+                    key.0,
+                    key.1,
                     index_start,
-                    slice.get_indices().len() as u32,
+                    b_inds.len() as u32,
                     base_vertex,
                 ));
             }
             entries.push(PackedChunkEntry::new(
-                coord,
+                region_coord,
                 instance_idx,
-                mesh.get_total_triangles(),
+                region_tris,
+                region_chunks,
                 packed_slices,
             ));
         }
@@ -448,9 +510,9 @@ impl GpuVoxelRenderer {
         buf.set_indices(indices);
         buf.set_mesh_bounds_min(vec![[0.0, 0.0, 0.0, 0.0]]);
         buf.set_mesh_bounds_extent(vec![[
-            CHUNK_SIZE as f32,
+            region_span_blocks,
             CHUNK_HEIGHT as f32,
-            CHUNK_SIZE as f32,
+            region_span_blocks,
             0.0,
         ]]);
         self.set_cached_mesh_buffer(Arc::new(buf));
@@ -567,14 +629,15 @@ impl GpuVoxelRenderer {
         let mut visible_chunks: usize = 0;
         let mut total_triangles: usize = 0;
         for entry in self.get_packed_entries() {
-            if !chunk_in_frustum(entry.get_coord(), &planes) {
+            if !region_in_frustum(entry.get_coord(), REGION_CHUNKS, &planes) {
                 continue;
             }
-            visible_chunks += 1;
+            visible_chunks += entry.get_chunk_count();
             total_triangles += entry.get_triangles();
             let (ox, oz): (i32, i32) = entry.get_coord().world_origin();
-            let cx: f32 = ox as f32 + 8.0;
-            let cz: f32 = oz as f32 + 8.0;
+            let half_span: f32 = (CHUNK_SIZE as i32 * REGION_CHUNKS) as f32 * 0.5;
+            let cx: f32 = ox as f32 + half_span;
+            let cz: f32 = oz as f32 + half_span;
             let dist_sq: f32 = (cx - eye[0]).powi(2) + (cz - eye[2]).powi(2);
             for slice in entry.get_slices() {
                 let mut b: GpuPbrDrawBatch = GpuPbrDrawBatch::default();

@@ -84,6 +84,8 @@ pub(crate) struct PackedChunkEntry {
     pub(crate) instance_idx: u32,
     #[get(type(copy))]
     pub(crate) triangles: usize,
+    #[get(type(copy))]
+    pub(crate) chunk_count: usize,
     pub(crate) slices: Vec<PackedSliceRange>,
 }
 

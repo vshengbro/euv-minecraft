@@ -32,9 +32,9 @@ impl MinecraftScene {
         } else if is_mobile_os || mobile_preview {
             2
         } else if cfg!(target_arch = "wasm32") {
-            3
+            5
         } else {
-            8
+            10
         };
         let mut world: InfiniteWorld = InfiniteWorld::new(WORLD_SEED, preload_r);
         if !headless && (mobile_preview || is_mobile_os) {
@@ -1864,7 +1864,10 @@ impl GameScene for MinecraftScene {
         sim.update(safe_dt, self.get_mut_world());
         self.set_fluid_sim(sim);
         let pos_now: [f32; 3] = self.get_pos();
-        let updated_chunks: Vec<ChunkCoord> = self.get_mut_world().update_streaming(pos_now);
+        let look: [f32; 3] = self.look_dir();
+        let updated_chunks: Vec<ChunkCoord> = self
+            .get_mut_world()
+            .update_streaming_with_look(pos_now, [look[0], look[2]]);
         if !updated_chunks.is_empty() {
             self.get_mut_gpu_renderer()
                 .mark_chunks_dirty(&updated_chunks);

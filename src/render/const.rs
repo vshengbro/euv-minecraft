@@ -21,7 +21,9 @@ pub(crate) const WIREFRAME_CUBE_EDGES: [(usize, usize); 12] = [
 /// Frame interval between periodic missing-chunk scans when chunk count is unchanged.
 pub(crate) const CHUNK_SCAN_INTERVAL: u8 = 12;
 /// Frame cooldown between streaming static chunk buffer repacks.
-pub(crate) const REPACK_STREAMING_COOLDOWN: u8 = 24;
+pub(crate) const REPACK_STREAMING_COOLDOWN: u8 = 12;
+/// Number of chunks merged per axis into one `4x4` GPU super-region instance (`64m x 64m`).
+pub(crate) const REGION_CHUNKS: i32 = 4;
 /// Squared camera travel distance threshold that triggers a dynamic light refresh.
 pub(crate) const LIGHT_REFRESH_DIST_SQ: f32 = 1.5 * 1.5;
 /// Elapsed seconds threshold (10Hz) that triggers a dynamic light refresh.

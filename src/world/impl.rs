@@ -521,7 +521,7 @@ impl InfiniteWorld {
             render_radius: if cfg!(any(target_os = "ios", target_os = "android")) {
                 5
             } else if cfg!(target_arch = "wasm32") {
-                8
+                10
             } else {
                 16
             },
@@ -594,13 +594,35 @@ impl InfiniteWorld {
     /// # Returns
     /// - `Vec<ChunkCoord>` - Chunk coordinates needing mesh rebuilds.
     pub(crate) fn update_streaming(&mut self, player_pos: [f32; 3]) -> Vec<ChunkCoord> {
+        self.update_streaming_with_look(player_pos, [0.0, 0.0])
+    }
+
+    /// Streams chunks prioritizing the player's forward flight cone and skipping redundant far-neighbor remeshes.
+    ///
+    /// # Arguments
+    /// - `[f32; 3]` - Current player world position.
+    /// - `[f32; 2]` - Horizontal look/flight direction `(fx, fz)` used for forward look-ahead priority.
+    ///
+    /// # Returns
+    /// - `Vec<ChunkCoord>` - Chunk coordinates needing mesh rebuilds.
+    pub(crate) fn update_streaming_with_look(
+        &mut self,
+        player_pos: [f32; 3],
+        forward_xz: [f32; 2],
+    ) -> Vec<ChunkCoord> {
         let mut updated: Vec<ChunkCoord> = Vec::new();
         let center: ChunkCoord = ChunkCoord::from_world_pos(player_pos[0], player_pos[2]);
         let r: i32 = self.get_render_radius();
+        let flen: f32 = forward_xz[0].hypot(forward_xz[1]);
+        let (fx, fz): (f32, f32) = if flen > 1e-3 {
+            (forward_xz[0] / flen, forward_xz[1] / flen)
+        } else {
+            (0.0, 0.0)
+        };
         #[cfg(target_arch = "wasm32")]
         {
             let seed: u32 = self.get_seed();
-            let mut missing: Vec<(i32, ChunkCoord)> = Vec::new();
+            let mut missing: Vec<(f32, ChunkCoord)> = Vec::new();
             for dz in -r..=r {
                 for dx in -r..=r {
                     if dx * dx + dz * dz > r * r + r {
@@ -608,19 +630,24 @@ impl InfiniteWorld {
                     }
                     let c: ChunkCoord = ChunkCoord::new(center.get_cx() + dx, center.get_cz() + dz);
                     if !self.get_chunks().contains_key(&c) {
-                        missing.push((dx * dx + dz * dz, c));
+                        let dot: f32 = dx as f32 * fx + dz as f32 * fz;
+                        let score: f32 = (dx * dx + dz * dz) as f32 - dot * 8.0;
+                        missing.push((score, c));
                     }
                 }
             }
-            missing.sort_by_key(|item: &(i32, ChunkCoord)| item.0);
-            for (_, coord) in missing.into_iter().take(2) {
+            missing.sort_by(|a: &(f32, ChunkCoord), b: &(f32, ChunkCoord)| a.0.total_cmp(&b.0));
+            for (_, coord) in missing.into_iter().take(6) {
                 let chunk: Arc<Chunk> = Arc::new(build_full_chunk(coord, seed));
                 let _: Option<Arc<Chunk>> = self.get_mut_chunks().insert(coord, chunk);
                 let _: bool = self.get_mut_dirty_chunks().insert(coord);
-                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                    let nc: ChunkCoord = ChunkCoord::new(coord.get_cx() + dx, coord.get_cz() + dz);
-                    if self.get_chunks().contains_key(&nc) {
-                        let _: bool = self.get_mut_dirty_chunks().insert(nc);
+                if coord.chebyshev_dist(center) <= 2 {
+                    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let nc: ChunkCoord =
+                            ChunkCoord::new(coord.get_cx() + dx, coord.get_cz() + dz);
+                        if self.get_chunks().contains_key(&nc) {
+                            let _: bool = self.get_mut_dirty_chunks().insert(nc);
+                        }
                     }
                 }
                 self.set_world_revision(self.get_world_revision().wrapping_add(1));
@@ -628,7 +655,7 @@ impl InfiniteWorld {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            for _ in 0..64 {
+            for _ in 0..128 {
                 let recv_item: Option<(ChunkCoord, Arc<Chunk>)> = self.get_res_rx().try_recv().ok();
                 let Some((coord, chunk)) = recv_item else {
                     break;
@@ -636,16 +663,19 @@ impl InfiniteWorld {
                 let _: bool = self.get_mut_in_flight().remove(&coord);
                 let _: Option<Arc<Chunk>> = self.get_mut_chunks().insert(coord, chunk);
                 let _: bool = self.get_mut_dirty_chunks().insert(coord);
-                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                    let nc: ChunkCoord = ChunkCoord::new(coord.get_cx() + dx, coord.get_cz() + dz);
-                    if self.get_chunks().contains_key(&nc) {
-                        let _: bool = self.get_mut_dirty_chunks().insert(nc);
+                if coord.chebyshev_dist(center) <= 2 {
+                    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                        let nc: ChunkCoord =
+                            ChunkCoord::new(coord.get_cx() + dx, coord.get_cz() + dz);
+                        if self.get_chunks().contains_key(&nc) {
+                            let _: bool = self.get_mut_dirty_chunks().insert(nc);
+                        }
                     }
                 }
                 self.set_world_revision(self.get_world_revision().wrapping_add(1));
             }
-            if self.get_in_flight().len() < 256 {
-                let mut missing: Vec<(i32, ChunkCoord)> = Vec::new();
+            if self.get_in_flight().len() < 512 {
+                let mut missing: Vec<(f32, ChunkCoord)> = Vec::new();
                 for dz in -r..=r {
                     for dx in -r..=r {
                         if dx * dx + dz * dz > r * r + r {
@@ -655,16 +685,18 @@ impl InfiniteWorld {
                             ChunkCoord::new(center.get_cx() + dx, center.get_cz() + dz);
                         if !self.get_chunks().contains_key(&c) && !self.get_in_flight().contains(&c)
                         {
-                            missing.push((dx * dx + dz * dz, c));
+                            let dot: f32 = dx as f32 * fx + dz as f32 * fz;
+                            let score: f32 = (dx * dx + dz * dz) as f32 - dot * 8.0;
+                            missing.push((score, c));
                         }
                     }
                 }
-                missing.sort_by_key(|item: &(i32, ChunkCoord)| item.0);
-                let cap: usize = 256 - self.get_in_flight().len();
+                missing.sort_by(|a: &(f32, ChunkCoord), b: &(f32, ChunkCoord)| a.0.total_cmp(&b.0));
+                let cap: usize = 512 - self.get_in_flight().len();
                 let to_send: Vec<ChunkCoord> = missing
                     .into_iter()
                     .take(cap)
-                    .map(|item: (i32, ChunkCoord)| item.1)
+                    .map(|item: (f32, ChunkCoord)| item.1)
                     .collect();
                 for c in to_send {
                     let sent: bool = if let Some(tx) = self.try_get_req_tx() {

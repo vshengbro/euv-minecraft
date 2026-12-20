@@ -210,22 +210,28 @@ fn normalize_plane4(p: [f32; 4]) -> [f32; 4] {
     }
 }
 
-/// Tests whether a chunk column AABB intersects the six-plane view frustum.
+/// Tests whether a square `span_chunks x span_chunks` super-region AABB intersects the view frustum.
 ///
 /// # Arguments
-/// - `ChunkCoord` - Chunk coordinate to test.
+/// - `ChunkCoord` - Minimum chunk coordinate of the region.
+/// - `i32` - Number of chunks per horizontal side of the region.
 /// - `&[[f32; 4]; 6]` - Six normalized frustum planes.
 ///
 /// # Returns
-/// - `bool` - `true` when the chunk intersects or lies inside the view frustum.
-pub(crate) fn chunk_in_frustum(coord: ChunkCoord, planes: &[[f32; 4]; 6]) -> bool {
+/// - `bool` - `true` when the region intersects or lies inside the view frustum.
+pub(crate) fn region_in_frustum(
+    coord: ChunkCoord,
+    span_chunks: i32,
+    planes: &[[f32; 4]; 6],
+) -> bool {
     let (ox, oz): (i32, i32) = coord.world_origin();
+    let span_blocks: i32 = CHUNK_SIZE as i32 * span_chunks.max(1);
     let min_x: f32 = ox as f32;
-    let max_x: f32 = (ox + CHUNK_SIZE as i32) as f32;
+    let max_x: f32 = (ox + span_blocks) as f32;
     let min_y: f32 = 0.0;
     let max_y: f32 = CHUNK_HEIGHT as f32;
     let min_z: f32 = oz as f32;
-    let max_z: f32 = (oz + CHUNK_SIZE as i32) as f32;
+    let max_z: f32 = (oz + span_blocks) as f32;
     for p in planes {
         let px: f32 = if p[0] >= 0.0 { max_x } else { min_x };
         let py: f32 = if p[1] >= 0.0 { max_y } else { min_y };
