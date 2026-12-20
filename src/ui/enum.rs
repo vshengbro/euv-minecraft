@@ -1,7 +1,7 @@
 use super::*;
 
 /// Top-level UI screen state for the open-world title, gameplay, pause, and settings panels.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum UiScreen {
     MainMenu,
     Playing,
@@ -11,7 +11,7 @@ pub enum UiScreen {
 }
 
 /// Mobile touch HUD activation mode configurable in the settings panel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TouchControlMode {
     Auto,
     Enabled,
@@ -19,7 +19,7 @@ pub enum TouchControlMode {
 }
 
 /// Active pointer capture zone used by the mobile virtual joystick and action pad.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum TouchZone {
     #[default]
     None,
@@ -32,7 +32,7 @@ pub enum TouchZone {
 }
 
 /// Interactive button action emitted by the title, pause, settings, or controls menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MenuAction {
     StartSurvival,
     StartCreative,
@@ -54,7 +54,7 @@ pub enum MenuAction {
 }
 
 /// Action triggered by clicking inside the inventory or crafting strip.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InventoryAction {
     Equip(HotbarItem),
     Craft(usize),

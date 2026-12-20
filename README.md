@@ -57,18 +57,18 @@ Prebuilt installers and packages for Windows, macOS, Linux, Android (`.apk`), iO
 
 ## Workspace Architecture
 
-| Path | Responsibility |
-| :--- | :------------- |
-| `src/app/` | Native, mobile bridge, and WebAssembly entrypoints. |
-| `src/world/` | Infinite chunk streaming, biomes, and world generation. |
-| `src/block/`, `src/material/` | Block definitions and procedural PBR material mappings. |
-| `src/mesh/`, `src/render/` | Chunk meshing, frustum culling, batching, and adaptive resolution budgets. |
-| `src/physics/`, `src/player/` | Fluid simulation, block physics, collision, and survival vitals. |
-| `src/mob/`, `src/avatar/`, `src/vfx/` | Entity AI, avatar rendering, and particle effects. |
-| `src/input/`, `src/ui/`, `src/audio/` | Keyboard/mouse/touch controls, safe-area HUD, menus, and spatial audio. |
-| `src/scene/`, `src/atmosphere/` | Scene orchestration, time of day, and weather transitions. |
-| `scripts/ci/` | Signed Android APK and iOS Simulator `.app` bundle builders. |
-| `tests/` | Simulation, layout, input, and regression test suites. |
+| Path                                  | Responsibility                                                             |
+| :------------------------------------ | :------------------------------------------------------------------------- |
+| `src/app/`                            | Native, mobile bridge, and WebAssembly entrypoints.                        |
+| `src/world/`                          | Infinite chunk streaming, biomes, and world generation.                    |
+| `src/block/`, `src/material/`         | Block definitions and procedural PBR material mappings.                    |
+| `src/mesh/`, `src/render/`            | Chunk meshing, frustum culling, batching, and adaptive resolution budgets. |
+| `src/physics/`, `src/player/`         | Fluid simulation, block physics, collision, and survival vitals.           |
+| `src/mob/`, `src/avatar/`, `src/vfx/` | Entity AI, avatar rendering, and particle effects.                         |
+| `src/input/`, `src/ui/`, `src/audio/` | Keyboard/mouse/touch controls, safe-area HUD, menus, and spatial audio.    |
+| `src/scene/`, `src/atmosphere/`       | Scene orchestration, time of day, and weather transitions.                 |
+| `scripts/ci/`                         | Signed Android APK and iOS Simulator `.app` bundle builders.               |
+| `tests/`                              | Simulation, layout, input, and regression test suites.                     |
 
 ---
 
