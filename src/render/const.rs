@@ -57,3 +57,9 @@ pub(crate) const NATIVE_FIRST_MESH_BUDGET: usize = 128;
 /// Streaming chunk meshing budget per frame on native desktop.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const NATIVE_STREAM_MESH_BUDGET: usize = 16;
+/// Near-field radius retained at full block-by-block mesh detail.
+pub(crate) const CHUNK_LOD_MEDIUM_RADIUS: f32 = 6.0;
+/// Distance at which the coarsest terrain proxy is selected.
+pub(crate) const CHUNK_LOD_FAR_RADIUS: f32 = 11.0;
+/// Forward-vector bias in chunks used to prioritize visible chunk meshing.
+pub(crate) const CHUNK_STREAM_FORWARD_BIAS: f32 = 0.75;

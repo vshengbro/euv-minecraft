@@ -162,6 +162,82 @@ fn shift_sprint_mobs_and_moonlit_night_verified() {
 }
 
 #[test]
+fn terrain_mesher_merges_opaque_voxel_faces() {
+    let world: InfiniteWorld = InfiniteWorld::new(2026_0517, 1);
+    let snapshot: Option<LightSnapshot> = world.light_snapshot(ChunkCoord::new(0, 0));
+    assert!(
+        snapshot.is_some(),
+        "the generated center chunk must be available"
+    );
+    let Some(snapshot) = snapshot else {
+        return;
+    };
+    let mesh: ChunkMesh = build_chunk_mesh(ChunkCoord::new(0, 0), &snapshot);
+    assert!(
+        mesh.get_total_triangles() < 1_600,
+        "opaque coplanar faces should be merged; got {} triangles",
+        mesh.get_total_triangles()
+    );
+}
+
+#[test]
+fn far_chunk_lods_cut_mesh_cost_and_keep_surface_geometry() {
+    let world: InfiniteWorld = InfiniteWorld::new(2026_0517, 1);
+    let snapshot: Option<LightSnapshot> = world.light_snapshot(ChunkCoord::new(0, 0));
+    assert!(
+        snapshot.is_some(),
+        "the generated center chunk must be available"
+    );
+    let Some(snapshot) = snapshot else {
+        return;
+    };
+    let coord: ChunkCoord = ChunkCoord::new(0, 0);
+    let full: ChunkMesh = build_chunk_mesh(coord, &snapshot);
+    let medium: ChunkMesh = build_chunk_mesh_with_lod(coord, &snapshot, 1);
+    let far: ChunkMesh = build_chunk_mesh_with_lod(coord, &snapshot, 2);
+    assert_eq!(medium.get_lod_level(), 1);
+    assert_eq!(far.get_lod_level(), 2);
+    assert!(medium.get_total_triangles() > 0);
+    assert!(far.get_total_triangles() > 0);
+    assert!(medium.get_total_triangles() * 2 < full.get_total_triangles());
+    assert!(far.get_total_triangles() * 2 < medium.get_total_triangles());
+}
+
+#[test]
+fn camera_forward_chunk_meshing_priority_beats_rear_chunks() {
+    let camera: ChunkCoord = ChunkCoord::new(0, 0);
+    let forward: [f32; 2] = [0.0, -1.0];
+    let ahead: f32 = chunk_stream_priority_score(ChunkCoord::new(0, -3), camera, forward);
+    let behind: f32 = chunk_stream_priority_score(ChunkCoord::new(0, 3), camera, forward);
+    let nearest: f32 = chunk_stream_priority_score(ChunkCoord::new(0, -1), camera, forward);
+    assert!(ahead < behind, "ahead={ahead} behind={behind}");
+    assert!(nearest < ahead, "nearest={nearest} ahead={ahead}");
+    assert_eq!(chunk_mesh_lod_for_distance(camera, [8.0, 64.0, 8.0]), 0);
+    assert_eq!(
+        chunk_mesh_lod_for_distance(ChunkCoord::new(8, 0), [8.0, 64.0, 8.0]),
+        1
+    );
+    assert_eq!(
+        chunk_mesh_lod_for_distance(ChunkCoord::new(15, 0), [8.0, 64.0, 8.0]),
+        2
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn flight_streaming_queue_is_bounded_for_camera_turnaround() {
+    let mut world: InfiniteWorld = InfiniteWorld::new(2026_0517, 1);
+    world.set_render_radius(16);
+    let spawn: [f32; 3] = world.spawn_position();
+    let _dirty: Vec<ChunkCoord> = world.update_streaming_with_look(spawn, [0.0, -1.0]);
+    assert!(
+        world.get_in_flight().len() <= 64,
+        "stale background work must not hide forward chunks: {} in flight",
+        world.get_in_flight().len()
+    );
+}
+
+#[test]
 fn dedicated_29_pbr_512_materials_and_greedy_mesher_work() {
     let (materials, uploads): (Vec<GpuMaterialData3D>, Vec<GpuTextureMipUpload>) =
         build_all_pbr_assets(false);

@@ -637,7 +637,7 @@ impl InfiniteWorld {
                 }
             }
             missing.sort_by(|a: &(f32, ChunkCoord), b: &(f32, ChunkCoord)| a.0.total_cmp(&b.0));
-            for (_, coord) in missing.into_iter().take(6) {
+            for (_, coord) in missing.into_iter().take(WASM_STREAM_CHUNK_BUDGET) {
                 let chunk: Arc<Chunk> = Arc::new(build_full_chunk(coord, seed));
                 let _: Option<Arc<Chunk>> = self.get_mut_chunks().insert(coord, chunk);
                 let _: bool = self.get_mut_dirty_chunks().insert(coord);
@@ -661,6 +661,9 @@ impl InfiniteWorld {
                     break;
                 };
                 let _: bool = self.get_mut_in_flight().remove(&coord);
+                if coord.chebyshev_dist(center) > r + 4 {
+                    continue;
+                }
                 let _: Option<Arc<Chunk>> = self.get_mut_chunks().insert(coord, chunk);
                 let _: bool = self.get_mut_dirty_chunks().insert(coord);
                 if coord.chebyshev_dist(center) <= 2 {
@@ -674,7 +677,7 @@ impl InfiniteWorld {
                 }
                 self.set_world_revision(self.get_world_revision().wrapping_add(1));
             }
-            if self.get_in_flight().len() < 512 {
+            if self.get_in_flight().len() < WORLD_STREAM_IN_FLIGHT_CAP {
                 let mut missing: Vec<(f32, ChunkCoord)> = Vec::new();
                 for dz in -r..=r {
                     for dx in -r..=r {
@@ -692,7 +695,7 @@ impl InfiniteWorld {
                     }
                 }
                 missing.sort_by(|a: &(f32, ChunkCoord), b: &(f32, ChunkCoord)| a.0.total_cmp(&b.0));
-                let cap: usize = 512 - self.get_in_flight().len();
+                let cap: usize = WORLD_STREAM_IN_FLIGHT_CAP - self.get_in_flight().len();
                 let to_send: Vec<ChunkCoord> = missing
                     .into_iter()
                     .take(cap)

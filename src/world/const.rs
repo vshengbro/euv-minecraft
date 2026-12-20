@@ -11,6 +11,12 @@ pub const FLUID_FALLING_BIT: u8 = 0x08;
 /// Bit mask extracting fluid horizontal flow distance in `0..=7`.
 pub const FLUID_LEVEL_MASK: u8 = 0x07;
 
+/// Maximum queued native world-generation jobs so rapid flight turns stay responsive.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const WORLD_STREAM_IN_FLIGHT_CAP: usize = 64;
+/// Maximum synchronous world-generation jobs performed during one WebAssembly update.
+#[cfg(target_arch = "wasm32")]
+pub(crate) const WASM_STREAM_CHUNK_BUDGET: usize = 2;
 pub(crate) const BIOME_PLAINS_ZH: &str = "翠绿平原";
 pub(crate) const BIOME_CHERRY_ZH: &str = "樱花镜湖";
 pub(crate) const BIOME_OAK_ZH: &str = "橡木森林";

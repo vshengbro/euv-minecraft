@@ -132,6 +132,9 @@ pub struct GpuVoxelRenderer {
     /// Camera chunk coordinate used for the last pending-mesh queue sort.
     #[get(type(copy))]
     pub(crate) last_sort_chunk: ChunkCoord,
+    /// Camera look direction used for the last pending-mesh priority sort.
+    #[get(type(copy))]
+    pub(crate) last_sort_forward: [f32; 2],
     /// Whether `last_sort_chunk` has been initialized.
     #[get(type(copy))]
     pub(crate) has_sort_chunk: bool,

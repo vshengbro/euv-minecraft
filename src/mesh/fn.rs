@@ -1,21 +1,65 @@
 use super::*;
 
-/// Builds a pure Minecraft 1x1x1 voxel PBR mesh with cross-chunk culling, 4-corner AO, GI, and sloped fluids.
+/// Builds a full-detail voxel mesh for a chunk.
 ///
 /// # Arguments
 /// - `ChunkCoord` - World-space chunk coordinate.
 /// - `&LightSnapshot` - Thread-safe 3x3 chunk neighborhood snapshot.
 ///
 /// # Returns
-/// - `ChunkMesh` - Complete opaque and translucent voxel mesh slices for the chunk.
+/// - `ChunkMesh` - Full-detail opaque and translucent voxel mesh slices.
 pub(crate) fn build_chunk_mesh(coord: ChunkCoord, snap: &LightSnapshot) -> ChunkMesh {
-    let mut mat_verts: Vec<Vec<QuantizedVertex3D>> =
-        (0..MATERIAL_COUNT).map(|_: usize| Vec::new()).collect();
-    let mut mat_inds: Vec<Vec<u32>> = (0..MATERIAL_COUNT).map(|_: usize| Vec::new()).collect();
-    let Some(chunk) = snap.center() else {
-        return ChunkMesh::new(coord, snap.get_revision(), Vec::new(), 0);
-    };
-    let face_defs: [VoxelFaceDef; 6] = [
+    build_chunk_mesh_with_lod(coord, snap, 0)
+}
+
+/// Dispatches full-detail and reduced-detail chunk mesh builds from a camera-selected LOD.
+///
+/// # Arguments
+/// - `ChunkCoord` - World-space chunk coordinate.
+/// - `&LightSnapshot` - Thread-safe 3x3 chunk neighborhood snapshot.
+/// - `u8` - Detail level selected for the chunk.
+///
+/// # Returns
+/// - `ChunkMesh` - Mesh built at the requested LOD.
+pub(crate) fn build_chunk_mesh_for_lod(
+    coord: ChunkCoord,
+    snap: &LightSnapshot,
+    lod_level: u8,
+) -> ChunkMesh {
+    if lod_level == 0 {
+        build_chunk_mesh(coord, snap)
+    } else {
+        build_chunk_mesh_with_lod(coord, snap, lod_level)
+    }
+}
+
+/// Builds a chunk mesh at the requested distance-dependent level of detail.
+///
+/// # Arguments
+/// - `ChunkCoord` - World-space chunk coordinate.
+/// - `&LightSnapshot` - Thread-safe 3x3 chunk neighborhood snapshot.
+/// - `u8` - LOD level (`0` full detail, `1` medium, `2` far).
+///
+/// # Returns
+/// - `ChunkMesh` - Chunk mesh with the requested detail level.
+pub(crate) fn build_chunk_mesh_with_lod(
+    coord: ChunkCoord,
+    snap: &LightSnapshot,
+    lod_level: u8,
+) -> ChunkMesh {
+    if lod_level == 0 {
+        build_chunk_mesh_full(coord, snap)
+    } else {
+        build_coarse_chunk_mesh(coord, snap, lod_level.min(2))
+    }
+}
+
+/// Returns the six axis-aligned voxel face definitions used by full and coarse meshers.
+///
+/// # Returns
+/// - `[VoxelFaceDef; 6]` - Oriented face geometry, texture basis and ambient-occlusion axes.
+fn voxel_face_definitions() -> [VoxelFaceDef; 6] {
+    [
         (
             [0, 1, 0],
             BlockFace::Top,
@@ -100,7 +144,28 @@ pub(crate) fn build_chunk_mesh(coord: ChunkCoord, snap: &LightSnapshot) -> Chunk
             [[1, 0, 0], [1, 0, 0], [-1, 0, 0], [-1, 0, 0]],
             [[0, 1, 0], [0, -1, 0], [0, -1, 0], [0, 1, 0]],
         ),
-    ];
+    ]
+}
+
+/// Builds a full-detail greedy voxel mesh for one chunk.
+///
+/// # Arguments
+///
+/// - `ChunkCoord` - A `ChunkCoord` parameter.
+/// - `&LightSnapshot` - Shared reference to a `LightSnapshot`.
+///
+/// # Returns
+///
+/// - `ChunkMesh` - A `ChunkMesh` value.
+fn build_chunk_mesh_full(coord: ChunkCoord, snap: &LightSnapshot) -> ChunkMesh {
+    let mut mat_verts: Vec<Vec<QuantizedVertex3D>> =
+        (0..MATERIAL_COUNT).map(|_: usize| Vec::new()).collect();
+    let mut mat_inds: Vec<Vec<u32>> = (0..MATERIAL_COUNT).map(|_: usize| Vec::new()).collect();
+    let mut greedy_faces: HashMap<(u8, u8, u8, u8), GreedyFaceCell> = HashMap::new();
+    let Some(chunk) = snap.center() else {
+        return ChunkMesh::new(coord, snap.get_revision(), Vec::new(), 0, 0);
+    };
+    let face_defs: [VoxelFaceDef; 6] = voxel_face_definitions();
     let uvs: [[f32; 2]; 4] = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
     for y in 0..CHUNK_HEIGHT {
         let yi: i32 = y as i32;
@@ -123,7 +188,9 @@ pub(crate) fn build_chunk_mesh(coord: ChunkCoord, snap: &LightSnapshot) -> Chunk
                 } else {
                     1.0
                 };
-                for (dir, face, nrm, tan, corners, ao_u, ao_v) in face_defs {
+                for (face_index, (dir, face, nrm, tan, corners, ao_u, ao_v)) in
+                    face_defs.into_iter().enumerate()
+                {
                     let nx: i32 = lxi + dir[0];
                     let ny: i32 = yi + dir[1];
                     let nz: i32 = lzi + dir[2];
@@ -152,6 +219,8 @@ pub(crate) fn build_chunk_mesh(coord: ChunkCoord, snap: &LightSnapshot) -> Chunk
                         snap.sample_light_rgb(nx, ny, nz)
                     };
                     let mut ao_vals: [f32; 4] = [1.0; 4];
+                    let mut face_rgb: [[u8; 3]; 4] = [[0; 3]; 4];
+                    let mut face_positions: [[f32; 3]; 4] = [[0.0; 3]; 4];
                     for i in 0..4_usize {
                         let c: [f32; 3] = corners[i];
                         let py: f32 = if is_liquid && c[1] > 0.5 {
@@ -171,20 +240,44 @@ pub(crate) fn build_chunk_mesh(coord: ChunkCoord, snap: &LightSnapshot) -> Chunk
                             compute_vertex_ao(snap, [nx, ny, nz], ao_u[i], ao_v[i])
                         };
                         ao_vals[i] = ao;
-                        let r: u8 =
-                            ((light[0] * dir_shade * ao).clamp(0.0, 1.0) * 255.0).round() as u8;
-                        let g: u8 =
-                            ((light[1] * dir_shade * ao).clamp(0.0, 1.0) * 255.0).round() as u8;
-                        let b: u8 =
-                            ((light[2] * dir_shade * ao).clamp(0.0, 1.0) * 255.0).round() as u8;
-                        let pos: [f32; 3] = [lx as f32 + c[0], y as f32 + py, lz as f32 + c[2]];
+                        face_rgb[i] = [
+                            ((light[0] * dir_shade * ao).clamp(0.0, 1.0) * 255.0).round() as u8,
+                            ((light[1] * dir_shade * ao).clamp(0.0, 1.0) * 255.0).round() as u8,
+                            ((light[2] * dir_shade * ao).clamp(0.0, 1.0) * 255.0).round() as u8,
+                        ];
+                        face_positions[i] = [lx as f32 + c[0], y as f32 + py, lz as f32 + c[2]];
+                    }
+                    let color: [u8; 3] = face_rgb[0];
+                    if block.is_opaque()
+                        && !is_liquid
+                        && !mat.is_translucent()
+                        && face_rgb.iter().all(|value: &[u8; 3]| *value == color)
+                    {
+                        let (plane, u, v): (i32, i32, i32) = match face_index {
+                            0 => (yi + 1, lxi, lzi),
+                            1 => (yi, lxi, lzi),
+                            2 => (lxi + 1, lzi, yi),
+                            3 => (lxi, lzi, yi),
+                            4 => (lzi + 1, lxi, yi),
+                            _ => (lzi, lxi, yi),
+                        };
+                        greedy_faces.insert(
+                            (face_index as u8, plane as u8, u as u8, v as u8),
+                            GreedyFaceCell {
+                                material_index: mat.index(),
+                                color,
+                            },
+                        );
+                        continue;
+                    }
+                    for i in 0..4_usize {
                         verts.push(QuantizedVertex3D::new(
-                            quantize_chunk_local(pos),
+                            quantize_chunk_local(face_positions[i]),
                             0,
                             enc_n,
                             enc_t,
                             [f32_to_f16(uvs[i][0]), f32_to_f16(uvs[i][1])],
-                            [r, g, b, 255],
+                            [face_rgb[i][0], face_rgb[i][1], face_rgb[i][2], 255],
                         ));
                     }
                     if ao_vals[0] + ao_vals[2] < ao_vals[1] + ao_vals[3] {
@@ -210,6 +303,15 @@ pub(crate) fn build_chunk_mesh(coord: ChunkCoord, snap: &LightSnapshot) -> Chunk
             }
         }
     }
+    {
+        let mut builder: GreedyMeshBuilder<'_> = GreedyMeshBuilder {
+            snap,
+            face_defs,
+            mat_verts: &mut mat_verts,
+            mat_inds: &mut mat_inds,
+        };
+        emit_greedy_faces(&mut builder, &mut greedy_faces);
+    }
     let mut slices: Vec<ChunkMaterialSlice> = Vec::new();
     let mut total_triangles: usize = 0;
     for (idx, (verts, inds)) in mat_verts.into_iter().zip(mat_inds).enumerate() {
@@ -225,7 +327,407 @@ pub(crate) fn build_chunk_mesh(coord: ChunkCoord, snap: &LightSnapshot) -> Chunk
             inds,
         ));
     }
-    ChunkMesh::new(coord, snap.get_revision(), slices, total_triangles)
+    ChunkMesh::new(coord, snap.get_revision(), slices, total_triangles, 0)
+}
+
+/// Builds a heightmap proxy mesh for a distant terrain chunk.
+///
+/// # Arguments
+/// - `ChunkCoord` - World-space chunk coordinate.
+/// - `&LightSnapshot` - Thread-safe 3x3 chunk neighborhood snapshot.
+/// - `u8` - Coarse terrain LOD level (`1` samples 4x4 columns, `2` samples 8x8).
+///
+/// # Returns
+/// - `ChunkMesh` - Low-triangle terrain surface and silhouette mesh.
+fn build_coarse_chunk_mesh(coord: ChunkCoord, snap: &LightSnapshot, lod_level: u8) -> ChunkMesh {
+    let Some(_chunk) = snap.center() else {
+        return ChunkMesh::new(coord, snap.get_revision(), Vec::new(), 0, lod_level);
+    };
+    let cell_size: usize = if lod_level == 1 { 4 } else { 8 };
+    let grid_size: usize = CHUNK_SIZE / cell_size;
+    let face_defs: [VoxelFaceDef; 6] = voxel_face_definitions();
+    let mut mat_verts: Vec<Vec<QuantizedVertex3D>> =
+        (0..MATERIAL_COUNT).map(|_: usize| Vec::new()).collect();
+    let mut mat_inds: Vec<Vec<u32>> = (0..MATERIAL_COUNT).map(|_: usize| Vec::new()).collect();
+    {
+        let mut builder: GreedyMeshBuilder<'_> = GreedyMeshBuilder {
+            snap,
+            face_defs,
+            mat_verts: &mut mat_verts,
+            mat_inds: &mut mat_inds,
+        };
+        let mut tiles: Vec<Option<TerrainSurface>> = vec![None; grid_size * grid_size];
+        for tile_z in 0..grid_size {
+            for tile_x in 0..grid_size {
+                let x0: usize = tile_x * cell_size;
+                let z0: usize = tile_z * cell_size;
+                let Some(surface) = sample_terrain_surface(snap, x0 as i32, z0 as i32, cell_size)
+                else {
+                    continue;
+                };
+                tiles[tile_z * grid_size + tile_x] = Some(surface);
+                let material: MaterialId =
+                    MaterialId::from_block_face(surface.get_block(), BlockFace::Top);
+                let top_cell: GreedyFaceCell = GreedyFaceCell {
+                    material_index: material.index(),
+                    color: surface.get_color(),
+                };
+                emit_greedy_rectangle(
+                    &mut builder,
+                    GreedyFaceRect::new(
+                        0,
+                        surface.get_height(),
+                        x0,
+                        z0,
+                        cell_size,
+                        cell_size,
+                        top_cell,
+                    ),
+                );
+            }
+        }
+        for tile_z in 0..grid_size {
+            for tile_x in 0..grid_size {
+                let Some(surface) = tiles[tile_z * grid_size + tile_x] else {
+                    continue;
+                };
+                let x0: usize = tile_x * cell_size;
+                let z0: usize = tile_z * cell_size;
+                let west: Option<TerrainSurface> = if tile_x > 0 {
+                    tiles[tile_z * grid_size + tile_x - 1]
+                } else {
+                    sample_terrain_surface(snap, x0 as i32 - cell_size as i32, z0 as i32, cell_size)
+                };
+                let east: Option<TerrainSurface> = if tile_x + 1 < grid_size {
+                    tiles[tile_z * grid_size + tile_x + 1]
+                } else {
+                    sample_terrain_surface(snap, (x0 + cell_size) as i32, z0 as i32, cell_size)
+                };
+                let north: Option<TerrainSurface> = if tile_z > 0 {
+                    tiles[(tile_z - 1) * grid_size + tile_x]
+                } else {
+                    sample_terrain_surface(snap, x0 as i32, z0 as i32 - cell_size as i32, cell_size)
+                };
+                let south: Option<TerrainSurface> = if tile_z + 1 < grid_size {
+                    tiles[(tile_z + 1) * grid_size + tile_x]
+                } else {
+                    sample_terrain_surface(snap, x0 as i32, (z0 + cell_size) as i32, cell_size)
+                };
+                emit_coarse_side_face(
+                    &mut builder,
+                    surface,
+                    west.map_or(0, |neighbor: TerrainSurface| neighbor.get_height()),
+                    3,
+                    x0,
+                    z0,
+                    cell_size,
+                );
+                emit_coarse_side_face(
+                    &mut builder,
+                    surface,
+                    east.map_or(0, |neighbor: TerrainSurface| neighbor.get_height()),
+                    2,
+                    x0 + cell_size,
+                    z0,
+                    cell_size,
+                );
+                emit_coarse_side_face(
+                    &mut builder,
+                    surface,
+                    north.map_or(0, |neighbor: TerrainSurface| neighbor.get_height()),
+                    5,
+                    z0,
+                    x0,
+                    cell_size,
+                );
+                emit_coarse_side_face(
+                    &mut builder,
+                    surface,
+                    south.map_or(0, |neighbor: TerrainSurface| neighbor.get_height()),
+                    4,
+                    z0 + cell_size,
+                    x0,
+                    cell_size,
+                );
+            }
+        }
+    }
+    let mut slices: Vec<ChunkMaterialSlice> = Vec::new();
+    let mut total_triangles: usize = 0;
+    for (index, (vertices, indices)) in mat_verts.into_iter().zip(mat_inds).enumerate() {
+        if indices.is_empty() {
+            continue;
+        }
+        let material: MaterialId = ALL_MATERIALS[index];
+        total_triangles += indices.len() / 3;
+        slices.push(ChunkMaterialSlice::new(
+            material,
+            material.is_translucent(),
+            vertices,
+            indices,
+        ));
+    }
+    ChunkMesh::new(
+        coord,
+        snap.get_revision(),
+        slices,
+        total_triangles,
+        lod_level,
+    )
+}
+
+/// Samples the median top surface and its representative block for one coarse terrain tile.
+///
+/// # Arguments
+/// - `&LightSnapshot` - Chunk neighborhood containing the tile.
+/// - `i32` - Tile origin X in center-chunk local coordinates.
+/// - `i32` - Tile origin Z in center-chunk local coordinates.
+/// - `usize` - Tile width and depth in voxels.
+///
+/// # Returns
+/// - `Option<TerrainSurface>` - Median surface sample, or `None` for an all-air tile.
+fn sample_terrain_surface(
+    snap: &LightSnapshot,
+    x0: i32,
+    z0: i32,
+    cell_size: usize,
+) -> Option<TerrainSurface> {
+    let mut column_tops: Vec<(usize, BlockId)> = Vec::with_capacity(cell_size * cell_size);
+    for dz in 0..cell_size {
+        for dx in 0..cell_size {
+            let x: i32 = x0 + dx as i32;
+            let z: i32 = z0 + dz as i32;
+            for y in (0..CHUNK_HEIGHT).rev() {
+                let block: BlockId = snap.get_local_block(x, y as i32, z);
+                if !block.is_air() {
+                    column_tops.push((y + 1, block));
+                    break;
+                }
+            }
+        }
+    }
+    if column_tops.is_empty() {
+        return None;
+    }
+    column_tops.sort_unstable_by_key(|sample: &(usize, BlockId)| sample.0);
+    let (height, block): (usize, BlockId) = column_tops[column_tops.len() / 2];
+    let light: [f32; 3] = if block.is_emissive() {
+        [1.0, 1.0, 1.0]
+    } else {
+        snap.sample_light_rgb(
+            x0 + (cell_size / 2) as i32,
+            height as i32,
+            z0 + (cell_size / 2) as i32,
+        )
+    };
+    let color: [u8; 3] = [
+        (light[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (light[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (light[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+    ];
+    Some(TerrainSurface::new(height, block, color))
+}
+
+/// Emits a vertical silhouette face when one coarse terrain tile rises above its neighbor.
+///
+/// # Arguments
+/// - `&mut GreedyMeshBuilder<'_>` - Current buffers, face definitions, and lighting snapshot.
+/// - `TerrainSurface` - High tile surface and material sample.
+/// - `usize` - Neighbor terrain height.
+/// - `u8` - Face orientation index.
+/// - `usize` - Face plane coordinate.
+/// - `usize` - First face-axis origin.
+/// - `usize` - Face width in voxels.
+fn emit_coarse_side_face(
+    builder: &mut GreedyMeshBuilder<'_>,
+    surface: TerrainSurface,
+    neighbor_height: usize,
+    face_index: u8,
+    plane: usize,
+    u: usize,
+    cell_size: usize,
+) {
+    if surface.get_height() <= neighbor_height {
+        return;
+    }
+    let material: MaterialId = MaterialId::from_block_face(surface.get_block(), BlockFace::North);
+    let shade: f32 = if face_index == 2 || face_index == 3 {
+        0.88
+    } else {
+        0.93
+    };
+    let x: i32 = if face_index == 2 || face_index == 3 {
+        plane as i32
+    } else {
+        u as i32 + (cell_size / 2) as i32
+    };
+    let z: i32 = if face_index == 4 || face_index == 5 {
+        plane as i32
+    } else {
+        u as i32 + (cell_size / 2) as i32
+    };
+    let y: i32 = ((surface.get_height() + neighbor_height) / 2) as i32;
+    let light: [f32; 3] = if surface.get_block().is_emissive() {
+        [1.0, 1.0, 1.0]
+    } else {
+        builder.snap.sample_light_rgb(x, y, z)
+    };
+    let color: [u8; 3] = [
+        (light[0].clamp(0.0, 1.0) * shade * 255.0).round() as u8,
+        (light[1].clamp(0.0, 1.0) * shade * 255.0).round() as u8,
+        (light[2].clamp(0.0, 1.0) * shade * 255.0).round() as u8,
+    ];
+    emit_greedy_rectangle(
+        builder,
+        GreedyFaceRect::new(
+            face_index,
+            plane,
+            u,
+            neighbor_height,
+            cell_size,
+            surface.get_height() - neighbor_height,
+            GreedyFaceCell {
+                material_index: material.index(),
+                color,
+            },
+        ),
+    );
+}
+
+/// Emits greedy rectangles for mergeable coplanar opaque voxel faces.
+///
+/// # Arguments
+/// - `&mut GreedyMeshBuilder<'_>` - Face definitions and per-material output buffers.
+/// - `&mut HashMap<(u8, u8, u8, u8), GreedyFaceCell>` - Sparse face occupancy mask.
+fn emit_greedy_faces(
+    builder: &mut GreedyMeshBuilder<'_>,
+    faces: &mut HashMap<(u8, u8, u8, u8), GreedyFaceCell>,
+) {
+    for face_index in 0..6_u8 {
+        let (plane_count, u_count, v_count): (usize, usize, usize) = match face_index {
+            0 | 1 => (CHUNK_HEIGHT + 1, CHUNK_SIZE, CHUNK_SIZE),
+            _ => (CHUNK_SIZE + 1, CHUNK_SIZE, CHUNK_HEIGHT),
+        };
+        for plane in 0..plane_count {
+            for v in 0..v_count {
+                for u in 0..u_count {
+                    let key: (u8, u8, u8, u8) = (face_index, plane as u8, u as u8, v as u8);
+                    let Some(cell) = faces.remove(&key) else {
+                        continue;
+                    };
+                    let mut width: usize = 1;
+                    while u + width < u_count {
+                        let next: (u8, u8, u8, u8) =
+                            (face_index, plane as u8, (u + width) as u8, v as u8);
+                        if faces.get(&next) != Some(&cell) {
+                            break;
+                        }
+                        width += 1;
+                    }
+                    let mut height: usize = 1;
+                    'height: while v + height < v_count {
+                        for next_u in u..u + width {
+                            let next: (u8, u8, u8, u8) =
+                                (face_index, plane as u8, next_u as u8, (v + height) as u8);
+                            if faces.get(&next) != Some(&cell) {
+                                break 'height;
+                            }
+                        }
+                        height += 1;
+                    }
+                    for dv in 0..height {
+                        for du in 0..width {
+                            faces.remove(&(
+                                face_index,
+                                plane as u8,
+                                (u + du) as u8,
+                                (v + dv) as u8,
+                            ));
+                        }
+                    }
+                    emit_greedy_rectangle(
+                        builder,
+                        GreedyFaceRect::new(face_index, plane, u, v, width, height, cell),
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Packs one greedy rectangle as a four-vertex, two-triangle PBR quad.
+///
+/// # Arguments
+/// - `&mut GreedyMeshBuilder<'_>` - Face geometry and material output buffers.
+/// - `GreedyFaceRect` - Rectangle position, extent, orientation and material.
+fn emit_greedy_rectangle(builder: &mut GreedyMeshBuilder<'_>, rect: GreedyFaceRect) {
+    let face_index: u8 = rect.get_face_index();
+    let plane: usize = rect.get_plane();
+    let u: usize = rect.get_u();
+    let v: usize = rect.get_v();
+    let width: usize = rect.get_width();
+    let height: usize = rect.get_height();
+    let cell: GreedyFaceCell = rect.get_cell();
+    let (_, _, normal, tangent, corners, _, _) = builder.face_defs[face_index as usize];
+    let encoded_normal: [i16; 2] = encode_octahedral_i16(normal);
+    let encoded_tangent: [i16; 2] = encode_octahedral_i16(tangent);
+    let plane_f: f32 = plane as f32;
+    let u_f: f32 = u as f32;
+    let v_f: f32 = v as f32;
+    let width_f: f32 = width as f32;
+    let height_f: f32 = height as f32;
+    let origin: [f32; 3] = match face_index {
+        0 => [u_f, plane_f - 1.0, v_f],
+        1 => [u_f, plane_f, v_f],
+        2 => [plane_f - 1.0, v_f, u_f],
+        3 => [plane_f, v_f, u_f],
+        4 => [u_f, v_f, plane_f - 1.0],
+        _ => [u_f, v_f, plane_f],
+    };
+    let uvs: [[f32; 2]; 4] = uvs();
+    let vertices: &mut Vec<QuantizedVertex3D> = &mut builder.mat_verts[cell.material_index];
+    let indices: &mut Vec<u32> = &mut builder.mat_inds[cell.material_index];
+    let base: u32 = vertices.len() as u32;
+    for (corner_index, corner) in corners.iter().enumerate() {
+        let position: [f32; 3] = match face_index {
+            0 | 1 => [
+                origin[0] + corner[0] * width_f,
+                origin[1] + corner[1],
+                origin[2] + corner[2] * height_f,
+            ],
+            2 | 3 => [
+                origin[0] + corner[0],
+                origin[1] + corner[1] * height_f,
+                origin[2] + corner[2] * width_f,
+            ],
+            _ => [
+                origin[0] + corner[0] * width_f,
+                origin[1] + corner[1] * height_f,
+                origin[2] + corner[2],
+            ],
+        };
+        let uv: [f32; 2] = [
+            uvs[corner_index][0] * width_f,
+            uvs[corner_index][1] * height_f,
+        ];
+        vertices.push(QuantizedVertex3D::new(
+            quantize_chunk_local(position),
+            0,
+            encoded_normal,
+            encoded_tangent,
+            [f32_to_f16(uv[0]), f32_to_f16(uv[1])],
+            [cell.color[0], cell.color[1], cell.color[2], 255],
+        ));
+    }
+    indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+}
+
+/// Returns the local quad UV pattern used by each voxel face.
+///
+/// # Returns
+/// - `QuadUvCoordinates` - Four local UV pairs in canonical face order.
+fn uvs() -> QuadUvCoordinates {
+    [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]]
 }
 
 /// Determines whether a voxel face between `block` and neighbor `neighbor` should be emitted.

@@ -1,5 +1,56 @@
 use super::*;
 
+/// Computes the chunk mesh detail tier from camera-to-chunk horizontal distance.
+///
+/// # Arguments
+/// - `ChunkCoord` - Target world chunk.
+/// - `[f32; 3]` - Camera eye position in world coordinates.
+///
+/// # Returns
+/// - `u8` - Detail level (`0` full, `1` medium, `2` far).
+pub(crate) fn chunk_mesh_lod_for_distance(coord: ChunkCoord, eye: [f32; 3]) -> u8 {
+    let chunk_size: f32 = CHUNK_SIZE as f32;
+    let center_x: f32 = (coord.get_cx() as f32 + 0.5) * chunk_size;
+    let center_z: f32 = (coord.get_cz() as f32 + 0.5) * chunk_size;
+    let dx: f32 = center_x - eye[0];
+    let dz: f32 = center_z - eye[2];
+    let distance_sq: f32 = dx * dx + dz * dz;
+    let medium_sq: f32 = (CHUNK_LOD_MEDIUM_RADIUS * chunk_size).powi(2);
+    let far_sq: f32 = (CHUNK_LOD_FAR_RADIUS * chunk_size).powi(2);
+    if distance_sq >= far_sq {
+        2
+    } else if distance_sq >= medium_sq {
+        1
+    } else {
+        0
+    }
+}
+
+/// Scores a chunk for view-prioritized meshing; lower values are processed sooner.
+///
+/// # Arguments
+/// - `ChunkCoord` - Candidate chunk.
+/// - `ChunkCoord` - Camera's current chunk.
+/// - `[f32; 2]` - Horizontal forward direction `(x, z)`.
+///
+/// # Returns
+/// - `f32` - Squared-distance score with a small forward-view bias.
+pub(crate) fn chunk_stream_priority_score(
+    coord: ChunkCoord,
+    camera: ChunkCoord,
+    forward_xz: [f32; 2],
+) -> f32 {
+    let dx: f32 = (coord.get_cx() - camera.get_cx()) as f32;
+    let dz: f32 = (coord.get_cz() - camera.get_cz()) as f32;
+    let distance_sq: f32 = dx * dx + dz * dz;
+    let forward_len: f32 = forward_xz[0].hypot(forward_xz[1]);
+    if forward_len <= 1e-6 {
+        return distance_sq;
+    }
+    let forward_dot: f32 = dx * (forward_xz[0] / forward_len) + dz * (forward_xz[1] / forward_len);
+    distance_sq - forward_dot * CHUNK_STREAM_FORWARD_BIAS
+}
+
 /// Computes clamped 3D render target dimensions respecting per-platform pixel budgets.
 ///
 /// # Arguments

@@ -162,6 +162,7 @@ impl Default for GpuVoxelRenderer {
             cached_chunk_count: 0,
             chunk_scan_cooldown: 0,
             last_sort_chunk: ChunkCoord::new(0, 0),
+            last_sort_forward: [0.0; 2],
             has_sort_chunk: false,
         }
     }
@@ -212,6 +213,7 @@ impl GpuVoxelRenderer {
             cached_chunk_count: 0,
             chunk_scan_cooldown: 0,
             last_sort_chunk: ChunkCoord::new(0, 0),
+            last_sort_forward: [0.0; 2],
             has_sort_chunk: false,
         }
     }
@@ -248,8 +250,15 @@ impl GpuVoxelRenderer {
     ///
     /// - `&InfiniteWorld` - World containing loaded chunks.
     /// - `[f32; 3]` - Current camera eye position for nearest-first meshing priority.
+    /// - `[f32; 2]` - Current horizontal camera look direction for forward-first tie breaking.
     /// - `bool` - Whether mobile OS or compact phone viewport meshing budgets apply.
-    fn sync_chunk_meshes(&mut self, world: &InfiniteWorld, eye: [f32; 3], is_mobile_vp: bool) {
+    fn sync_chunk_meshes(
+        &mut self,
+        world: &InfiniteWorld,
+        eye: [f32; 3],
+        forward_xz: [f32; 2],
+        is_mobile_vp: bool,
+    ) {
         let world_chunk_count: usize = world.get_chunks().len();
         let scan_cd: u8 = self.get_chunk_scan_cooldown().saturating_sub(1);
         self.set_chunk_scan_cooldown(scan_cd);
@@ -267,7 +276,12 @@ impl GpuVoxelRenderer {
                 .get_chunks()
                 .keys()
                 .copied()
-                .filter(|coord: &ChunkCoord| !self.get_chunk_meshes().contains_key(coord))
+                .filter(|coord: &ChunkCoord| {
+                    let desired_lod: u8 = chunk_mesh_lod_for_distance(*coord, eye);
+                    self.get_chunk_meshes()
+                        .get(coord)
+                        .is_none_or(|mesh: &ChunkMesh| mesh.get_lod_level() != desired_lod)
+                })
                 .collect();
             for coord in missing {
                 if self.get_mut_pending_mesh_set().insert(coord) {
@@ -277,18 +291,28 @@ impl GpuVoxelRenderer {
             }
         }
         let cam_chunk: ChunkCoord = ChunkCoord::from_world_pos(eye[0], eye[2]);
+        let forward_len: f32 = forward_xz[0].hypot(forward_xz[1]);
+        let sort_forward: [f32; 2] = if forward_len <= 1e-6 {
+            [0.0; 2]
+        } else {
+            [forward_xz[0] / forward_len, forward_xz[1] / forward_len]
+        };
         if !self.get_pending_mesh_queue().is_empty() {
+            let last_forward: [f32; 2] = self.get_last_sort_forward();
+            let forward_changed: bool = (sort_forward[0] - last_forward[0]).abs() > 0.12
+                || (sort_forward[1] - last_forward[1]).abs() > 0.12;
             let need_sort: bool = enqueued_any
                 || !self.get_has_sort_chunk()
-                || cam_chunk != self.get_last_sort_chunk();
+                || cam_chunk != self.get_last_sort_chunk()
+                || forward_changed;
             if need_sort {
                 self.get_mut_pending_mesh_queue()
-                    .sort_by_key(|c: &ChunkCoord| {
-                        let dx: i32 = c.get_cx() - cam_chunk.get_cx();
-                        let dz: i32 = c.get_cz() - cam_chunk.get_cz();
-                        -(dx * dx + dz * dz)
+                    .sort_by(|a: &ChunkCoord, b: &ChunkCoord| {
+                        chunk_stream_priority_score(*b, cam_chunk, sort_forward)
+                            .total_cmp(&chunk_stream_priority_score(*a, cam_chunk, sort_forward))
                     });
                 self.set_last_sort_chunk(cam_chunk);
+                self.set_last_sort_forward(sort_forward);
                 self.set_has_sort_chunk(true);
             }
             let budget: usize = if is_mobile_vp {
@@ -315,20 +339,20 @@ impl GpuVoxelRenderer {
                     }
                 }
             };
-            let mut batch_jobs: Vec<(ChunkCoord, LightSnapshot)> = Vec::with_capacity(budget);
+            let mut batch_jobs: Vec<(ChunkCoord, LightSnapshot, u8)> = Vec::with_capacity(budget);
             while batch_jobs.len() < budget {
                 let Some(coord) = self.get_mut_pending_mesh_queue().pop() else {
                     break;
                 };
                 self.get_mut_pending_mesh_set().remove(&coord);
                 if let Some(snap) = world.light_snapshot(coord) {
-                    batch_jobs.push((coord, snap));
+                    batch_jobs.push((coord, snap, chunk_mesh_lod_for_distance(coord, eye)));
                 }
             }
             #[cfg(target_arch = "wasm32")]
             {
-                for (coord, snap) in batch_jobs {
-                    let mesh: ChunkMesh = build_chunk_mesh(coord, &snap);
+                for (coord, snap, lod_level) in batch_jobs {
+                    let mesh: ChunkMesh = build_chunk_mesh_for_lod(coord, &snap, lod_level);
                     self.get_mut_chunk_meshes().insert(coord, mesh);
                     self.set_buffer_dirty(true);
                 }
@@ -346,9 +370,11 @@ impl GpuVoxelRenderer {
                         handles.push(s.spawn(move || {
                             group
                                 .iter()
-                                .map(|(coord, snap): &(ChunkCoord, LightSnapshot)| {
-                                    (*coord, build_chunk_mesh(*coord, snap))
-                                })
+                                .map(
+                                    |(coord, snap, lod_level): &(ChunkCoord, LightSnapshot, u8)| {
+                                        (*coord, build_chunk_mesh_for_lod(*coord, snap, *lod_level))
+                                    },
+                                )
                                 .collect::<Vec<(ChunkCoord, ChunkMesh)>>()
                         }));
                     }
@@ -366,8 +392,8 @@ impl GpuVoxelRenderer {
                     self.set_buffer_dirty(true);
                 }
             } else {
-                for (coord, snap) in batch_jobs {
-                    let mesh: ChunkMesh = build_chunk_mesh(coord, &snap);
+                for (coord, snap, lod_level) in batch_jobs {
+                    let mesh: ChunkMesh = build_chunk_mesh_for_lod(coord, &snap, lod_level);
                     self.get_mut_chunk_meshes().insert(coord, mesh);
                     self.set_buffer_dirty(true);
                 }
@@ -549,7 +575,8 @@ impl GpuVoxelRenderer {
         let vp_h: f32 = params.get_vp_h();
         let is_mobile_vp: bool =
             cfg!(any(target_os = "ios", target_os = "android")) || vp_w.min(vp_h) < 600.0;
-        self.sync_chunk_meshes(world, eye, is_mobile_vp);
+        let forward: [f32; 3] = params.get_rig().get_forward();
+        self.sync_chunk_meshes(world, eye, [forward[0], forward[2]], is_mobile_vp);
         let scale: f32 = ctx.scale_factor();
         let (target_w, target_h): (u32, u32) = resolve_render_target_dims(vp_w, vp_h, scale);
         let aspect: f32 = (target_w as f32 / target_h.max(1) as f32).max(0.1);
