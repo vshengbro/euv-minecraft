@@ -6,6 +6,8 @@ pub struct MinecraftScene {
     pub(crate) world: InfiniteWorld,
     pub(crate) headless_pool: Option<RenderBufferPool>,
     #[get(type(copy))]
+    pub(crate) headless: bool,
+    #[get(type(copy))]
     pub(crate) headless_fence: u64,
     #[get(type(copy))]
     pub(crate) pos: [f32; 3],
@@ -30,9 +32,13 @@ pub struct MinecraftScene {
     #[get(type(copy))]
     pub(crate) mode: GameMode,
     #[get(type(copy))]
+    pub(crate) hardcore_dead: bool,
+    #[get(type(copy))]
     pub(crate) health: f32,
     #[get(type(copy))]
     pub(crate) hunger: f32,
+    #[get(type(copy))]
+    pub(crate) saturation: f32,
     #[get(type(copy))]
     pub(crate) oxygen: f32,
     #[get(type(copy))]
@@ -60,25 +66,31 @@ pub struct MinecraftScene {
     #[get(type(copy))]
     pub(crate) swing_t: f32,
     #[get(type(copy))]
+    pub(crate) equip_t: f32,
+    #[get(type(copy))]
     pub(crate) coyote_timer: f32,
     #[get(type(copy))]
     pub(crate) jump_buffer_timer: f32,
+    #[get(type(copy))]
+    pub(crate) base_fov_deg: f32,
     #[get(type(copy))]
     pub(crate) current_fov: f32,
     #[get(type(copy))]
     pub(crate) sprint_dust_timer: f32,
     #[get(type(copy))]
     pub(crate) mining_chip_timer: f32,
+    pub(crate) inventory: PlayerInventory,
+    pub(crate) block_entities: BlockEntityStore,
+    pub(crate) storage: PersistentWorldStore,
+    pub(crate) active_world: WorldMeta,
+    pub(crate) cached_worlds: Vec<WorldMeta>,
     #[get(type(copy))]
-    pub(crate) hotbar_pages: [[HotbarItem; 9]; 3],
+    pub(crate) selected_world_idx: usize,
+    pub(crate) world_draft: WorldCreateDraft,
     #[get(type(copy))]
-    pub(crate) hotbar_counts: [[u16; 9]; 3],
-    pub(crate) hotbar_icons: Vec<Vec<ImageBuffer>>,
+    pub(crate) autosave_timer: f32,
     #[get(type(copy))]
-    pub(crate) hotbar_page: usize,
-    #[get(type(copy))]
-    pub(crate) selected_slot: usize,
-    pub(crate) offhand_item: Option<(HotbarItem, ImageBuffer)>,
+    pub(crate) playtime_accum: f32,
     #[get(type(copy))]
     pub(crate) target_hit: Option<RaycastHit>,
     #[get(type(copy))]
@@ -121,7 +133,15 @@ pub struct MinecraftScene {
     #[get(type(copy))]
     pub(crate) ambient_timer: f32,
     #[get(type(copy))]
-    pub(crate) raining: bool,
+    pub(crate) weather: WeatherKind,
+    #[get(type(copy))]
+    pub(crate) lightning_flash: f32,
+    #[get(type(copy))]
+    pub(crate) thunder_timer: f32,
+    #[get(type(copy))]
+    pub(crate) shader_preset: ShaderPreset,
+    #[get(type(copy))]
+    pub(crate) minimap_enabled: bool,
     #[get(type(copy))]
     pub(crate) show_hud: bool,
     #[get(type(copy))]

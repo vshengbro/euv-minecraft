@@ -18,6 +18,10 @@ pub struct F3Telemetry<'a> {
     #[get(type(copy))]
     pub(crate) biome: BiomeId,
     #[get(type(copy))]
+    pub(crate) sky_light: u8,
+    #[get(type(copy))]
+    pub(crate) block_light: u8,
+    #[get(type(copy))]
     pub(crate) loaded_chunks: usize,
     #[get(type(copy))]
     pub(crate) visible_chunks: usize,
@@ -30,34 +34,43 @@ pub struct F3Telemetry<'a> {
     #[get(type(copy))]
     pub(crate) seed: u32,
     #[get(type(copy))]
+    pub(crate) mode: GameMode,
+    #[get(type(copy))]
+    pub(crate) shader_preset: ShaderPreset,
+    #[get(type(copy))]
     pub(crate) perspective: CameraPerspective,
     #[get(type(copy))]
     pub(crate) target_name: Option<&'a str>,
 }
 
-/// Static Minecraft crafting recipe definition.
-#[derive(Clone, Copy, CustomDebug, Getter)]
-pub struct CraftingRecipe {
+/// Editable form draft used on the Create World and Rename World screens.
+#[derive(Clone, CustomDebug, Data)]
+pub struct WorldCreateDraft {
+    pub(crate) name: String,
+    pub(crate) seed_text: String,
     #[get(type(copy))]
-    pub(crate) label_zh: &'static str,
+    pub(crate) seed: u32,
     #[get(type(copy))]
-    pub(crate) input_a: (HotbarItem, u16),
+    pub(crate) mode: GameMode,
     #[get(type(copy))]
-    pub(crate) input_b: Option<(HotbarItem, u16)>,
-    #[get(type(copy))]
-    pub(crate) output: (HotbarItem, u16),
+    pub(crate) gen_type: WorldGenType,
+    pub(crate) renaming_world_id: Option<String>,
 }
 
-/// Creative block picker and survival crafting modal toggled with `E`.
+/// Interactive container, inventory, 2x2/3x3 crafting, furnace, chest, and creative picker UI.
 #[derive(Clone, CustomDebug, Data)]
 pub struct InventoryUi {
     #[get(type(copy))]
     pub(crate) open: bool,
+    #[get(type(copy))]
+    pub(crate) container: ContainerScreen,
+    #[get(type(copy))]
+    pub(crate) recipe_category: Option<RecipeCategory>,
     pub(crate) items: Vec<(HotbarItem, ImageBuffer)>,
-    pub(crate) recipe_icons: Vec<ImageBuffer>,
+    pub(crate) icon_cache: HashMap<u16, ImageBuffer>,
 }
 
-/// Read-only snapshot of game settings and telemetry rendered by the AAA menu overlays.
+/// Read-only snapshot of game settings and telemetry rendered by menu overlays.
 #[derive(Clone, Copy, CustomDebug, Getter)]
 pub struct MenuStateSnapshot {
     #[get(type(copy))]
@@ -69,13 +82,19 @@ pub struct MenuStateSnapshot {
     #[get(type(copy))]
     pub(crate) render_radius: i32,
     #[get(type(copy))]
+    pub(crate) fov_deg: f32,
+    #[get(type(copy))]
+    pub(crate) shader_preset: ShaderPreset,
+    #[get(type(copy))]
     pub(crate) mouse_sens_scale: f32,
     #[get(type(copy))]
     pub(crate) muted: bool,
     #[get(type(copy))]
-    pub(crate) raining: bool,
+    pub(crate) weather: WeatherKind,
     #[get(type(copy))]
     pub(crate) time_label: &'static str,
+    #[get(type(copy))]
+    pub(crate) minimap_enabled: bool,
     #[get(type(copy))]
     pub(crate) touch_mode: TouchControlMode,
     #[get(type(copy))]
@@ -84,6 +103,10 @@ pub struct MenuStateSnapshot {
     pub(crate) fps: f32,
     #[get(type(copy))]
     pub(crate) loaded_chunks: usize,
+    #[get(type(copy))]
+    pub(crate) selected_world_idx: usize,
+    #[get(type(copy))]
+    pub(crate) world_count: usize,
 }
 
 /// Responsive geometry for the mobile virtual joystick, action pad, and top quick bar.

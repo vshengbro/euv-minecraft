@@ -1,13 +1,26 @@
 use super::*;
 
-/// Top-level UI screen state for the open-world title, gameplay, pause, and settings panels.
+/// Top-level UI screen state for title, world selection, creation, gameplay, pause, and settings panels.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum UiScreen {
     MainMenu,
+    WorldSelect,
+    CreateWorld,
     Playing,
     PauseMenu,
     Settings,
     Controls,
+}
+
+/// Active in-world container or crafting station modal screen.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ContainerScreen {
+    #[default]
+    None,
+    Inventory2x2,
+    CraftingTable3x3,
+    Furnace([i32; 3]),
+    Chest([i32; 3]),
 }
 
 /// Mobile touch HUD activation mode configurable in the settings panel.
@@ -31,12 +44,23 @@ pub enum TouchZone {
     Use,
 }
 
-/// Interactive button action emitted by the title, pause, settings, or controls menu.
+/// Interactive button action emitted by title, world select, create world, pause, settings, or controls menus.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MenuAction {
+    OpenWorldSelect,
+    OpenCreateWorld,
+    SelectWorldRow(usize),
+    PlaySelectedWorld,
+    RenameSelectedWorld,
+    DeleteSelectedWorld,
+    CreateWorldCycleMode,
+    CreateWorldCycleGen,
+    CreateWorldRandomSeed,
+    CreateWorldConfirm,
     StartSurvival,
     StartCreative,
     ResumeGame,
+    SaveWorldNow,
     ToggleGameMode,
     OpenSettings,
     OpenControls,
@@ -44,20 +68,28 @@ pub enum MenuAction {
     ReturnToMainMenu,
     RadiusDown,
     RadiusUp,
+    FovDown,
+    FovUp,
+    CycleShaderPreset,
     SensDown,
     SensUp,
     ToggleMute,
     ToggleWeather,
     CycleTime,
+    ToggleMinimap,
     CycleTouchMode,
     QuitGame,
 }
 
-/// Action triggered by clicking inside the inventory or crafting strip.
+/// Action triggered by clicking inside the inventory, crafting table, furnace, or chest screen.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InventoryAction {
     Equip(HotbarItem),
     Craft(usize),
+    SlotLeft(ContainerSlotRef),
+    SlotRight(ContainerSlotRef),
+    SlotShift(ContainerSlotRef),
+    SelectCategory(Option<RecipeCategory>),
     Close,
 }
 
@@ -66,9 +98,12 @@ pub enum InventoryAction {
 pub enum SlashCommand {
     GamemodeCreative,
     GamemodeSurvival,
+    GamemodeHardcore,
+    GamemodeSpectator,
     TimeSet(f32),
     WeatherClear,
     WeatherRain,
+    WeatherThunder,
     Teleport(f32, f32, f32),
     ToggleFly,
     ShowSeed,
@@ -77,6 +112,7 @@ pub enum SlashCommand {
     Heal,
     SetSpawn,
     Summon(MobKind),
+    SaveWorld,
     ClearInventory,
     KillSelf,
     Message(String),

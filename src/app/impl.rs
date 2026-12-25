@@ -42,9 +42,14 @@ impl EuvCraftApp {
         let render_cfg: RenderConfig = if headless {
             RenderConfig::software()
         } else {
-            RenderConfig::hardware_direct().with_present_mode(PresentMode::Immediate)
+            let mut cfg: RenderConfig = RenderConfig::hardware_direct();
+            cfg.set_present_mode(PresentMode::Immediate);
+            cfg
         };
         config.get_mut_window().set_render(render_cfg);
+        if headless {
+            config.set_mode(AppMode::Headless);
+        }
         config
     }
 
@@ -73,11 +78,7 @@ impl EuvCraftApp {
     /// - `Result<(), PlatformError>` - Ok when the application exits cleanly.
     pub fn run_with_mode(headless: bool, mobile_preview: bool) -> Result<(), PlatformError> {
         let config: AppConfig = Self::build_config_for(headless, mobile_preview);
-        let mut app: App = if headless {
-            App::headless(config)?
-        } else {
-            App::new(config)?
-        };
+        let mut app: App = App::new(config)?;
         app.set_fps_limit(None);
         let mut scene: MinecraftScene =
             MinecraftScene::create_with_mobile(headless, mobile_preview);
@@ -117,9 +118,9 @@ impl EuvCraftApp {
         if mode == RenderMode::Software {
             config.get_mut_window().set_render(RenderConfig::software());
         } else {
-            config
-                .get_mut_window()
-                .set_render(RenderConfig::hardware_direct().with_present_mode(PresentMode::VSync));
+            let mut render_cfg: RenderConfig = RenderConfig::hardware_direct();
+            render_cfg.set_present_mode(PresentMode::VSync);
+            config.get_mut_window().set_render(render_cfg);
         }
         let backend: Box<dyn PlatformBackend> = Box::new(HeadlessPlatform::emulating(
             platform,

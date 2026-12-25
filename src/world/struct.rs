@@ -11,7 +11,7 @@ pub struct ChunkCoord {
     pub(crate) cz: i32,
 }
 
-/// Core 16x128x16 voxel chunk storage with fluid metadata, height cache, and emissive list.
+/// Core 16x128x16 voxel chunk storage with fluid, packed BFS lighting, height cache, and emissive list.
 #[derive(Clone, CustomDebug, Data)]
 pub struct Chunk {
     /// Grid coordinate of this chunk.
@@ -27,6 +27,11 @@ pub struct Chunk {
     #[set(pub(crate))]
     #[get_mut(pub(crate))]
     pub(crate) fluid_levels: Vec<u8>,
+    /// Packed per-voxel skylight (high nibble) and block-light (low nibble) in `0..=15`.
+    #[get(pub(crate))]
+    #[set(pub(crate))]
+    #[get_mut(pub(crate))]
+    pub(crate) light_levels: Vec<u8>,
     /// Column biome map indexed by `lz * 16 + lx`.
     #[get(pub(crate))]
     #[set(pub(crate))]
@@ -93,12 +98,15 @@ pub struct PrimedTnt {
     pub(crate) fuse: f32,
 }
 
-/// Multi-threaded infinite voxel world streamer, editor, and raycast query engine.
+/// Multi-threaded infinite voxel world streamer, editor, persistent delta store, and raycast query engine.
 #[derive(CustomDebug, Data)]
 pub struct InfiniteWorld {
     /// Deterministic world generation seed.
     #[get(type(copy))]
     pub(crate) seed: u32,
+    /// Active procedural terrain generation preset.
+    #[get(type(copy))]
+    pub(crate) gen_type: WorldGenType,
     /// Active chunk streaming radius in chunks.
     #[get(type(copy))]
     pub(crate) render_radius: i32,
@@ -107,6 +115,11 @@ pub struct InfiniteWorld {
     #[set(pub(crate))]
     #[get_mut(pub(crate))]
     pub(crate) chunks: HashMap<ChunkCoord, Arc<Chunk>>,
+    /// Persistent gameplay block and fluid edits keyed by world coordinate.
+    #[get(pub(crate))]
+    #[set(pub(crate))]
+    #[get_mut(pub(crate))]
+    pub(crate) modified_blocks: HashMap<[i32; 3], (BlockId, u8)>,
     /// Chunks currently queued on background generation threads.
     #[get(pub(crate))]
     #[set(pub(crate))]

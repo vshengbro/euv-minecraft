@@ -5,6 +5,7 @@ impl BiomeId {
     /// Returns the localized Chinese display name for this biome.
     ///
     /// # Returns
+    ///
     /// - `&'static str` - Localized biome label.
     pub const fn name_zh(self) -> &'static str {
         match self {
@@ -15,6 +16,119 @@ impl BiomeId {
             Self::SnowyPeaks => BIOME_SNOW_ZH,
             Self::Ocean => BIOME_OCEAN_ZH,
             Self::LushHills => BIOME_HILLS_ZH,
+            Self::BirchForest => BIOME_BIRCH_ZH,
+            Self::Taiga => BIOME_TAIGA_ZH,
+            Self::Mountains => BIOME_MOUNTAINS_ZH,
+            Self::River => BIOME_RIVER_ZH,
+            Self::Swamp => BIOME_SWAMP_ZH,
+        }
+    }
+
+    /// Returns whether precipitation in this biome falls as snow instead of rain.
+    ///
+    /// # Returns
+    ///
+    /// - `bool` - `true` for cold snow biomes (`SnowyPeaks` and `Taiga`).
+    pub const fn is_cold(self) -> bool {
+        matches!(self, Self::SnowyPeaks | Self::Taiga)
+    }
+
+    /// Returns a subtle natural linear RGB grass tint multiplier in `[0.82, 1.08]`.
+    ///
+    /// # Returns
+    ///
+    /// - `[f32; 3]` - Per-channel linear grass color multiplier.
+    pub const fn grass_tint(self) -> [f32; 3] {
+        match self {
+            Self::Plains => [1.01, 1.04, 0.91],
+            Self::CherryGrove => [1.02, 1.05, 0.94],
+            Self::OakForest => [0.90, 1.01, 0.87],
+            Self::Desert => [1.07, 1.01, 0.84],
+            Self::SnowyPeaks => [0.86, 0.96, 0.95],
+            Self::Ocean => [0.93, 1.00, 0.92],
+            Self::LushHills => [1.04, 1.06, 0.86],
+            Self::BirchForest => [0.96, 1.05, 0.89],
+            Self::Taiga => [0.85, 0.95, 0.88],
+            Self::Mountains => [0.89, 0.96, 0.88],
+            Self::River => [0.92, 1.02, 0.90],
+            Self::Swamp => [0.84, 0.91, 0.82],
+        }
+    }
+
+    /// Returns a subtle natural linear RGB leaf foliage tint multiplier in `[0.82, 1.08]`.
+    ///
+    /// # Returns
+    ///
+    /// - `[f32; 3]` - Per-channel linear foliage color multiplier.
+    pub const fn foliage_tint(self) -> [f32; 3] {
+        match self {
+            Self::Plains => [0.98, 1.03, 0.90],
+            Self::CherryGrove => [1.02, 1.04, 0.96],
+            Self::OakForest => [0.88, 1.00, 0.86],
+            Self::Desert => [1.05, 0.99, 0.83],
+            Self::SnowyPeaks => [0.84, 0.94, 0.94],
+            Self::Ocean => [0.92, 0.99, 0.91],
+            Self::LushHills => [1.03, 1.05, 0.86],
+            Self::BirchForest => [0.97, 1.05, 0.90],
+            Self::Taiga => [0.83, 0.93, 0.87],
+            Self::Mountains => [0.87, 0.95, 0.87],
+            Self::River => [0.91, 1.01, 0.89],
+            Self::Swamp => [0.83, 0.89, 0.82],
+        }
+    }
+}
+
+/// Inherent implementation of [`WorldGenType`].
+impl WorldGenType {
+    /// Returns the localized Chinese display name for this world generation preset.
+    ///
+    /// # Returns
+    ///
+    /// - `&'static str` - Localized preset label.
+    pub const fn name_zh(self) -> &'static str {
+        match self {
+            Self::Normal => GEN_NORMAL_ZH,
+            Self::Flat => GEN_FLAT_ZH,
+            Self::Amplified => GEN_AMPLIFIED_ZH,
+        }
+    }
+
+    /// Cycles to the next world generation preset in UI order.
+    ///
+    /// # Returns
+    ///
+    /// - `Self` - Next generation preset variant.
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Normal => Self::Flat,
+            Self::Flat => Self::Amplified,
+            Self::Amplified => Self::Normal,
+        }
+    }
+
+    /// Encodes this generation preset as a compact persistence byte.
+    ///
+    /// # Returns
+    ///
+    /// - `u8` - Stable preset code (`0` Normal, `1` Flat, `2` Amplified).
+    pub const fn encode_u8(self) -> u8 {
+        self as u8
+    }
+
+    /// Decodes a persistence byte back into a [`WorldGenType`], defaulting to `Normal`.
+    ///
+    /// # Arguments
+    ///
+    /// - `u8` - Encoded generation preset byte.
+    ///
+    /// # Returns
+    ///
+    /// - `Self` - Decoded world generation preset.
+    pub const fn decode_u8(raw: u8) -> Self {
+        match raw {
+            1 => Self::Flat,
+            2 => Self::Amplified,
+            _ => Self::Normal,
         }
     }
 }
@@ -24,10 +138,12 @@ impl ChunkCoord {
     /// Converts a world block `(wx, wz)` coordinate into its enclosing chunk coordinate.
     ///
     /// # Arguments
+    ///
     /// - `i32` - World block X coordinate.
     /// - `i32` - World block Z coordinate.
     ///
     /// # Returns
+    ///
     /// - `Self` - Enclosing chunk grid coordinate.
     pub fn from_world_block(wx: i32, wz: i32) -> Self {
         Self::new(
@@ -39,10 +155,12 @@ impl ChunkCoord {
     /// Converts a floating-point world `(x, z)` position into its enclosing chunk coordinate.
     ///
     /// # Arguments
+    ///
     /// - `f32` - World X position.
     /// - `f32` - World Z position.
     ///
     /// # Returns
+    ///
     /// - `Self` - Enclosing chunk grid coordinate.
     pub fn from_world_pos(x: f32, z: f32) -> Self {
         Self::from_world_block(x.floor() as i32, z.floor() as i32)
@@ -51,6 +169,7 @@ impl ChunkCoord {
     /// Returns the world-space `(ox, oz)` block origin of this chunk's `(0, 0)` corner.
     ///
     /// # Returns
+    ///
     /// - `(i32, i32)` - World block origin coordinates.
     pub fn world_origin(self) -> (i32, i32) {
         (
@@ -62,9 +181,11 @@ impl ChunkCoord {
     /// Computes the Chebyshev grid distance between two chunk coordinates.
     ///
     /// # Arguments
+    ///
     /// - `Self` - Target chunk coordinate.
     ///
     /// # Returns
+    ///
     /// - `i32` - Maximum axial chunk distance.
     pub fn chebyshev_dist(self, other: Self) -> i32 {
         let dx: i32 = (self.get_cx() - other.get_cx()).abs();
@@ -78,15 +199,18 @@ impl Chunk {
     /// Allocates an empty air-filled chunk at `coord`.
     ///
     /// # Arguments
+    ///
     /// - `ChunkCoord` - Grid coordinate of the new chunk.
     ///
     /// # Returns
+    ///
     /// - `Self` - Empty initialized chunk.
     pub(crate) fn new_empty(coord: ChunkCoord) -> Self {
         Self {
             coord,
             blocks: vec![BlockId::Air; CHUNK_VOLUME],
             fluid_levels: vec![0_u8; CHUNK_VOLUME],
+            light_levels: vec![0_u8; CHUNK_VOLUME],
             biomes: [BiomeId::Plains; CHUNK_SIZE * CHUNK_SIZE],
             terrain_heights: [SEA_LEVEL as u8; CHUNK_SIZE * CHUNK_SIZE],
             column_top: [0; CHUNK_SIZE * CHUNK_SIZE],
@@ -98,24 +222,28 @@ impl Chunk {
     /// Computes the flat array index for local voxel coordinates `(lx, y, lz)`.
     ///
     /// # Arguments
+    ///
     /// - `usize` - Local X coordinate in `0..16`.
     /// - `usize` - Vertical Y coordinate in `0..128`.
     /// - `usize` - Local Z coordinate in `0..16`.
     ///
     /// # Returns
+    ///
     /// - `usize` - Flat voxel index.
-    fn idx(lx: usize, y: usize, lz: usize) -> usize {
+    pub(crate) fn idx(lx: usize, y: usize, lz: usize) -> usize {
         (y * CHUNK_SIZE + lz) * CHUNK_SIZE + lx
     }
 
     /// Reads the block stored at local `(lx, y, lz)` or `BlockId::Air` if out of bounds.
     ///
     /// # Arguments
+    ///
     /// - `usize` - Local X coordinate.
     /// - `usize` - Vertical Y coordinate.
     /// - `usize` - Local Z coordinate.
     ///
     /// # Returns
+    ///
     /// - `BlockId` - Block variant at the requested voxel.
     pub(crate) fn get_block(&self, lx: usize, y: usize, lz: usize) -> BlockId {
         if lx >= CHUNK_SIZE || y >= CHUNK_HEIGHT || lz >= CHUNK_SIZE {
@@ -127,11 +255,13 @@ impl Chunk {
     /// Reads the fluid level byte stored at local `(lx, y, lz)`.
     ///
     /// # Arguments
+    ///
     /// - `usize` - Local X coordinate.
     /// - `usize` - Vertical Y coordinate.
     /// - `usize` - Local Z coordinate.
     ///
     /// # Returns
+    ///
     /// - `u8` - Fluid level and falling-flag byte.
     pub(crate) fn get_fluid_level(&self, lx: usize, y: usize, lz: usize) -> u8 {
         if lx >= CHUNK_SIZE || y >= CHUNK_HEIGHT || lz >= CHUNK_SIZE {
@@ -140,9 +270,29 @@ impl Chunk {
         self.get_fluid_levels()[Self::idx(lx, y, lz)]
     }
 
+    /// Reads the packed `(skylight, block_light)` levels at local `(lx, y, lz)` in `0..=15`.
+    ///
+    /// # Arguments
+    ///
+    /// - `usize` - Local X coordinate.
+    /// - `usize` - Vertical Y coordinate.
+    /// - `usize` - Local Z coordinate.
+    ///
+    /// # Returns
+    ///
+    /// - `(u8, u8)` - Skylight and block-light levels in `0..=15`.
+    pub(crate) fn get_light_pair(&self, lx: usize, y: usize, lz: usize) -> (u8, u8) {
+        if lx >= CHUNK_SIZE || y >= CHUNK_HEIGHT || lz >= CHUNK_SIZE {
+            return (0, 0);
+        }
+        let packed: u8 = self.get_light_levels()[Self::idx(lx, y, lz)];
+        (packed >> LIGHT_SKY_SHIFT, packed & LIGHT_LOW_MASK)
+    }
+
     /// Writes a block directly during generation without updating incremental metadata.
     ///
     /// # Arguments
+    ///
     /// - `usize` - Local X coordinate.
     /// - `usize` - Vertical Y coordinate.
     /// - `usize` - Local Z coordinate.
@@ -155,9 +305,35 @@ impl Chunk {
         }
     }
 
-    /// Writes a block and fluid metadata byte, updating column height and emissive caches.
+    /// Writes a block and fluid byte directly during batch delta application without per-block BFS.
     ///
     /// # Arguments
+    ///
+    /// - `usize` - Local X coordinate.
+    /// - `usize` - Vertical Y coordinate.
+    /// - `usize` - Local Z coordinate.
+    /// - `BlockId` - Block variant to store.
+    /// - `u8` - Fluid level byte.
+    pub(crate) fn set_block_and_fluid_raw(
+        &mut self,
+        lx: usize,
+        y: usize,
+        lz: usize,
+        block: BlockId,
+        fluid_level: u8,
+    ) {
+        if lx < CHUNK_SIZE && y < CHUNK_HEIGHT && lz < CHUNK_SIZE {
+            let i: usize = Self::idx(lx, y, lz);
+            let clamped_lvl: u8 = if block.is_liquid() { fluid_level } else { 0 };
+            self.get_mut_blocks()[i] = block;
+            self.get_mut_fluid_levels()[i] = clamped_lvl;
+        }
+    }
+
+    /// Writes a block and fluid metadata byte, updating column height, emissive cache, and BFS lighting.
+    ///
+    /// # Arguments
+    ///
     /// - `usize` - Local X coordinate.
     /// - `usize` - Vertical Y coordinate.
     /// - `usize` - Local Z coordinate.
@@ -165,6 +341,7 @@ impl Chunk {
     /// - `u8` - Fluid level metadata byte.
     ///
     /// # Returns
+    ///
     /// - `bool` - `true` if either the block or fluid metadata changed.
     pub(crate) fn set_block_with_fluid(
         &mut self,
@@ -205,12 +382,28 @@ impl Chunk {
         {
             self.get_mut_emissives().push(key);
         }
+        if old.light_opacity() != block.light_opacity()
+            || old.light_emission() != block.light_emission()
+        {
+            self.recompute_local_light();
+        }
         true
+    }
+
+    /// Recomputes true 3D BFS skylight and block-light propagation inside this chunk.
+    pub(crate) fn recompute_local_light(&mut self) {
+        let mut light: Vec<u8> = take(self.get_mut_light_levels());
+        if light.len() != CHUNK_VOLUME {
+            light.resize(CHUNK_VOLUME, 0);
+        }
+        compute_chunk_light(self.get_blocks(), self.get_emissives(), &mut light);
+        self.set_light_levels(light);
     }
 
     /// Stores the biome identifier for local column `(lx, lz)`.
     ///
     /// # Arguments
+    ///
     /// - `usize` - Local X coordinate.
     /// - `usize` - Local Z coordinate.
     /// - `BiomeId` - Biome classification for this column.
@@ -223,10 +416,12 @@ impl Chunk {
     /// Reads the biome identifier for local column `(lx, lz)`.
     ///
     /// # Arguments
+    ///
     /// - `usize` - Local X coordinate.
     /// - `usize` - Local Z coordinate.
     ///
     /// # Returns
+    ///
     /// - `BiomeId` - Column biome identifier.
     pub(crate) fn biome_at(&self, lx: usize, lz: usize) -> BiomeId {
         if lx < CHUNK_SIZE && lz < CHUNK_SIZE {
@@ -239,6 +434,7 @@ impl Chunk {
     /// Caches the generated base terrain height for local column `(lx, lz)`.
     ///
     /// # Arguments
+    ///
     /// - `usize` - Local X coordinate.
     /// - `usize` - Local Z coordinate.
     /// - `u8` - Base surface elevation.
@@ -251,10 +447,12 @@ impl Chunk {
     /// Reads the highest opaque block Y coordinate for local column `(lx, lz)`.
     ///
     /// # Arguments
+    ///
     /// - `usize` - Local X coordinate.
     /// - `usize` - Local Z coordinate.
     ///
     /// # Returns
+    ///
     /// - `i32` - Highest opaque Y level.
     pub(crate) fn column_max_y(&self, lx: usize, lz: usize) -> i32 {
         if lx < CHUNK_SIZE && lz < CHUNK_SIZE {
@@ -267,10 +465,12 @@ impl Chunk {
     /// Scans downward from the column top to find the highest solid standing surface.
     ///
     /// # Arguments
+    ///
     /// - `usize` - Local X coordinate.
     /// - `usize` - Local Z coordinate.
     ///
     /// # Returns
+    ///
     /// - `i32` - Highest solid surface Y coordinate.
     pub(crate) fn surface_y(&self, lx: usize, lz: usize) -> i32 {
         let mut y: i32 = (self.column_max_y(lx, lz) + 1).min(CHUNK_HEIGHT as i32 - 1);
@@ -284,7 +484,7 @@ impl Chunk {
         SEA_LEVEL
     }
 
-    /// Recomputes column height caches and the emissive block list after chunk generation.
+    /// Recomputes column height caches, emissive list, and BFS voxel lighting after chunk generation.
     pub(crate) fn rebuild_metadata(&mut self) {
         self.get_mut_emissives().clear();
         for lz in 0..CHUNK_SIZE {
@@ -302,6 +502,7 @@ impl Chunk {
                 self.get_mut_column_top()[lz * CHUNK_SIZE + lx] = top;
             }
         }
+        self.recompute_local_light();
     }
 }
 
@@ -310,10 +511,12 @@ impl LightSnapshot {
     /// Builds an immutable 3x3 chunk neighborhood snapshot around `center_coord`.
     ///
     /// # Arguments
+    ///
     /// - `ChunkCoord` - Center chunk coordinate.
     /// - `[[Option<Arc<Chunk>>; 3]; 3]` - Neighbor chunk grid indexed by `[dx + 1][dz + 1]`.
     ///
     /// # Returns
+    ///
     /// - `Self` - Constructed neighborhood snapshot.
     pub(crate) fn build(center_coord: ChunkCoord, neighbors: [[Option<Arc<Chunk>>; 3]; 3]) -> Self {
         let mut rev: u64 = 0;
@@ -332,6 +535,7 @@ impl LightSnapshot {
     /// Returns a reference to the center chunk in the 3x3 neighborhood.
     ///
     /// # Returns
+    ///
     /// - `Option<&Chunk>` - Reference to the center chunk.
     pub(crate) fn center(&self) -> Option<&Chunk> {
         self.get_neighbors()[1][1].as_deref()
@@ -340,11 +544,13 @@ impl LightSnapshot {
     /// Reads a block at center-chunk-relative `(lx, y, lz)` coordinates across chunk borders.
     ///
     /// # Arguments
+    ///
     /// - `i32` - Center-chunk-relative X coordinate in `-16..32`.
     /// - `i32` - World Y coordinate.
     /// - `i32` - Center-chunk-relative Z coordinate in `-16..32`.
     ///
     /// # Returns
+    ///
     /// - `BlockId` - Block at the requested coordinate or `BlockId::Air`.
     pub(crate) fn get_local_block(&self, lx: i32, y: i32, lz: i32) -> BlockId {
         if y < 0 || y >= CHUNK_HEIGHT as i32 {
@@ -366,11 +572,13 @@ impl LightSnapshot {
     /// Reads a fluid level byte at center-chunk-relative `(lx, y, lz)` coordinates.
     ///
     /// # Arguments
+    ///
     /// - `i32` - Center-chunk-relative X coordinate.
     /// - `i32` - World Y coordinate.
     /// - `i32` - Center-chunk-relative Z coordinate.
     ///
     /// # Returns
+    ///
     /// - `u8` - Fluid level byte.
     pub(crate) fn get_local_fluid_level(&self, lx: i32, y: i32, lz: i32) -> u8 {
         if y < 0 || y >= CHUNK_HEIGHT as i32 {
@@ -389,93 +597,96 @@ impl LightSnapshot {
         chunk.get_fluid_level(bx, y as usize, bz)
     }
 
-    /// Reads the highest opaque Y level at center-chunk-relative `(lx, lz)`.
+    /// Reads the biome classification at center-chunk-relative `(lx, lz)`.
     ///
     /// # Arguments
+    ///
     /// - `i32` - Center-chunk-relative X coordinate.
     /// - `i32` - Center-chunk-relative Z coordinate.
     ///
     /// # Returns
-    /// - `i32` - Highest opaque Y coordinate in that column.
-    pub(crate) fn column_max_y_local(&self, lx: i32, lz: i32) -> i32 {
+    ///
+    /// - `BiomeId` - Column biome identifier or `BiomeId::Plains` when unloaded.
+    pub(crate) fn biome_at_local(&self, lx: i32, lz: i32) -> BiomeId {
         let cx: i32 = lx.div_euclid(CHUNK_SIZE as i32) + 1;
         let cz: i32 = lz.div_euclid(CHUNK_SIZE as i32) + 1;
         if !(0..=2).contains(&cx) || !(0..=2).contains(&cz) {
-            return SEA_LEVEL;
+            return BiomeId::Plains;
         }
         let Some(chunk) = self.get_neighbors()[cx as usize][cz as usize].as_deref() else {
-            return SEA_LEVEL;
+            return BiomeId::Plains;
         };
         let bx: usize = lx.rem_euclid(CHUNK_SIZE as i32) as usize;
         let bz: usize = lz.rem_euclid(CHUNK_SIZE as i32) as usize;
-        chunk.column_max_y(bx, bz)
+        chunk.biome_at(bx, bz)
     }
 
-    /// Samples combined skylight exposure and nearby colored emissive bounce at `(lx, y, lz)`.
+    /// Samples `(skylight, block_light)` in `0..=15` with seamless cross-chunk border propagation.
     ///
     /// # Arguments
+    ///
     /// - `i32` - Center-chunk-relative X coordinate.
     /// - `i32` - World Y coordinate.
     /// - `i32` - Center-chunk-relative Z coordinate.
     ///
     /// # Returns
-    /// - `[f32; 3]` - Linear RGB vertex lighting multiplier.
-    pub(crate) fn sample_light_rgb(&self, lx: i32, y: i32, lz: i32) -> [f32; 3] {
-        let top_y: i32 = self.column_max_y_local(lx, lz);
-        let sky: f32 = if y > top_y {
-            1.0
-        } else {
-            let depth: f32 = (top_y - y).min(12) as f32;
-            (0.90 - depth * 0.045).max(0.38)
-        };
-        let mut r: f32 = sky;
-        let mut g: f32 = sky;
-        let mut b: f32 = sky;
-        for (ix, row) in self.get_neighbors().iter().enumerate() {
-            let ox: i32 = (ix as i32 - 1) * CHUNK_SIZE as i32;
-            for (iz, cell) in row.iter().enumerate() {
-                let Some(chunk) = cell.as_deref() else {
-                    continue;
-                };
-                let oz: i32 = (iz as i32 - 1) * CHUNK_SIZE as i32;
-                for &[ex, ey, ez] in chunk.get_emissives() {
-                    let dx: i32 = (ox + ex as i32) - lx;
-                    let dy: i32 = ey as i32 - y;
-                    let dz: i32 = (oz + ez as i32) - lz;
-                    let d2: i32 = dx * dx + dy * dy + dz * dz;
-                    if d2 > 144 {
-                        continue;
-                    }
-                    let att: f32 = 1.0 / (1.0 + (d2 as f32) * 0.16);
-                    let eb: BlockId = chunk.get_block(ex as usize, ey as usize, ez as usize);
-                    let tint: [f32; 3] = match eb {
-                        BlockId::Lantern => [1.0, 0.72, 0.30],
-                        BlockId::Glowstone => [1.0, 0.88, 0.56],
-                        BlockId::Lava => [1.0, 0.22, 0.04],
-                        BlockId::Amethyst => [0.68, 0.36, 0.96],
-                        _ => [0.0, 0.0, 0.0],
-                    };
-                    r = (r + tint[0] * att * 0.45).min(1.25);
-                    g = (g + tint[1] * att * 0.45).min(1.25);
-                    b = (b + tint[2] * att * 0.45).min(1.25);
-                }
+    ///
+    /// - `(u8, u8)` - Cross-chunk continuous skylight and block-light levels.
+    pub fn sample_sky_block_light(&self, lx: i32, y: i32, lz: i32) -> (u8, u8) {
+        let mut grid: [[Option<&Chunk>; 3]; 3] = [[None; 3]; 3];
+        for (ix, row) in grid.iter_mut().enumerate() {
+            for (iz, cell) in row.iter_mut().enumerate() {
+                *cell = self.get_neighbors()[ix][iz].as_deref();
             }
         }
-        [r, g, b]
+        sample_cross_chunk_light_refs(&grid, lx, y, lz)
+    }
+
+    /// Samples natural cool-daylight skylight combined with warm amber block-light at `(lx, y, lz)`.
+    ///
+    /// # Arguments
+    ///
+    /// - `i32` - Center-chunk-relative X coordinate.
+    /// - `i32` - World Y coordinate.
+    /// - `i32` - Center-chunk-relative Z coordinate.
+    ///
+    /// # Returns
+    ///
+    /// - `[f32; 3]` - Linear RGB vertex lighting multiplier.
+    pub fn sample_light_rgb(&self, lx: i32, y: i32, lz: i32) -> [f32; 3] {
+        let (sky, blk): (u8, u8) = self.sample_sky_block_light(lx, y, lz);
+        light_levels_to_rgb(sky as f32, blk as f32)
     }
 }
 
 /// Inherent implementation of [`InfiniteWorld`].
 impl InfiniteWorld {
-    /// Creates a new multi-threaded infinite world and preloads chunks around spawn in parallel.
+    /// Creates a new multi-threaded normal infinite world and preloads chunks around spawn in parallel.
     ///
     /// # Arguments
+    ///
     /// - `u32` - Deterministic world generation seed.
     /// - `i32` - Initial preload radius in chunks.
     ///
     /// # Returns
+    ///
     /// - `Self` - Active infinite world ready for rendering and physics.
     pub fn new(seed: u32, preload_radius: i32) -> Self {
+        Self::new_with_gen(seed, WorldGenType::Normal, preload_radius)
+    }
+
+    /// Creates a new multi-threaded infinite world using a specific [`WorldGenType`] preset.
+    ///
+    /// # Arguments
+    ///
+    /// - `u32` - Deterministic world generation seed.
+    /// - `WorldGenType` - Procedural terrain generation preset (`Normal`, `Flat`, or `Amplified`).
+    /// - `i32` - Initial preload radius in chunks.
+    ///
+    /// # Returns
+    ///
+    /// - `Self` - Active infinite world ready for rendering and physics.
+    pub fn new_with_gen(seed: u32, gen_type: WorldGenType, preload_radius: i32) -> Self {
         let (_res_tx, res_rx): ChunkResultChannel = channel();
         #[cfg(not(target_arch = "wasm32"))]
         let (req_tx, worker_count, workers): (
@@ -504,7 +715,8 @@ impl InfiniteWorld {
                                 Err(_) => break,
                             }
                         };
-                        let chunk: Arc<Chunk> = Arc::new(build_full_chunk(coord, seed));
+                        let chunk: Arc<Chunk> =
+                            Arc::new(build_full_chunk_with_gen(coord, seed, gen_type));
                         if tx.send((coord, chunk)).is_err() {
                             break;
                         }
@@ -518,6 +730,7 @@ impl InfiniteWorld {
             (None, Vec::new());
         let mut world: Self = Self {
             seed,
+            gen_type,
             render_radius: if cfg!(any(target_os = "ios", target_os = "android")) {
                 5
             } else if cfg!(target_arch = "wasm32") {
@@ -526,6 +739,7 @@ impl InfiniteWorld {
                 16
             },
             chunks: HashMap::new(),
+            modified_blocks: HashMap::new(),
             in_flight: HashSet::new(),
             dirty_chunks: HashSet::new(),
             world_revision: 1,
@@ -547,7 +761,12 @@ impl InfiniteWorld {
         #[cfg(target_arch = "wasm32")]
         let built_chunks: Vec<(ChunkCoord, Arc<Chunk>)> = initial_coords
             .into_iter()
-            .map(|coord: ChunkCoord| (coord, Arc::new(build_full_chunk(coord, seed))))
+            .map(|coord: ChunkCoord| {
+                (
+                    coord,
+                    Arc::new(build_full_chunk_with_gen(coord, seed, gen_type)),
+                )
+            })
             .collect();
         #[cfg(not(target_arch = "wasm32"))]
         let built_chunks: Vec<(ChunkCoord, Arc<Chunk>)> = if initial_coords.len() >= 4 {
@@ -559,7 +778,10 @@ impl InfiniteWorld {
                         group
                             .iter()
                             .map(|coord: &ChunkCoord| {
-                                (*coord, Arc::new(build_full_chunk(*coord, seed)))
+                                (
+                                    *coord,
+                                    Arc::new(build_full_chunk_with_gen(*coord, seed, gen_type)),
+                                )
                             })
                             .collect::<Vec<(ChunkCoord, Arc<Chunk>)>>()
                     }));
@@ -576,7 +798,12 @@ impl InfiniteWorld {
         } else {
             initial_coords
                 .into_iter()
-                .map(|coord: ChunkCoord| (coord, Arc::new(build_full_chunk(coord, seed))))
+                .map(|coord: ChunkCoord| {
+                    (
+                        coord,
+                        Arc::new(build_full_chunk_with_gen(coord, seed, gen_type)),
+                    )
+                })
                 .collect()
         };
         for (coord, chunk) in built_chunks {
@@ -589,21 +816,25 @@ impl InfiniteWorld {
     /// Streams newly generated chunks around the player and evicts distant chunks.
     ///
     /// # Arguments
+    ///
     /// - `[f32; 3]` - Current player world position.
     ///
     /// # Returns
+    ///
     /// - `Vec<ChunkCoord>` - Chunk coordinates needing mesh rebuilds.
     pub(crate) fn update_streaming(&mut self, player_pos: [f32; 3]) -> Vec<ChunkCoord> {
         self.update_streaming_with_look(player_pos, [0.0, 0.0])
     }
 
-    /// Streams chunks prioritizing the player's forward flight cone and skipping redundant far-neighbor remeshes.
+    /// Streams chunks prioritizing the player's forward flight cone and re-applying saved block deltas.
     ///
     /// # Arguments
+    ///
     /// - `[f32; 3]` - Current player world position.
     /// - `[f32; 2]` - Horizontal look/flight direction `(fx, fz)` used for forward look-ahead priority.
     ///
     /// # Returns
+    ///
     /// - `Vec<ChunkCoord>` - Chunk coordinates needing mesh rebuilds.
     pub(crate) fn update_streaming_with_look(
         &mut self,
@@ -622,6 +853,7 @@ impl InfiniteWorld {
         #[cfg(target_arch = "wasm32")]
         {
             let seed: u32 = self.get_seed();
+            let gen_type: WorldGenType = self.get_gen_type();
             let mut missing: Vec<(f32, ChunkCoord)> = Vec::new();
             for dz in -r..=r {
                 for dx in -r..=r {
@@ -638,7 +870,13 @@ impl InfiniteWorld {
             }
             missing.sort_by(|a: &(f32, ChunkCoord), b: &(f32, ChunkCoord)| a.0.total_cmp(&b.0));
             for (_, coord) in missing.into_iter().take(WASM_STREAM_CHUNK_BUDGET) {
-                let chunk: Arc<Chunk> = Arc::new(build_full_chunk(coord, seed));
+                let mut raw_chunk: Chunk = build_full_chunk_with_gen(coord, seed, gen_type);
+                let _: bool = apply_recorded_deltas_to_chunk(
+                    self.get_modified_blocks(),
+                    coord,
+                    &mut raw_chunk,
+                );
+                let chunk: Arc<Chunk> = Arc::new(raw_chunk);
                 let _: Option<Arc<Chunk>> = self.get_mut_chunks().insert(coord, chunk);
                 let _: bool = self.get_mut_dirty_chunks().insert(coord);
                 if coord.chebyshev_dist(center) <= 2 {
@@ -657,12 +895,19 @@ impl InfiniteWorld {
         {
             for _ in 0..128 {
                 let recv_item: Option<(ChunkCoord, Arc<Chunk>)> = self.get_res_rx().try_recv().ok();
-                let Some((coord, chunk)) = recv_item else {
+                let Some((coord, mut chunk)) = recv_item else {
                     break;
                 };
                 let _: bool = self.get_mut_in_flight().remove(&coord);
                 if coord.chebyshev_dist(center) > r + 4 {
                     continue;
+                }
+                if !self.get_modified_blocks().is_empty() {
+                    let _: bool = apply_recorded_deltas_to_chunk(
+                        self.get_modified_blocks(),
+                        coord,
+                        Arc::make_mut(&mut chunk),
+                    );
                 }
                 let _: Option<Arc<Chunk>> = self.get_mut_chunks().insert(coord, chunk);
                 let _: bool = self.get_mut_dirty_chunks().insert(coord);
@@ -728,11 +973,13 @@ impl InfiniteWorld {
     /// Reads the voxel block at world integer coordinates `(x, y, z)`.
     ///
     /// # Arguments
+    ///
     /// - `i32` - World X coordinate.
     /// - `i32` - World Y coordinate.
     /// - `i32` - World Z coordinate.
     ///
     /// # Returns
+    ///
     /// - `BlockId` - Block variant at `(x, y, z)`.
     pub fn get_block(&self, x: i32, y: i32, z: i32) -> BlockId {
         if y < 0 || y >= CHUNK_HEIGHT as i32 {
@@ -750,11 +997,13 @@ impl InfiniteWorld {
     /// Reads the fluid level metadata byte at world integer coordinates `(x, y, z)`.
     ///
     /// # Arguments
+    ///
     /// - `i32` - World X coordinate.
     /// - `i32` - World Y coordinate.
     /// - `i32` - World Z coordinate.
     ///
     /// # Returns
+    ///
     /// - `u8` - Fluid level byte.
     pub fn get_fluid_level(&self, x: i32, y: i32, z: i32) -> u8 {
         if y < 0 || y >= CHUNK_HEIGHT as i32 {
@@ -769,23 +1018,60 @@ impl InfiniteWorld {
         chunk.get_fluid_level(lx, y as usize, lz)
     }
 
+    /// Queries the `(skylight, block_light)` voxel lighting levels in `0..=15` at `(wx, wy, wz)`.
+    ///
+    /// # Arguments
+    ///
+    /// - `i32` - World X coordinate.
+    /// - `i32` - World Y coordinate.
+    /// - `i32` - World Z coordinate.
+    ///
+    /// # Returns
+    ///
+    /// - `(u8, u8)` - Skylight and block-light levels with cross-chunk continuity.
+    pub fn light_at(&self, wx: i32, wy: i32, wz: i32) -> (u8, u8) {
+        if wy < 0 {
+            return (0, 0);
+        }
+        if wy >= CHUNK_HEIGHT as i32 {
+            return (LIGHT_MAX_LEVEL, 0);
+        }
+        let coord: ChunkCoord = ChunkCoord::from_world_block(wx, wz);
+        let lx: i32 = wx.rem_euclid(CHUNK_SIZE as i32);
+        let lz: i32 = wz.rem_euclid(CHUNK_SIZE as i32);
+        let mut grid: [[Option<&Chunk>; 3]; 3] = [[None; 3]; 3];
+        for dx in -1..=1_i32 {
+            for dz in -1..=1_i32 {
+                let c: ChunkCoord = ChunkCoord::new(coord.get_cx() + dx, coord.get_cz() + dz);
+                grid[(dx + 1) as usize][(dz + 1) as usize] = self
+                    .get_chunks()
+                    .get(&c)
+                    .map(|arc: &Arc<Chunk>| arc.as_ref());
+            }
+        }
+        sample_cross_chunk_light_refs(&grid, lx, wy, lz)
+    }
+
     /// Sets the voxel block at `(x, y, z)` with default fluid level `0`.
     ///
     /// # Arguments
+    ///
     /// - `i32` - World X coordinate.
     /// - `i32` - World Y coordinate.
     /// - `i32` - World Z coordinate.
     /// - `BlockId` - New block variant.
     ///
     /// # Returns
+    ///
     /// - `bool` - `true` if the voxel changed.
     pub fn set_block(&mut self, x: i32, y: i32, z: i32, block: BlockId) -> bool {
         self.set_fluid_block(x, y, z, block, 0)
     }
 
-    /// Sets a voxel block and fluid level byte, marking affected neighbor chunks dirty.
+    /// Sets a voxel block and fluid level byte, recording persistent deltas and dirtying affected chunks.
     ///
     /// # Arguments
+    ///
     /// - `i32` - World X coordinate.
     /// - `i32` - World Y coordinate.
     /// - `i32` - World Z coordinate.
@@ -793,6 +1079,7 @@ impl InfiniteWorld {
     /// - `u8` - Fluid level metadata byte.
     ///
     /// # Returns
+    ///
     /// - `bool` - `true` if the voxel or fluid level changed.
     pub fn set_fluid_block(
         &mut self,
@@ -808,27 +1095,41 @@ impl InfiniteWorld {
         let coord: ChunkCoord = ChunkCoord::from_world_block(x, z);
         let lx: usize = x.rem_euclid(CHUNK_SIZE as i32) as usize;
         let lz: usize = z.rem_euclid(CHUNK_SIZE as i32) as usize;
+        let old_block: BlockId = self.get_block(x, y, z);
         let changed: bool = if let Some(arc_chunk) = self.get_mut_chunks().get_mut(&coord) {
             Arc::make_mut(arc_chunk).set_block_with_fluid(lx, y as usize, lz, block, fluid_level)
         } else {
             false
         };
         if changed {
+            let stored_lvl: u8 = if block.is_liquid() { fluid_level } else { 0 };
+            let _: Option<(BlockId, u8)> = self
+                .get_mut_modified_blocks()
+                .insert([x, y, z], (block, stored_lvl));
             let _: bool = self.get_mut_dirty_chunks().insert(coord);
-            if lx == 0 {
+            let light_changed: bool = old_block.light_opacity() != block.light_opacity()
+                || old_block.light_emission() != block.light_emission();
+            let margin: usize = if light_changed {
+                CROSS_CHUNK_LIGHT_DIRTY_MARGIN
+            } else {
+                0
+            };
+            if lx <= margin {
                 let _: bool = self
                     .get_mut_dirty_chunks()
                     .insert(ChunkCoord::new(coord.get_cx() - 1, coord.get_cz()));
-            } else if lx == CHUNK_SIZE - 1 {
+            }
+            if lx + margin >= CHUNK_SIZE - 1 {
                 let _: bool = self
                     .get_mut_dirty_chunks()
                     .insert(ChunkCoord::new(coord.get_cx() + 1, coord.get_cz()));
             }
-            if lz == 0 {
+            if lz <= margin {
                 let _: bool = self
                     .get_mut_dirty_chunks()
                     .insert(ChunkCoord::new(coord.get_cx(), coord.get_cz() - 1));
-            } else if lz == CHUNK_SIZE - 1 {
+            }
+            if lz + margin >= CHUNK_SIZE - 1 {
                 let _: bool = self
                     .get_mut_dirty_chunks()
                     .insert(ChunkCoord::new(coord.get_cx(), coord.get_cz() + 1));
@@ -838,22 +1139,88 @@ impl InfiniteWorld {
         changed
     }
 
+    /// Exports all recorded persistent gameplay block edits in deterministic coordinate order.
+    ///
+    /// # Returns
+    ///
+    /// - `Vec<([i32; 3], BlockId, u8)>` - Sorted list of modified coordinates, blocks, and fluid levels.
+    pub fn export_deltas(&self) -> Vec<([i32; 3], BlockId, u8)> {
+        let mut out: Vec<([i32; 3], BlockId, u8)> = self
+            .get_modified_blocks()
+            .iter()
+            .map(|(pos, &(block, lvl)): (&[i32; 3], &(BlockId, u8))| (*pos, block, lvl))
+            .collect();
+        out.sort_unstable_by_key(|entry: &([i32; 3], BlockId, u8)| entry.0);
+        out
+    }
+
+    /// Applies saved block deltas to currently loaded chunks and queues them for future chunk loads.
+    ///
+    /// # Arguments
+    ///
+    /// - `&[([i32; 3], BlockId, u8)]` - Saved block and fluid edit records to apply.
+    pub fn apply_deltas(&mut self, deltas: &[([i32; 3], BlockId, u8)]) {
+        let mut grouped: ChunkDeltaBatch = HashMap::new();
+        for &(pos, block, fluid_level) in deltas {
+            if pos[1] < 0 || pos[1] >= CHUNK_HEIGHT as i32 {
+                continue;
+            }
+            let stored_lvl: u8 = if block.is_liquid() { fluid_level } else { 0 };
+            let _: Option<(BlockId, u8)> = self
+                .get_mut_modified_blocks()
+                .insert(pos, (block, stored_lvl));
+            let coord: ChunkCoord = ChunkCoord::from_world_block(pos[0], pos[2]);
+            if self.get_chunks().contains_key(&coord) {
+                let lx: usize = pos[0].rem_euclid(CHUNK_SIZE as i32) as usize;
+                let lz: usize = pos[2].rem_euclid(CHUNK_SIZE as i32) as usize;
+                grouped.entry(coord).or_default().push((
+                    lx,
+                    pos[1] as usize,
+                    lz,
+                    block,
+                    stored_lvl,
+                ));
+            }
+        }
+        for (coord, edits) in grouped {
+            if let Some(arc_chunk) = self.get_mut_chunks().get_mut(&coord) {
+                let chunk: &mut Chunk = Arc::make_mut(arc_chunk);
+                for (lx, y, lz, block, fluid_level) in edits {
+                    chunk.set_block_and_fluid_raw(lx, y, lz, block, fluid_level);
+                }
+                chunk.rebuild_metadata();
+                chunk.set_revision(chunk.get_revision().wrapping_add(1));
+                let _: bool = self.get_mut_dirty_chunks().insert(coord);
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let nc: ChunkCoord = ChunkCoord::new(coord.get_cx() + dx, coord.get_cz() + dz);
+                    if self.get_chunks().contains_key(&nc) {
+                        let _: bool = self.get_mut_dirty_chunks().insert(nc);
+                    }
+                }
+                self.set_world_revision(self.get_world_revision().wrapping_add(1));
+            }
+        }
+    }
+
     /// Returns whether the voxel at `(x, y, z)` is solid for collision purposes.
     ///
     /// # Arguments
+    ///
     /// - `i32` - World X coordinate.
     /// - `i32` - World Y coordinate.
     /// - `i32` - World Z coordinate.
     ///
     /// # Returns
+    ///
     /// - `bool` - `true` if solid.
     pub fn is_solid(&self, x: i32, y: i32, z: i32) -> bool {
         self.get_block(x, y, z).is_solid()
     }
 
-    /// Returns the scenic cherry-blossom lakeside spawn position overlooking the mirror lake.
+    /// Returns the scenic lakeside spawn position guaranteed clear above sea level.
     ///
     /// # Returns
+    ///
     /// - `[f32; 3]` - World-space spawn coordinates.
     pub fn spawn_position(&self) -> [f32; 3] {
         let sx: i32 = 12;
@@ -865,10 +1232,12 @@ impl InfiniteWorld {
     /// Queries the biome at world column `(x, z)`.
     ///
     /// # Arguments
+    ///
     /// - `i32` - World X coordinate.
     /// - `i32` - World Z coordinate.
     ///
     /// # Returns
+    ///
     /// - `BiomeId` - Biome classification at `(x, z)`.
     pub(crate) fn biome_at(&self, x: i32, z: i32) -> BiomeId {
         let coord: ChunkCoord = ChunkCoord::from_world_block(x, z);
@@ -878,17 +1247,19 @@ impl InfiniteWorld {
                 z.rem_euclid(CHUNK_SIZE as i32) as usize,
             )
         } else {
-            sample_biome(x, z, self.get_seed())
+            sample_biome_with_gen(x, z, self.get_seed(), self.get_gen_type())
         }
     }
 
     /// Queries the highest solid standing surface Y at world column `(x, z)`.
     ///
     /// # Arguments
+    ///
     /// - `i32` - World X coordinate.
     /// - `i32` - World Z coordinate.
     ///
     /// # Returns
+    ///
     /// - `i32` - Surface Y coordinate.
     pub(crate) fn surface_y(&self, x: i32, z: i32) -> i32 {
         let coord: ChunkCoord = ChunkCoord::from_world_block(x, z);
@@ -905,6 +1276,7 @@ impl InfiniteWorld {
     /// Returns the number of currently loaded chunks.
     ///
     /// # Returns
+    ///
     /// - `usize` - Loaded chunk count.
     pub(crate) fn loaded_chunk_count(&self) -> usize {
         self.get_chunks().len()
@@ -913,9 +1285,11 @@ impl InfiniteWorld {
     /// Builds a 3x3 chunk lighting snapshot around `coord` when loaded.
     ///
     /// # Arguments
+    ///
     /// - `ChunkCoord` - Center chunk coordinate.
     ///
     /// # Returns
+    ///
     /// - `Option<LightSnapshot>` - Snapshot if the center chunk is loaded.
     pub fn light_snapshot(&self, coord: ChunkCoord) -> Option<LightSnapshot> {
         if !self.get_chunks().contains_key(&coord) {
@@ -935,10 +1309,12 @@ impl InfiniteWorld {
     /// Collects all emissive blocks within `max_dist` of `center`.
     ///
     /// # Arguments
+    ///
     /// - `[f32; 3]` - World-space center point.
     /// - `f32` - Maximum Euclidean search radius in blocks.
     ///
     /// # Returns
+    ///
     /// - `Vec<([i32; 3], BlockId)>` - Matching emissive block coordinates and types.
     pub(crate) fn collect_nearby_emissives(
         &self,
@@ -978,11 +1354,13 @@ impl InfiniteWorld {
     /// Casts a 3D DDA ray and returns the first non-air, non-liquid block hit.
     ///
     /// # Arguments
+    ///
     /// - `[f32; 3]` - Ray origin in world coordinates.
     /// - `[f32; 3]` - Ray direction vector.
     /// - `f32` - Maximum ray distance in blocks.
     ///
     /// # Returns
+    ///
     /// - `Option<RaycastHit>` - Nearest hit block and surface normal.
     pub fn raycast_target(
         &self,
@@ -1070,11 +1448,13 @@ impl InfiniteWorld {
     /// Ignites a TNT block at `(x, y, z)` if present and not already primed.
     ///
     /// # Arguments
+    ///
     /// - `i32` - World X coordinate.
     /// - `i32` - World Y coordinate.
     /// - `i32` - World Z coordinate.
     ///
     /// # Returns
+    ///
     /// - `bool` - `true` if TNT was newly ignited.
     pub fn ignite_tnt(&mut self, x: i32, y: i32, z: i32) -> bool {
         if self.get_block(x, y, z) != BlockId::Tnt {
@@ -1095,11 +1475,13 @@ impl InfiniteWorld {
     /// Returns whether a primed TNT block at `(x, y, z)` is currently on its bright flash phase.
     ///
     /// # Arguments
+    ///
     /// - `i32` - World X coordinate.
     /// - `i32` - World Y coordinate.
     /// - `i32` - World Z coordinate.
     ///
     /// # Returns
+    ///
     /// - `bool` - `true` when flashing.
     pub(crate) fn is_tnt_flashing(&self, x: i32, y: i32, z: i32) -> bool {
         self.get_primed_tnt()
@@ -1111,9 +1493,11 @@ impl InfiniteWorld {
     /// Advances all primed TNT fuses by `dt` and returns detonated block positions.
     ///
     /// # Arguments
+    ///
     /// - `f32` - Frame delta time in seconds.
     ///
     /// # Returns
+    ///
     /// - `Vec<[i32; 3]>` - World coordinates of TNT blocks that detonated.
     pub fn take_detonated_tnt(&mut self, dt: f32) -> Vec<[i32; 3]> {
         let mut detonated: Vec<[i32; 3]> = Vec::new();

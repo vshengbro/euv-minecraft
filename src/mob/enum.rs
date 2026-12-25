@@ -9,4 +9,5 @@ pub enum MobKind {
     Zombie,
     Skeleton,
     Creeper,
+    Spider,
 }

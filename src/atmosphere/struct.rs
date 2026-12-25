@@ -1,6 +1,6 @@
 use super::*;
 
-/// Computed atmosphere, sun/moon directional light, fog, exposure, and SH9 IBL parameters.
+/// Computed atmosphere, sun/moon directional light, fog, exposure, tone-mapping, and SH9 IBL parameters.
 #[derive(Clone, Copy, CustomDebug, Getter)]
 pub struct AtmosphereParams {
     /// Active directional light direction (sun during day, moon during night).
@@ -24,6 +24,9 @@ pub struct AtmosphereParams {
     /// Camera tone-mapping exposure multiplier.
     #[get(type(copy))]
     pub(crate) exposure: f32,
+    /// Whether AgX tone mapping is enabled (`false` selects ACES filmic).
+    #[get(type(copy))]
+    pub(crate) use_agx: bool,
     /// Nine-band L2 spherical harmonic irradiance coefficients.
     #[get(type(copy))]
     pub(crate) ibl_sh: [[f32; 4]; 9],

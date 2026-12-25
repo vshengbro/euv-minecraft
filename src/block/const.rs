@@ -1,54 +1,55 @@
-use super::*;
-
 /// Total number of distinct block variants including `Air`.
-pub const BLOCK_COUNT: usize = 29;
+pub const BLOCK_COUNT: usize = 51;
 
-/// Three switchable hotbar pages covering tools, combat, food, buckets, and 1.21+ blocks.
-pub(crate) const HOTBAR_PAGES: [[HotbarItem; 9]; 3] = [
-    [
-        HotbarItem::DiamondSword,
-        HotbarItem::DiamondPickaxe,
-        HotbarItem::DiamondAxe,
-        HotbarItem::Bow,
-        HotbarItem::CookedSteak,
-        HotbarItem::WaterBucket,
-        HotbarItem::Block(BlockId::OakPlanks),
-        HotbarItem::Block(BlockId::Glass),
-        HotbarItem::Block(BlockId::Lantern),
-    ],
-    [
-        HotbarItem::DiamondShovel,
-        HotbarItem::WindCharge,
-        HotbarItem::Apple,
-        HotbarItem::EmptyBucket,
-        HotbarItem::Block(BlockId::Grass),
-        HotbarItem::Block(BlockId::Stone),
-        HotbarItem::Block(BlockId::Cobblestone),
-        HotbarItem::Block(BlockId::CherryPlanks),
-        HotbarItem::Block(BlockId::TuffBricks),
-    ],
-    [
-        HotbarItem::DiamondPickaxe,
-        HotbarItem::LavaBucket,
-        HotbarItem::Block(BlockId::OakLog),
-        HotbarItem::Block(BlockId::CherryLog),
-        HotbarItem::Block(BlockId::CopperBlock),
-        HotbarItem::Block(BlockId::Amethyst),
-        HotbarItem::Block(BlockId::Glowstone),
-        HotbarItem::Block(BlockId::Obsidian),
-        HotbarItem::Block(BlockId::Tnt),
-    ],
-];
-
-/// Localized names of the three hotbar pages.
-pub(crate) const HOTBAR_PAGE_NAMES: [&str; 3] = ["工具/生存", "采集/建筑", "原木/光追"];
 pub(crate) const NAME_SWORD: &str = "钻石剑";
 pub(crate) const NAME_PICKAXE: &str = "钻石镐";
 pub(crate) const NAME_AXE: &str = "钻石斧";
 pub(crate) const NAME_SHOVEL: &str = "钻石铲";
+pub(crate) const NAME_WOOD_SWORD: &str = "木剑";
+pub(crate) const NAME_WOOD_PICKAXE: &str = "木镐";
+pub(crate) const NAME_WOOD_AXE: &str = "木斧";
+pub(crate) const NAME_WOOD_SHOVEL: &str = "木铲";
+pub(crate) const NAME_STONE_SWORD: &str = "石剑";
+pub(crate) const NAME_STONE_PICKAXE: &str = "石镐";
+pub(crate) const NAME_STONE_AXE: &str = "石斧";
+pub(crate) const NAME_STONE_SHOVEL: &str = "石铲";
+pub(crate) const NAME_IRON_SWORD: &str = "铁剑";
+pub(crate) const NAME_IRON_PICKAXE: &str = "铁镐";
+pub(crate) const NAME_IRON_AXE: &str = "铁斧";
+pub(crate) const NAME_IRON_SHOVEL: &str = "铁铲";
 pub(crate) const NAME_BOW: &str = "长弓";
+pub(crate) const NAME_ARROW: &str = "箭矢";
+pub(crate) const NAME_LEATHER_HELMET: &str = "皮革头盔";
+pub(crate) const NAME_LEATHER_CHEST: &str = "皮革胸甲";
+pub(crate) const NAME_LEATHER_LEGS: &str = "皮革护腿";
+pub(crate) const NAME_LEATHER_BOOTS: &str = "皮革靴子";
+pub(crate) const NAME_IRON_HELMET: &str = "铁头盔";
+pub(crate) const NAME_IRON_CHEST: &str = "铁胸甲";
+pub(crate) const NAME_IRON_LEGS: &str = "铁护腿";
+pub(crate) const NAME_IRON_BOOTS: &str = "铁靴子";
+pub(crate) const NAME_DIAMOND_HELMET: &str = "钻石头盔";
+pub(crate) const NAME_DIAMOND_CHEST: &str = "钻石胸甲";
+pub(crate) const NAME_DIAMOND_LEGS: &str = "钻石护腿";
+pub(crate) const NAME_DIAMOND_BOOTS: &str = "钻石靴子";
+pub(crate) const NAME_STICK: &str = "木棍";
+pub(crate) const NAME_COAL: &str = "煤炭";
+pub(crate) const NAME_RAW_IRON: &str = "粗铁";
+pub(crate) const NAME_IRON_INGOT: &str = "铁锭";
+pub(crate) const NAME_GOLD_INGOT: &str = "金锭";
+pub(crate) const NAME_DIAMOND: &str = "钻石";
+pub(crate) const NAME_REDSTONE: &str = "红石粉";
+pub(crate) const NAME_LAPIS: &str = "青金石";
+pub(crate) const NAME_FLINT: &str = "燧石";
+pub(crate) const NAME_STRING: &str = "线";
+pub(crate) const NAME_GUNPOWDER: &str = "火药";
+pub(crate) const NAME_BONE: &str = "骨头";
+pub(crate) const NAME_LEATHER: &str = "皮革";
+pub(crate) const NAME_WOOL: &str = "羊毛";
 pub(crate) const NAME_APPLE: &str = "红苹果";
+pub(crate) const NAME_BREAD: &str = "面包";
+pub(crate) const NAME_RAW_BEEF: &str = "生牛肉";
 pub(crate) const NAME_STEAK: &str = "烤牛排";
+pub(crate) const NAME_PORKCHOP: &str = "熟猪排";
 pub(crate) const NAME_EMPTY_BUCKET: &str = "空铁桶";
 pub(crate) const NAME_WATER_BUCKET: &str = "水桶";
 pub(crate) const NAME_LAVA_BUCKET: &str = "岩浆桶";
@@ -82,3 +83,25 @@ pub(crate) const NAME_LAVA: &str = "岩浆";
 pub(crate) const NAME_ICE: &str = "冰块";
 pub(crate) const NAME_OBSIDIAN: &str = "黑曜石";
 pub(crate) const NAME_TNT: &str = "TNT";
+pub(crate) const NAME_COAL_ORE: &str = "煤矿石";
+pub(crate) const NAME_IRON_ORE: &str = "铁矿石";
+pub(crate) const NAME_REDSTONE_ORE: &str = "红石矿石";
+pub(crate) const NAME_LAPIS_ORE: &str = "青金石矿石";
+pub(crate) const NAME_BIRCH_LOG: &str = "白桦原木";
+pub(crate) const NAME_BIRCH_LEAVES: &str = "白桦树叶";
+pub(crate) const NAME_BIRCH_PLANKS: &str = "白桦木板";
+pub(crate) const NAME_SPRUCE_LOG: &str = "云杉原木";
+pub(crate) const NAME_SPRUCE_LEAVES: &str = "云杉树叶";
+pub(crate) const NAME_SPRUCE_PLANKS: &str = "云杉木板";
+pub(crate) const NAME_GRAVEL: &str = "沙砾";
+pub(crate) const NAME_SANDSTONE: &str = "砂岩";
+pub(crate) const NAME_CLAY: &str = "黏土块";
+pub(crate) const NAME_TORCH: &str = "火把";
+pub(crate) const NAME_CRAFTING_TABLE: &str = "工作台";
+pub(crate) const NAME_FURNACE: &str = "熔炉";
+pub(crate) const NAME_LIT_FURNACE: &str = "燃烧中的熔炉";
+pub(crate) const NAME_CHEST: &str = "储物箱";
+pub(crate) const NAME_BED: &str = "床";
+pub(crate) const NAME_TALL_GRASS: &str = "野草";
+pub(crate) const NAME_POPPY: &str = "虞美人";
+pub(crate) const NAME_DANDELION: &str = "蒲公英";

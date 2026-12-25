@@ -3,10 +3,12 @@ use super::*;
 /// Builds a full-detail voxel mesh for a chunk.
 ///
 /// # Arguments
+///
 /// - `ChunkCoord` - World-space chunk coordinate.
 /// - `&LightSnapshot` - Thread-safe 3x3 chunk neighborhood snapshot.
 ///
 /// # Returns
+///
 /// - `ChunkMesh` - Full-detail opaque and translucent voxel mesh slices.
 pub(crate) fn build_chunk_mesh(coord: ChunkCoord, snap: &LightSnapshot) -> ChunkMesh {
     build_chunk_mesh_with_lod(coord, snap, 0)
@@ -15,11 +17,13 @@ pub(crate) fn build_chunk_mesh(coord: ChunkCoord, snap: &LightSnapshot) -> Chunk
 /// Dispatches full-detail and reduced-detail chunk mesh builds from a camera-selected LOD.
 ///
 /// # Arguments
+///
 /// - `ChunkCoord` - World-space chunk coordinate.
 /// - `&LightSnapshot` - Thread-safe 3x3 chunk neighborhood snapshot.
 /// - `u8` - Detail level selected for the chunk.
 ///
 /// # Returns
+///
 /// - `ChunkMesh` - Mesh built at the requested LOD.
 pub(crate) fn build_chunk_mesh_for_lod(
     coord: ChunkCoord,
@@ -36,11 +40,13 @@ pub(crate) fn build_chunk_mesh_for_lod(
 /// Builds a chunk mesh at the requested distance-dependent level of detail.
 ///
 /// # Arguments
+///
 /// - `ChunkCoord` - World-space chunk coordinate.
 /// - `&LightSnapshot` - Thread-safe 3x3 chunk neighborhood snapshot.
 /// - `u8` - LOD level (`0` full detail, `1` medium, `2` far).
 ///
 /// # Returns
+///
 /// - `ChunkMesh` - Chunk mesh with the requested detail level.
 pub(crate) fn build_chunk_mesh_with_lod(
     coord: ChunkCoord,
@@ -57,7 +63,8 @@ pub(crate) fn build_chunk_mesh_with_lod(
 /// Returns the six axis-aligned voxel face definitions used by full and coarse meshers.
 ///
 /// # Returns
-/// - `[VoxelFaceDef; 6]` - Oriented face geometry, texture basis and ambient-occlusion axes.
+///
+/// - `[VoxelFaceDef; 6]` - Oriented face geometry, texture basis, and ambient-occlusion axes.
 fn voxel_face_definitions() -> [VoxelFaceDef; 6] {
     [
         (
@@ -147,16 +154,36 @@ fn voxel_face_definitions() -> [VoxelFaceDef; 6] {
     ]
 }
 
-/// Builds a full-detail greedy voxel mesh for one chunk.
+/// Returns the subtle natural biome color multiplier for grass and leaf materials.
 ///
 /// # Arguments
 ///
-/// - `ChunkCoord` - A `ChunkCoord` parameter.
-/// - `&LightSnapshot` - Shared reference to a `LightSnapshot`.
+/// - `MaterialId` - Material slot of the emitted voxel surface.
+/// - `BiomeId` - Biome classification of the voxel column.
 ///
 /// # Returns
 ///
-/// - `ChunkMesh` - A `ChunkMesh` value.
+/// - `[f32; 3]` - Per-channel linear tint multiplier (`[1.0, 1.0, 1.0]` for untinted blocks).
+fn biome_tint_for_material(mat: MaterialId, biome: BiomeId) -> [f32; 3] {
+    match mat {
+        MaterialId::GrassTop | MaterialId::GrassSide | MaterialId::TallGrass => biome.grass_tint(),
+        MaterialId::OakLeaves | MaterialId::BirchLeaves | MaterialId::SpruceLeaves => {
+            biome.foliage_tint()
+        }
+        _ => [1.0, 1.0, 1.0],
+    }
+}
+
+/// Builds a full-detail greedy voxel mesh with smooth 4-voxel vertex lighting, biome tinting, flora, and torches.
+///
+/// # Arguments
+///
+/// - `ChunkCoord` - World-space chunk coordinate.
+/// - `&LightSnapshot` - Thread-safe 3x3 chunk neighborhood snapshot.
+///
+/// # Returns
+///
+/// - `ChunkMesh` - Full-detail PBR chunk mesh.
 fn build_chunk_mesh_full(coord: ChunkCoord, snap: &LightSnapshot) -> ChunkMesh {
     let mut mat_verts: Vec<Vec<QuantizedVertex3D>> =
         (0..MATERIAL_COUNT).map(|_: usize| Vec::new()).collect();
@@ -166,7 +193,7 @@ fn build_chunk_mesh_full(coord: ChunkCoord, snap: &LightSnapshot) -> ChunkMesh {
         return ChunkMesh::new(coord, snap.get_revision(), Vec::new(), 0, 0);
     };
     let face_defs: [VoxelFaceDef; 6] = voxel_face_definitions();
-    let uvs: [[f32; 2]; 4] = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+    let uvs: [[f32; 2]; 4] = uvs();
     for y in 0..CHUNK_HEIGHT {
         let yi: i32 = y as i32;
         for lz in 0..CHUNK_SIZE {
@@ -174,6 +201,22 @@ fn build_chunk_mesh_full(coord: ChunkCoord, snap: &LightSnapshot) -> ChunkMesh {
             for lx in 0..CHUNK_SIZE {
                 let block: BlockId = chunk.get_block(lx, y, lz);
                 if block.is_air() {
+                    continue;
+                }
+                let biome: BiomeId = chunk.biome_at(lx, lz);
+                if block.is_flora() {
+                    emit_flora_cross_quads(
+                        snap,
+                        [lx, y, lz],
+                        block,
+                        biome,
+                        &mut mat_verts,
+                        &mut mat_inds,
+                    );
+                    continue;
+                }
+                if block == BlockId::Torch {
+                    emit_torch_post([lx, y, lz], &mut mat_verts, &mut mat_inds);
                     continue;
                 }
                 let lxi: i32 = lx as i32;
@@ -199,6 +242,7 @@ fn build_chunk_mesh_full(coord: ChunkCoord, snap: &LightSnapshot) -> ChunkMesh {
                         continue;
                     }
                     let mat: MaterialId = MaterialId::from_block_face(block, face);
+                    let tint: [f32; 3] = biome_tint_for_material(mat, biome);
                     let verts: &mut Vec<QuantizedVertex3D> = &mut mat_verts[mat.index()];
                     let inds: &mut Vec<u32> = &mut mat_inds[mat.index()];
                     let base: u32 = verts.len() as u32;
@@ -207,18 +251,14 @@ fn build_chunk_mesh_full(coord: ChunkCoord, snap: &LightSnapshot) -> ChunkMesh {
                     let dir_shade: f32 = if dir[1] > 0 {
                         1.0
                     } else if dir[1] < 0 {
-                        0.72
+                        0.82
                     } else if dir[0] != 0 {
-                        0.88
+                        0.92
                     } else {
-                        0.93
-                    };
-                    let light: [f32; 3] = if block.is_emissive() {
-                        [1.0, 1.0, 1.0]
-                    } else {
-                        snap.sample_light_rgb(nx, ny, nz)
+                        0.96
                     };
                     let mut ao_vals: [f32; 4] = [1.0; 4];
+                    let mut lum_vals: [f32; 4] = [1.0; 4];
                     let mut face_rgb: [[u8; 3]; 4] = [[0; 3]; 4];
                     let mut face_positions: [[f32; 3]; 4] = [[0.0; 3]; 4];
                     for i in 0..4_usize {
@@ -234,16 +274,28 @@ fn build_chunk_mesh_full(coord: ChunkCoord, snap: &LightSnapshot) -> ChunkMesh {
                         } else {
                             c[1] * top_h
                         };
-                        let ao: f32 = if block.is_emissive() || mat.is_translucent() {
-                            1.0
+                        let (ao, light): (f32, [f32; 3]) = if block.is_emissive() {
+                            (1.0, [1.0, 1.0, 1.0])
                         } else {
-                            compute_vertex_ao(snap, [nx, ny, nz], ao_u[i], ao_v[i])
+                            let (raw_ao, smooth_rgb): (f32, [f32; 3]) =
+                                sample_smooth_corner_ao_and_light(
+                                    snap,
+                                    [nx, ny, nz],
+                                    ao_u[i],
+                                    ao_v[i],
+                                );
+                            let eff_ao: f32 = if mat.is_translucent() { 1.0 } else { raw_ao };
+                            (eff_ao, smooth_rgb)
                         };
                         ao_vals[i] = ao;
+                        let r: f32 = (light[0] * dir_shade * ao * tint[0]).clamp(0.0, 1.0);
+                        let g: f32 = (light[1] * dir_shade * ao * tint[1]).clamp(0.0, 1.0);
+                        let b: f32 = (light[2] * dir_shade * ao * tint[2]).clamp(0.0, 1.0);
+                        lum_vals[i] = r + g + b;
                         face_rgb[i] = [
-                            ((light[0] * dir_shade * ao).clamp(0.0, 1.0) * 255.0).round() as u8,
-                            ((light[1] * dir_shade * ao).clamp(0.0, 1.0) * 255.0).round() as u8,
-                            ((light[2] * dir_shade * ao).clamp(0.0, 1.0) * 255.0).round() as u8,
+                            (r * 255.0).round() as u8,
+                            (g * 255.0).round() as u8,
+                            (b * 255.0).round() as u8,
                         ];
                         face_positions[i] = [lx as f32 + c[0], y as f32 + py, lz as f32 + c[2]];
                     }
@@ -280,7 +332,12 @@ fn build_chunk_mesh_full(coord: ChunkCoord, snap: &LightSnapshot) -> ChunkMesh {
                             [face_rgb[i][0], face_rgb[i][1], face_rgb[i][2], 255],
                         ));
                     }
-                    if ao_vals[0] + ao_vals[2] < ao_vals[1] + ao_vals[3] {
+                    let ao_diag_a: f32 = ao_vals[0] + ao_vals[2];
+                    let ao_diag_b: f32 = ao_vals[1] + ao_vals[3];
+                    let flip_quad: bool = ao_diag_a < ao_diag_b
+                        || ((ao_diag_a - ao_diag_b).abs() < 1e-4
+                            && lum_vals[0] + lum_vals[2] < lum_vals[1] + lum_vals[3]);
+                    if flip_quad {
                         inds.extend_from_slice(&[
                             base + 1,
                             base + 2,
@@ -330,14 +387,182 @@ fn build_chunk_mesh_full(coord: ChunkCoord, snap: &LightSnapshot) -> ChunkMesh {
     ChunkMesh::new(coord, snap.get_revision(), slices, total_triangles, 0)
 }
 
+/// Emits crossed X-shaped double-sided alpha-masked quads for meadow grass and wildflower flora.
+///
+/// # Arguments
+///
+/// - `&LightSnapshot` - 3x3 chunk neighborhood snapshot for voxel light sampling.
+/// - `[usize; 3]` - Local voxel coordinates `[lx, y, lz]`.
+/// - `BlockId` - Flora block type (`TallGrass`, `Poppy`, or `Dandelion`).
+/// - `BiomeId` - Column biome for subtle natural grass tinting.
+/// - `&mut [Vec<QuantizedVertex3D>]` - Per-material vertex buffers.
+/// - `&mut [Vec<u32>]` - Per-material index buffers.
+fn emit_flora_cross_quads(
+    snap: &LightSnapshot,
+    pos: [usize; 3],
+    block: BlockId,
+    biome: BiomeId,
+    mat_verts: &mut [Vec<QuantizedVertex3D>],
+    mat_inds: &mut [Vec<u32>],
+) {
+    let mat: MaterialId = MaterialId::from_block_face(block, BlockFace::North);
+    let tint: [f32; 3] = biome_tint_for_material(mat, biome);
+    let light: [f32; 3] = snap.sample_light_rgb(pos[0] as i32, pos[1] as i32, pos[2] as i32);
+    let top_col: [u8; 4] = [
+        ((light[0] * tint[0]).clamp(0.0, 1.0) * 255.0).round() as u8,
+        ((light[1] * tint[1]).clamp(0.0, 1.0) * 255.0).round() as u8,
+        ((light[2] * tint[2]).clamp(0.0, 1.0) * 255.0).round() as u8,
+        255,
+    ];
+    let bot_col: [u8; 4] = [
+        ((light[0] * tint[0] * 0.88).clamp(0.0, 1.0) * 255.0).round() as u8,
+        ((light[1] * tint[1] * 0.88).clamp(0.0, 1.0) * 255.0).round() as u8,
+        ((light[2] * tint[2] * 0.88).clamp(0.0, 1.0) * 255.0).round() as u8,
+        255,
+    ];
+    let x0: f32 = pos[0] as f32 + 0.15;
+    let x1: f32 = pos[0] as f32 + 0.85;
+    let y0: f32 = pos[1] as f32;
+    let y1: f32 = pos[1] as f32 + 0.88;
+    let z0: f32 = pos[2] as f32 + 0.15;
+    let z1: f32 = pos[2] as f32 + 0.85;
+    let enc_n: [i16; 2] = encode_octahedral_i16([0.0, 1.0, 0.0]);
+    let enc_t1: [i16; 2] = encode_octahedral_i16([1.0, 0.0, 1.0]);
+    let enc_t2: [i16; 2] = encode_octahedral_i16([1.0, 0.0, -1.0]);
+    let verts: &mut Vec<QuantizedVertex3D> = &mut mat_verts[mat.index()];
+    let inds: &mut Vec<u32> = &mut mat_inds[mat.index()];
+    let planes: [([[f32; 3]; 4], [i16; 2]); 2] = [
+        (
+            [[x0, y1, z0], [x0, y0, z0], [x1, y0, z1], [x1, y1, z1]],
+            enc_t1,
+        ),
+        (
+            [[x0, y1, z1], [x0, y0, z1], [x1, y0, z0], [x1, y1, z0]],
+            enc_t2,
+        ),
+    ];
+    let uv_quad: [[f32; 2]; 4] = uvs();
+    let vcols: [[u8; 4]; 4] = [top_col, bot_col, bot_col, top_col];
+    for (quad, enc_t) in planes {
+        let base_front: u32 = verts.len() as u32;
+        for i in 0..4_usize {
+            verts.push(QuantizedVertex3D::new(
+                quantize_chunk_local(quad[i]),
+                0,
+                enc_n,
+                enc_t,
+                [f32_to_f16(uv_quad[i][0]), f32_to_f16(uv_quad[i][1])],
+                vcols[i],
+            ));
+        }
+        inds.extend_from_slice(&[
+            base_front,
+            base_front + 1,
+            base_front + 2,
+            base_front,
+            base_front + 2,
+            base_front + 3,
+            base_front,
+            base_front + 2,
+            base_front + 1,
+            base_front,
+            base_front + 3,
+            base_front + 2,
+        ]);
+    }
+}
+
+/// Emits a slim centered upright torch post (`0.42..0.58` XZ, `0.0..0.68` Y) with warm emissive light.
+///
+/// # Arguments
+///
+/// - `[usize; 3]` - Local voxel coordinates `[lx, y, lz]`.
+/// - `&mut [Vec<QuantizedVertex3D>]` - Per-material vertex buffers.
+/// - `&mut [Vec<u32>]` - Per-material index buffers.
+fn emit_torch_post(
+    pos: [usize; 3],
+    mat_verts: &mut [Vec<QuantizedVertex3D>],
+    mat_inds: &mut [Vec<u32>],
+) {
+    let mat: MaterialId = MaterialId::Torch;
+    let verts: &mut Vec<QuantizedVertex3D> = &mut mat_verts[mat.index()];
+    let inds: &mut Vec<u32> = &mut mat_inds[mat.index()];
+    let x0: f32 = pos[0] as f32 + 0.42;
+    let x1: f32 = pos[0] as f32 + 0.58;
+    let y0: f32 = pos[1] as f32;
+    let y1: f32 = pos[1] as f32 + 0.68;
+    let z0: f32 = pos[2] as f32 + 0.42;
+    let z1: f32 = pos[2] as f32 + 0.58;
+    let warm_col: [u8; 4] = [255, 248, 232, 255];
+    let side_uvs: [[f32; 2]; 4] = [[0.39, 0.07], [0.39, 0.99], [0.61, 0.99], [0.61, 0.07]];
+    let top_uvs: [[f32; 2]; 4] = [[0.42, 0.12], [0.42, 0.28], [0.58, 0.28], [0.58, 0.12]];
+    let bot_uvs: [[f32; 2]; 4] = [[0.42, 0.75], [0.42, 0.95], [0.58, 0.95], [0.58, 0.75]];
+    let faces: [TorchFaceDef; 6] = [
+        (
+            [0.0, 1.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]],
+            top_uvs,
+        ),
+        (
+            [0.0, -1.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]],
+            bot_uvs,
+        ),
+        (
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+            [[x1, y1, z1], [x1, y0, z1], [x1, y0, z0], [x1, y1, z0]],
+            side_uvs,
+        ),
+        (
+            [-1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]],
+            side_uvs,
+        ),
+        (
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+            [[x0, y1, z1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1]],
+            side_uvs,
+        ),
+        (
+            [0.0, 0.0, -1.0],
+            [-1.0, 0.0, 0.0],
+            [[x1, y1, z0], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0]],
+            side_uvs,
+        ),
+    ];
+    for (nrm, tan, corners, face_uvs) in faces {
+        let base: u32 = verts.len() as u32;
+        let enc_n: [i16; 2] = encode_octahedral_i16(nrm);
+        let enc_t: [i16; 2] = encode_octahedral_i16(tan);
+        for i in 0..4_usize {
+            verts.push(QuantizedVertex3D::new(
+                quantize_chunk_local(corners[i]),
+                0,
+                enc_n,
+                enc_t,
+                [f32_to_f16(face_uvs[i][0]), f32_to_f16(face_uvs[i][1])],
+                warm_col,
+            ));
+        }
+        inds.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+}
+
 /// Builds a heightmap proxy mesh for a distant terrain chunk.
 ///
 /// # Arguments
+///
 /// - `ChunkCoord` - World-space chunk coordinate.
 /// - `&LightSnapshot` - Thread-safe 3x3 chunk neighborhood snapshot.
 /// - `u8` - Coarse terrain LOD level (`1` samples 4x4 columns, `2` samples 8x8).
 ///
 /// # Returns
+///
 /// - `ChunkMesh` - Low-triangle terrain surface and silhouette mesh.
 fn build_coarse_chunk_mesh(coord: ChunkCoord, snap: &LightSnapshot, lod_level: u8) -> ChunkMesh {
     let Some(_chunk) = snap.center() else {
@@ -479,12 +704,14 @@ fn build_coarse_chunk_mesh(coord: ChunkCoord, snap: &LightSnapshot, lod_level: u
 /// Samples the median top surface and its representative block for one coarse terrain tile.
 ///
 /// # Arguments
+///
 /// - `&LightSnapshot` - Chunk neighborhood containing the tile.
 /// - `i32` - Tile origin X in center-chunk local coordinates.
 /// - `i32` - Tile origin Z in center-chunk local coordinates.
 /// - `usize` - Tile width and depth in voxels.
 ///
 /// # Returns
+///
 /// - `Option<TerrainSurface>` - Median surface sample, or `None` for an all-air tile.
 fn sample_terrain_surface(
     snap: &LightSnapshot,
@@ -499,7 +726,7 @@ fn sample_terrain_surface(
             let z: i32 = z0 + dz as i32;
             for y in (0..CHUNK_HEIGHT).rev() {
                 let block: BlockId = snap.get_local_block(x, y as i32, z);
-                if !block.is_air() {
+                if !block.is_air() && !block.is_flora() && block != BlockId::Torch {
                     column_tops.push((y + 1, block));
                     break;
                 }
@@ -511,19 +738,19 @@ fn sample_terrain_surface(
     }
     column_tops.sort_unstable_by_key(|sample: &(usize, BlockId)| sample.0);
     let (height, block): (usize, BlockId) = column_tops[column_tops.len() / 2];
+    let cx: i32 = x0 + (cell_size / 2) as i32;
+    let cz: i32 = z0 + (cell_size / 2) as i32;
     let light: [f32; 3] = if block.is_emissive() {
         [1.0, 1.0, 1.0]
     } else {
-        snap.sample_light_rgb(
-            x0 + (cell_size / 2) as i32,
-            height as i32,
-            z0 + (cell_size / 2) as i32,
-        )
+        snap.sample_light_rgb(cx, height as i32, cz)
     };
+    let mat: MaterialId = MaterialId::from_block_face(block, BlockFace::Top);
+    let tint: [f32; 3] = biome_tint_for_material(mat, snap.biome_at_local(cx, cz));
     let color: [u8; 3] = [
-        (light[0].clamp(0.0, 1.0) * 255.0).round() as u8,
-        (light[1].clamp(0.0, 1.0) * 255.0).round() as u8,
-        (light[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+        ((light[0] * tint[0]).clamp(0.0, 1.0) * 255.0).round() as u8,
+        ((light[1] * tint[1]).clamp(0.0, 1.0) * 255.0).round() as u8,
+        ((light[2] * tint[2]).clamp(0.0, 1.0) * 255.0).round() as u8,
     ];
     Some(TerrainSurface::new(height, block, color))
 }
@@ -531,6 +758,7 @@ fn sample_terrain_surface(
 /// Emits a vertical silhouette face when one coarse terrain tile rises above its neighbor.
 ///
 /// # Arguments
+///
 /// - `&mut GreedyMeshBuilder<'_>` - Current buffers, face definitions, and lighting snapshot.
 /// - `TerrainSurface` - High tile surface and material sample.
 /// - `usize` - Neighbor terrain height.
@@ -552,9 +780,9 @@ fn emit_coarse_side_face(
     }
     let material: MaterialId = MaterialId::from_block_face(surface.get_block(), BlockFace::North);
     let shade: f32 = if face_index == 2 || face_index == 3 {
-        0.88
+        0.92
     } else {
-        0.93
+        0.96
     };
     let x: i32 = if face_index == 2 || face_index == 3 {
         plane as i32
@@ -572,10 +800,11 @@ fn emit_coarse_side_face(
     } else {
         builder.snap.sample_light_rgb(x, y, z)
     };
+    let tint: [f32; 3] = biome_tint_for_material(material, builder.snap.biome_at_local(x, z));
     let color: [u8; 3] = [
-        (light[0].clamp(0.0, 1.0) * shade * 255.0).round() as u8,
-        (light[1].clamp(0.0, 1.0) * shade * 255.0).round() as u8,
-        (light[2].clamp(0.0, 1.0) * shade * 255.0).round() as u8,
+        ((light[0] * tint[0] * shade).clamp(0.0, 1.0) * 255.0).round() as u8,
+        ((light[1] * tint[1] * shade).clamp(0.0, 1.0) * 255.0).round() as u8,
+        ((light[2] * tint[2] * shade).clamp(0.0, 1.0) * 255.0).round() as u8,
     ];
     emit_greedy_rectangle(
         builder,
@@ -597,6 +826,7 @@ fn emit_coarse_side_face(
 /// Emits greedy rectangles for mergeable coplanar opaque voxel faces.
 ///
 /// # Arguments
+///
 /// - `&mut GreedyMeshBuilder<'_>` - Face definitions and per-material output buffers.
 /// - `&mut HashMap<(u8, u8, u8, u8), GreedyFaceCell>` - Sparse face occupancy mask.
 fn emit_greedy_faces(
@@ -658,8 +888,9 @@ fn emit_greedy_faces(
 /// Packs one greedy rectangle as a four-vertex, two-triangle PBR quad.
 ///
 /// # Arguments
+///
 /// - `&mut GreedyMeshBuilder<'_>` - Face geometry and material output buffers.
-/// - `GreedyFaceRect` - Rectangle position, extent, orientation and material.
+/// - `GreedyFaceRect` - Rectangle position, extent, orientation, and material.
 fn emit_greedy_rectangle(builder: &mut GreedyMeshBuilder<'_>, rect: GreedyFaceRect) {
     let face_index: u8 = rect.get_face_index();
     let plane: usize = rect.get_plane();
@@ -725,6 +956,7 @@ fn emit_greedy_rectangle(builder: &mut GreedyMeshBuilder<'_>, rect: GreedyFaceRe
 /// Returns the local quad UV pattern used by each voxel face.
 ///
 /// # Returns
+///
 /// - `QuadUvCoordinates` - Four local UV pairs in canonical face order.
 fn uvs() -> QuadUvCoordinates {
     [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]]
@@ -733,11 +965,13 @@ fn uvs() -> QuadUvCoordinates {
 /// Determines whether a voxel face between `block` and neighbor `neighbor` should be emitted.
 ///
 /// # Arguments
+///
 /// - `BlockId` - Current voxel block.
 /// - `BlockId` - Adjacent neighbor voxel block.
 /// - `i32` - Vertical component of the face normal (`1`, `0`, or `-1`).
 ///
 /// # Returns
+///
 /// - `bool` - `true` when the face is visible and should be meshed.
 fn should_emit_voxel_face(block: BlockId, neighbor: BlockId, dir_y: i32) -> bool {
     if block.is_opaque() {
@@ -758,6 +992,7 @@ fn should_emit_voxel_face(block: BlockId, neighbor: BlockId, dir_y: i32) -> bool
 /// Computes smooth sloped liquid top-corner height in `[0.12, 1.0]` by averaging neighboring fluid columns.
 ///
 /// # Arguments
+///
 /// - `&LightSnapshot` - 3x3 chunk neighborhood snapshot.
 /// - `BlockId` - Liquid block variant.
 /// - `[i32; 3]` - Local voxel coordinates `[lx, y, lz]`.
@@ -765,6 +1000,7 @@ fn should_emit_voxel_face(block: BlockId, neighbor: BlockId, dir_y: i32) -> bool
 /// - `f32` - Base top height of this liquid cell.
 ///
 /// # Returns
+///
 /// - `f32` - Averaged corner height within the voxel.
 fn sample_fluid_corner_height(
     snap: &LightSnapshot,
@@ -798,62 +1034,86 @@ fn sample_fluid_corner_height(
     (sum / count).clamp(0.12, 0.96)
 }
 
-/// Computes classic 4-level Minecraft voxel ambient occlusion for one face corner.
+/// Computes smooth 4-voxel per-vertex ambient occlusion and averaged skylight/block-light RGB.
 ///
 /// # Arguments
+///
 /// - `&LightSnapshot` - 3x3 chunk neighborhood snapshot.
 /// - `[i32; 3]` - Neighbor voxel coordinate in front of the face.
 /// - `[i32; 3]` - First tangent offset along the face plane.
 /// - `[i32; 3]` - Second tangent offset along the face plane.
 ///
 /// # Returns
-/// - `f32` - Ambient occlusion multiplier in `[0.54, 1.0]`.
-fn compute_vertex_ao(
+///
+/// - `(f32, [f32; 3])` - Corner AO multiplier in `[0.52, 1.0]` and smooth linear RGB lighting.
+fn sample_smooth_corner_ao_and_light(
     snap: &LightSnapshot,
     front: [i32; 3],
     u_off: [i32; 3],
     v_off: [i32; 3],
-) -> f32 {
-    let s1: bool = snap
-        .get_local_block(
-            front[0] + u_off[0],
-            front[1] + u_off[1],
-            front[2] + u_off[2],
-        )
-        .is_opaque();
-    let s2: bool = snap
-        .get_local_block(
-            front[0] + v_off[0],
-            front[1] + v_off[1],
-            front[2] + v_off[2],
-        )
-        .is_opaque();
-    let c: bool = snap
-        .get_local_block(
-            front[0] + u_off[0] + v_off[0],
-            front[1] + u_off[1] + v_off[1],
-            front[2] + u_off[2] + v_off[2],
-        )
-        .is_opaque();
+) -> (f32, [f32; 3]) {
+    let p_u: [i32; 3] = [
+        front[0] + u_off[0],
+        front[1] + u_off[1],
+        front[2] + u_off[2],
+    ];
+    let p_v: [i32; 3] = [
+        front[0] + v_off[0],
+        front[1] + v_off[1],
+        front[2] + v_off[2],
+    ];
+    let p_c: [i32; 3] = [
+        front[0] + u_off[0] + v_off[0],
+        front[1] + u_off[1] + v_off[1],
+        front[2] + u_off[2] + v_off[2],
+    ];
+    let s1: bool = snap.get_local_block(p_u[0], p_u[1], p_u[2]).is_opaque();
+    let s2: bool = snap.get_local_block(p_v[0], p_v[1], p_v[2]).is_opaque();
+    let c: bool = snap.get_local_block(p_c[0], p_c[1], p_c[2]).is_opaque();
     let occ: u8 = if s1 && s2 {
         3
     } else {
         (s1 as u8) + (s2 as u8) + (c as u8)
     };
-    match occ {
+    let ao: f32 = match occ {
         0 => 1.0,
-        1 => 0.85,
-        2 => 0.70,
-        _ => 0.54,
+        1 => 0.89,
+        2 => 0.78,
+        _ => 0.67,
+    };
+    let (s0, b0): (u8, u8) = snap.sample_sky_block_light(front[0], front[1], front[2]);
+    let mut sky_sum: f32 = s0 as f32;
+    let mut blk_sum: f32 = b0 as f32;
+    let mut count: f32 = 1.0;
+    if !s1 {
+        let (su, bu): (u8, u8) = snap.sample_sky_block_light(p_u[0], p_u[1], p_u[2]);
+        sky_sum += su as f32;
+        blk_sum += bu as f32;
+        count += 1.0;
     }
+    if !s2 {
+        let (sv, bv): (u8, u8) = snap.sample_sky_block_light(p_v[0], p_v[1], p_v[2]);
+        sky_sum += sv as f32;
+        blk_sum += bv as f32;
+        count += 1.0;
+    }
+    if !(s1 && s2) && !c {
+        let (sc, bc): (u8, u8) = snap.sample_sky_block_light(p_c[0], p_c[1], p_c[2]);
+        sky_sum += sc as f32;
+        blk_sum += bc as f32;
+        count += 1.0;
+    }
+    (ao, light_levels_to_rgb(sky_sum / count, blk_sum / count))
 }
 
 /// Quantizes a chunk-local 3D position into normalized 16-bit unsigned coordinates.
 ///
 /// # Arguments
+///
 /// - `[f32; 3]` - Chunk-local position in block units.
 ///
 /// # Returns
+///
 /// - `[u16; 3]` - Quantized position components.
 fn quantize_chunk_local(p: [f32; 3]) -> [u16; 3] {
     let qx: u16 = ((p[0] / CHUNK_SIZE as f32).clamp(0.0, 1.0) * 65535.0).round() as u16;
@@ -865,9 +1125,11 @@ fn quantize_chunk_local(p: [f32; 3]) -> [u16; 3] {
 /// Encodes a unit 3D direction vector using octahedral signed 16-bit compression.
 ///
 /// # Arguments
+///
 /// - `[f32; 3]` - Direction vector to normalize and encode.
 ///
 /// # Returns
+///
 /// - `[i16; 2]` - Octahedral encoded XY components.
 pub(crate) fn encode_octahedral_i16(v: [f32; 3]) -> [i16; 2] {
     let len: f32 = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
@@ -896,9 +1158,11 @@ pub(crate) fn encode_octahedral_i16(v: [f32; 3]) -> [i16; 2] {
 /// Converts a 32-bit float into an IEEE 754 binary16 half-float bit pattern.
 ///
 /// # Arguments
+///
 /// - `f32` - Single-precision floating-point value.
 ///
 /// # Returns
+///
 /// - `u16` - Half-precision IEEE 754 bit representation.
 pub(crate) fn f32_to_f16(val: f32) -> u16 {
     let bits: u32 = val.to_bits();

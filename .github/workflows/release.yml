@@ -61,9 +61,52 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
+  ci-gate:
+    needs: [setup]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      RUST_TEST_THREADS: '1'
+    steps:
+      - name: checkout euv-minecraft
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: euv-minecraft
+
+      - name: checkout euv framework
+        uses: actions/checkout@v4
+        with:
+          repository: euv-dev/euv
+          path: euv
+
+      - name: setup rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - name: cache rust dependencies
+        uses: ./euv-minecraft/.github/actions/cache-cargo
+        with:
+          lane: release-ci-gate
+          workspace: euv-minecraft
+
+      - name: verify formatting clippy unit stress and wasm gates
+        working-directory: euv-minecraft
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test -- --test-threads=1
+          cargo test --release stress -- --test-threads=1
+          RUSTFLAGS='-D warnings -C target-feature=+bulk-memory -C target-feature=+simd128 --cfg getrandom_backend="wasm_js"' \
+            cargo check --lib --target wasm32-unknown-unknown
+
   package-native:
     name: package-${{ matrix.platform }}-${{ matrix.arch }}
-    needs: [setup]
+    needs: [setup, ci-gate]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -175,7 +218,7 @@ jobs:
           if-no-files-found: error
 
   package-macos:
-    needs: [setup]
+    needs: [setup, ci-gate]
     runs-on: macos-latest
     timeout-minutes: 90
     env:
@@ -281,7 +324,7 @@ jobs:
           if-no-files-found: error
 
   package-web-wasm:
-    needs: [setup]
+    needs: [setup, ci-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -432,7 +475,7 @@ jobs:
           if-no-files-found: error
 
   package-ios:
-    needs: [setup]
+    needs: [setup, ci-gate]
     runs-on: macos-latest
     timeout-minutes: 90
     env:
@@ -549,7 +592,7 @@ jobs:
 
   package-android:
     name: package-android-${{ matrix.abi }}
-    needs: [setup]
+    needs: [setup, ci-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -695,6 +738,7 @@ jobs:
     needs:
       [
         setup,
+        ci-gate,
         package-native,
         package-macos,
         package-web-wasm,
@@ -735,46 +779,46 @@ jobs:
           TAG="${{ needs.setup.outputs.tag }}"
           REPO="${{ github.repository }}"
           BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
-          LINUX_X86_64_DEB_ASSET="euv-minecraft-${VERSION}-linux-amd64.deb"
-          LINUX_ARM64_DEB_ASSET="euv-minecraft-${VERSION}-linux-arm64.deb"
           WINDOWS_X86_64_SETUP_ASSET="EuvCraft-${VERSION}-windows-x86_64-setup.exe"
           WINDOWS_ARM64_SETUP_ASSET="EuvCraft-${VERSION}-windows-aarch64-setup.exe"
-          MACOS_ARM64_DMG_ASSET="EuvCraft-${VERSION}-macos-arm64.dmg"
-          MACOS_X86_64_DMG_ASSET="EuvCraft-${VERSION}-macos-x86_64.dmg"
-          LINUX_X86_64_ASSET="euv-minecraft-${VERSION}-linux-x86_64.tar.gz"
-          LINUX_ARM64_ASSET="euv-minecraft-${VERSION}-linux-aarch64.tar.gz"
           WINDOWS_X86_64_ASSET="euv-minecraft-${VERSION}-windows-x86_64.zip"
           WINDOWS_ARM64_ASSET="euv-minecraft-${VERSION}-windows-aarch64.zip"
+          MACOS_ARM64_DMG_ASSET="EuvCraft-${VERSION}-macos-arm64.dmg"
+          MACOS_X86_64_DMG_ASSET="EuvCraft-${VERSION}-macos-x86_64.dmg"
           MACOS_ARM64_ASSET="euv-minecraft-${VERSION}-macos-arm64.tar.gz"
           MACOS_X86_64_ASSET="euv-minecraft-${VERSION}-macos-x86_64.tar.gz"
-          WASM_ASSET="euv-minecraft-${VERSION}-web-wasm.tar.gz"
-          IOS_ARM64_ASSET="EuvCraft-${VERSION}-ios-arm64.tar.gz"
-          IOS_SIM_ARM64_ASSET="EuvCraft-${VERSION}-ios-sim.tar.gz"
-          IOS_SIM_X86_64_ASSET="EuvCraft-${VERSION}-ios-sim-x86_64.tar.gz"
+          LINUX_X86_64_DEB_ASSET="euv-minecraft-${VERSION}-linux-amd64.deb"
+          LINUX_ARM64_DEB_ASSET="euv-minecraft-${VERSION}-linux-arm64.deb"
+          LINUX_X86_64_ASSET="euv-minecraft-${VERSION}-linux-x86_64.tar.gz"
+          LINUX_ARM64_ASSET="euv-minecraft-${VERSION}-linux-aarch64.tar.gz"
           ANDROID_ARM64_ASSET="EuvCraft-${VERSION}-android-arm64.apk"
           ANDROID_ARMV7_ASSET="EuvCraft-${VERSION}-android-armeabi-v7a.apk"
           ANDROID_X86_64_ASSET="EuvCraft-${VERSION}-android-x86_64.apk"
+          IOS_ARM64_ASSET="EuvCraft-${VERSION}-ios-arm64.tar.gz"
+          IOS_SIM_ARM64_ASSET="EuvCraft-${VERSION}-ios-sim.tar.gz"
+          IOS_SIM_X86_64_ASSET="EuvCraft-${VERSION}-ios-sim-x86_64.tar.gz"
+          WASM_ASSET="euv-minecraft-${VERSION}-web-wasm.tar.gz"
           SRC_ASSET="euv-minecraft-${VERSION}.tar.gz"
           CHECKSUMS_ASSET="SHA256SUMS.txt"
           EXPECTED_ASSETS=(
+            "$WINDOWS_X86_64_SETUP_ASSET"
+            "$WINDOWS_ARM64_SETUP_ASSET"
+            "$WINDOWS_X86_64_ASSET"
+            "$WINDOWS_ARM64_ASSET"
+            "$MACOS_ARM64_DMG_ASSET"
+            "$MACOS_X86_64_DMG_ASSET"
+            "$MACOS_ARM64_ASSET"
+            "$MACOS_X86_64_ASSET"
+            "$LINUX_X86_64_DEB_ASSET"
+            "$LINUX_ARM64_DEB_ASSET"
+            "$LINUX_X86_64_ASSET"
+            "$LINUX_ARM64_ASSET"
             "$ANDROID_ARM64_ASSET"
             "$ANDROID_ARMV7_ASSET"
             "$ANDROID_X86_64_ASSET"
-            "$IOS_SIM_ARM64_ASSET"
             "$IOS_ARM64_ASSET"
+            "$IOS_SIM_ARM64_ASSET"
             "$IOS_SIM_X86_64_ASSET"
-            "$MACOS_ARM64_DMG_ASSET"
-            "$MACOS_X86_64_DMG_ASSET"
-            "$WINDOWS_X86_64_SETUP_ASSET"
-            "$WINDOWS_ARM64_SETUP_ASSET"
-            "$LINUX_X86_64_DEB_ASSET"
-            "$LINUX_ARM64_DEB_ASSET"
-            "$MACOS_ARM64_ASSET"
-            "$MACOS_X86_64_ASSET"
-            "$WINDOWS_X86_64_ASSET"
-            "$WINDOWS_ARM64_ASSET"
-            "$LINUX_X86_64_ASSET"
-            "$LINUX_ARM64_ASSET"
             "$WASM_ASSET"
             "$SRC_ASSET"
           )
@@ -797,24 +841,24 @@ jobs:
             printf '### Multi-Platform Installers & Client Packages\n\n'
             printf '| Platform | Architecture | Package | Download |\n'
             printf '| --- | --- | --- | --- |\n'
+            printf '| Windows Installer | `x86_64` | `%s` | [Download Setup EXE](%s/%s) |\n' "$WINDOWS_X86_64_SETUP_ASSET" "$BASE_URL" "$WINDOWS_X86_64_SETUP_ASSET"
+            printf '| Windows Installer | `aarch64` | `%s` | [Download Setup EXE](%s/%s) |\n' "$WINDOWS_ARM64_SETUP_ASSET" "$BASE_URL" "$WINDOWS_ARM64_SETUP_ASSET"
+            printf '| Windows Portable | `x86_64` | `%s` | [Download zip](%s/%s) |\n' "$WINDOWS_X86_64_ASSET" "$BASE_URL" "$WINDOWS_X86_64_ASSET"
+            printf '| Windows Portable | `aarch64` | `%s` | [Download zip](%s/%s) |\n' "$WINDOWS_ARM64_ASSET" "$BASE_URL" "$WINDOWS_ARM64_ASSET"
+            printf '| macOS Installer (Apple Silicon) | `arm64` | `%s` | [Download DMG](%s/%s) |\n' "$MACOS_ARM64_DMG_ASSET" "$BASE_URL" "$MACOS_ARM64_DMG_ASSET"
+            printf '| macOS Installer (Intel) | `x86_64` | `%s` | [Download DMG](%s/%s) |\n' "$MACOS_X86_64_DMG_ASSET" "$BASE_URL" "$MACOS_X86_64_DMG_ASSET"
+            printf '| macOS Portable (Apple Silicon) | `arm64` | `%s` | [Download tar.gz](%s/%s) |\n' "$MACOS_ARM64_ASSET" "$BASE_URL" "$MACOS_ARM64_ASSET"
+            printf '| macOS Portable (Intel) | `x86_64` | `%s` | [Download tar.gz](%s/%s) |\n' "$MACOS_X86_64_ASSET" "$BASE_URL" "$MACOS_X86_64_ASSET"
+            printf '| Linux Installer (Debian/Ubuntu) | `amd64` | `%s` | [Download DEB](%s/%s) |\n' "$LINUX_X86_64_DEB_ASSET" "$BASE_URL" "$LINUX_X86_64_DEB_ASSET"
+            printf '| Linux Installer (Debian/Ubuntu) | `arm64` | `%s` | [Download DEB](%s/%s) |\n' "$LINUX_ARM64_DEB_ASSET" "$BASE_URL" "$LINUX_ARM64_DEB_ASSET"
+            printf '| Linux Portable | `x86_64` | `%s` | [Download tar.gz](%s/%s) |\n' "$LINUX_X86_64_ASSET" "$BASE_URL" "$LINUX_X86_64_ASSET"
+            printf '| Linux Portable | `aarch64` | `%s` | [Download tar.gz](%s/%s) |\n' "$LINUX_ARM64_ASSET" "$BASE_URL" "$LINUX_ARM64_ASSET"
             printf '| Android | `arm64-v8a` | `%s` | [Download APK](%s/%s) |\n' "$ANDROID_ARM64_ASSET" "$BASE_URL" "$ANDROID_ARM64_ASSET"
             printf '| Android | `armeabi-v7a` | `%s` | [Download APK](%s/%s) |\n' "$ANDROID_ARMV7_ASSET" "$BASE_URL" "$ANDROID_ARMV7_ASSET"
             printf '| Android | `x86_64` | `%s` | [Download APK](%s/%s) |\n' "$ANDROID_X86_64_ASSET" "$BASE_URL" "$ANDROID_X86_64_ASSET"
-            printf '| iOS / iPadOS Simulator | `arm64` | `%s` | [Download .app Bundle](%s/%s) |\n' "$IOS_SIM_ARM64_ASSET" "$BASE_URL" "$IOS_SIM_ARM64_ASSET"
             printf '| iOS / iPadOS Device Library | `arm64` | `%s` | [Download Library](%s/%s) |\n' "$IOS_ARM64_ASSET" "$BASE_URL" "$IOS_ARM64_ASSET"
+            printf '| iOS / iPadOS Simulator | `arm64` | `%s` | [Download .app Bundle](%s/%s) |\n' "$IOS_SIM_ARM64_ASSET" "$BASE_URL" "$IOS_SIM_ARM64_ASSET"
             printf '| iOS / iPadOS Simulator Library | `x86_64` | `%s` | [Download Library](%s/%s) |\n' "$IOS_SIM_X86_64_ASSET" "$BASE_URL" "$IOS_SIM_X86_64_ASSET"
-            printf '| macOS Installer (Apple Silicon) | `arm64` | `%s` | [Download DMG](%s/%s) |\n' "$MACOS_ARM64_DMG_ASSET" "$BASE_URL" "$MACOS_ARM64_DMG_ASSET"
-            printf '| macOS Installer (Intel) | `x86_64` | `%s` | [Download DMG](%s/%s) |\n' "$MACOS_X86_64_DMG_ASSET" "$BASE_URL" "$MACOS_X86_64_DMG_ASSET"
-            printf '| Windows Installer | `x86_64` | `%s` | [Download Setup EXE](%s/%s) |\n' "$WINDOWS_X86_64_SETUP_ASSET" "$BASE_URL" "$WINDOWS_X86_64_SETUP_ASSET"
-            printf '| Windows Installer | `aarch64` | `%s` | [Download Setup EXE](%s/%s) |\n' "$WINDOWS_ARM64_SETUP_ASSET" "$BASE_URL" "$WINDOWS_ARM64_SETUP_ASSET"
-            printf '| Linux Installer (Debian/Ubuntu) | `amd64` | `%s` | [Download DEB](%s/%s) |\n' "$LINUX_X86_64_DEB_ASSET" "$BASE_URL" "$LINUX_X86_64_DEB_ASSET"
-            printf '| Linux Installer (Debian/Ubuntu) | `arm64` | `%s` | [Download DEB](%s/%s) |\n' "$LINUX_ARM64_DEB_ASSET" "$BASE_URL" "$LINUX_ARM64_DEB_ASSET"
-            printf '| macOS Portable (Apple Silicon) | `arm64` | `%s` | [Download tar.gz](%s/%s) |\n' "$MACOS_ARM64_ASSET" "$BASE_URL" "$MACOS_ARM64_ASSET"
-            printf '| macOS Portable (Intel) | `x86_64` | `%s` | [Download tar.gz](%s/%s) |\n' "$MACOS_X86_64_ASSET" "$BASE_URL" "$MACOS_X86_64_ASSET"
-            printf '| Windows Portable | `x86_64` | `%s` | [Download zip](%s/%s) |\n' "$WINDOWS_X86_64_ASSET" "$BASE_URL" "$WINDOWS_X86_64_ASSET"
-            printf '| Windows Portable | `aarch64` | `%s` | [Download zip](%s/%s) |\n' "$WINDOWS_ARM64_ASSET" "$BASE_URL" "$WINDOWS_ARM64_ASSET"
-            printf '| Linux Portable | `x86_64` | `%s` | [Download tar.gz](%s/%s) |\n' "$LINUX_X86_64_ASSET" "$BASE_URL" "$LINUX_X86_64_ASSET"
-            printf '| Linux Portable | `aarch64` | `%s` | [Download tar.gz](%s/%s) |\n' "$LINUX_ARM64_ASSET" "$BASE_URL" "$LINUX_ARM64_ASSET"
             printf '| WebAssembly | `wasm32` | `%s` | [Download Web WASM](%s/%s) |\n' "$WASM_ASSET" "$BASE_URL" "$WASM_ASSET"
             printf '| Source Archive | `src` | `%s` | [Download Source](%s/%s) |\n' "$SRC_ASSET" "$BASE_URL" "$SRC_ASSET"
             printf '| SHA-256 Checksums | `all` | `%s` | [Download SHA256SUMS](%s/%s) |\n' "$CHECKSUMS_ASSET" "$BASE_URL" "$CHECKSUMS_ASSET"

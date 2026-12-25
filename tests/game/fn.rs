@@ -298,8 +298,14 @@ fn realistic_physics_and_mc_commands_verified() {
 #[test]
 fn headless_app_renders_visible_3d_frame() {
     let mut config: AppConfig = AppConfig::default();
+    config.set_mode(AppMode::Headless);
+    config.get_mut_window().set_render(RenderConfig::software());
     config.get_mut_window().set_size(640, 360);
-    let mut app: App = App::headless(config).expect("headless app");
+    let app_res: Result<App, PlatformError> = App::new(config);
+    assert!(app_res.is_ok(), "headless app: {:?}", app_res.err());
+    let Ok(mut app) = app_res else {
+        return;
+    };
     let host: GameEngineHost = GameEngineHost::new(MinecraftScene::create(true), 1.0 / 60.0);
     app.attach_game_host(host.clone());
     let viewport_style: Style = style! {
@@ -341,7 +347,20 @@ fn desktop_config_activates_metal_direct_gpu_pbr_scene() {
         720,
         render_cfg,
     );
-    let mut mount_app: App = App::headless(AppConfig::default()).expect("headless mount host");
+    let mut mount_cfg: AppConfig = AppConfig::default();
+    mount_cfg.set_mode(AppMode::Headless);
+    mount_cfg
+        .get_mut_window()
+        .set_render(RenderConfig::software());
+    let mount_res: Result<App, PlatformError> = App::new(mount_cfg);
+    assert!(
+        mount_res.is_ok(),
+        "headless mount host: {:?}",
+        mount_res.err()
+    );
+    let Ok(mut mount_app) = mount_res else {
+        return;
+    };
     let host: GameEngineHost = GameEngineHost::new(MinecraftScene::create(true), 1.0 / 60.0);
     mount_app.attach_game_host(host.clone());
     let viewport_style: Style = style! {

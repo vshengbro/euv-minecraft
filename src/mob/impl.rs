@@ -8,7 +8,10 @@ impl MobKind {
     ///
     /// - `bool` - `true` for hostile night mobs.
     pub const fn is_hostile(self) -> bool {
-        matches!(self, Self::Zombie | Self::Skeleton | Self::Creeper)
+        matches!(
+            self,
+            Self::Zombie | Self::Skeleton | Self::Creeper | Self::Spider
+        )
     }
 
     /// Returns the localized Chinese display name for this mob species.
@@ -26,6 +29,7 @@ impl MobKind {
             Self::Zombie => MOB_ZOMBIE_ZH,
             Self::Skeleton => MOB_SKELETON_ZH,
             Self::Creeper => MOB_CREEPER_ZH,
+            Self::Spider => MOB_SPIDER_ZH,
         }
     }
 
@@ -39,6 +43,7 @@ impl MobKind {
             Self::Chicken => 6.0,
             Self::Sheep | Self::Pig | Self::Wolf => 10.0,
             Self::Cow => 12.0,
+            Self::Spider => 16.0,
             Self::Zombie | Self::Skeleton | Self::Creeper => 20.0,
         }
     }
@@ -53,6 +58,7 @@ impl MobKind {
             Self::Chicken => 0.26,
             Self::Wolf | Self::Pig => 0.36,
             Self::Sheep | Self::Cow => 0.44,
+            Self::Spider => 0.56,
             Self::Zombie | Self::Skeleton | Self::Creeper => 0.35,
         }
     }
@@ -65,6 +71,7 @@ impl MobKind {
     pub const fn height(self) -> f32 {
         match self {
             Self::Chicken => 0.72,
+            Self::Spider => 0.80,
             Self::Wolf => 0.85,
             Self::Pig => 0.92,
             Self::Sheep => 1.25,
@@ -84,6 +91,7 @@ impl MobKind {
             Self::Chicken => 2.1,
             Self::Sheep | Self::Cow | Self::Pig => 2.3,
             Self::Wolf => 3.6,
+            Self::Spider => 3.8,
             Self::Zombie | Self::Creeper => 3.1,
             Self::Skeleton => 2.8,
         }
@@ -96,12 +104,15 @@ impl MobKind {
     /// - `HotbarItem` - Item entity spawned at the mob's defeat position.
     pub const fn loot_drop(self) -> HotbarItem {
         match self {
-            Self::Sheep | Self::Cow | Self::Pig => HotbarItem::CookedSteak,
+            Self::Sheep => HotbarItem::Wool,
+            Self::Cow => HotbarItem::RawBeef,
+            Self::Pig => HotbarItem::CookedPorkchop,
             Self::Chicken => HotbarItem::Apple,
-            Self::Wolf => HotbarItem::Block(BlockId::OakLog),
-            Self::Zombie => HotbarItem::Block(BlockId::Cobblestone),
-            Self::Skeleton => HotbarItem::Bow,
-            Self::Creeper => HotbarItem::Block(BlockId::Tnt),
+            Self::Wolf => HotbarItem::Bone,
+            Self::Zombie => HotbarItem::IronIngot,
+            Self::Skeleton => HotbarItem::Arrow,
+            Self::Creeper => HotbarItem::Gunpowder,
+            Self::Spider => HotbarItem::StringItem,
         }
     }
 
@@ -114,7 +125,7 @@ impl MobKind {
         match self {
             Self::Cow | Self::Pig => 5.0,
             Self::Sheep | Self::Chicken => 3.5,
-            Self::Wolf | Self::Zombie | Self::Skeleton | Self::Creeper => 0.0,
+            Self::Wolf | Self::Zombie | Self::Skeleton | Self::Creeper | Self::Spider => 0.0,
         }
     }
 }
@@ -191,35 +202,46 @@ impl MobSystem {
             MobKind::Cow,
         ];
         for (i, kind) in starters.into_iter().enumerate() {
-            let ang: f32 = (i as f32 / 8.0) * TAU + 0.4;
-            let dist: f32 = 10.0 + (i as f32 * 2.5);
-            let wx: i32 = (center[0] + ang.cos() * dist).floor() as i32;
-            let wz: i32 = (center[2] + ang.sin() * dist).floor() as i32;
-            let sy: i32 = world.surface_y(wx, wz);
-            if sy > SEA_LEVEL
-                && world.get_block(wx, sy, wz).is_solid()
-                && world.get_block(wx, sy + 1, wz).is_air()
-            {
-                let yaw: f32 = self.rand01() * TAU;
-                let target_yaw: f32 = self.rand01() * TAU;
-                let walk_phase: f32 = self.rand01() * TAU;
-                let ai_timer: f32 = 1.0 + self.rand01() * 3.0;
-                self.get_mut_mobs().push(Mob {
-                    kind,
-                    pos: [wx as f32 + 0.5, sy as f32 + 1.02, wz as f32 + 0.5],
-                    vel: [0.0; 3],
-                    yaw,
-                    target_yaw,
-                    walk_phase,
-                    health: kind.max_health(),
-                    hurt_timer: 0.0,
-                    ai_timer,
-                    moving: true,
-                    flee_timer: 0.0,
-                    attack_cooldown: 0.0,
-                    fuse_timer: 0.0,
-                    on_ground: true,
-                });
+            let base_ang: f32 = (i as f32 / 8.0) * TAU + 0.4;
+            let base_dist: f32 = 10.0 + (i as f32 * 2.5);
+            for attempt in 0..8_u32 {
+                let ang: f32 = base_ang + (attempt as f32) * 0.48;
+                let dist: f32 = base_dist + (attempt as f32) * 2.0;
+                let wx: i32 = (center[0] + ang.cos() * dist).floor() as i32;
+                let wz: i32 = (center[2] + ang.sin() * dist).floor() as i32;
+                let sy: i32 = world.surface_y(wx, wz);
+                let ground: BlockId = world.get_block(wx, sy, wz);
+                let natural_ground: bool = matches!(
+                    ground,
+                    BlockId::Grass | BlockId::Dirt | BlockId::Sand | BlockId::Snow
+                );
+                if sy > SEA_LEVEL
+                    && natural_ground
+                    && world.get_block(wx, sy + 1, wz).is_air()
+                    && world.get_block(wx, sy + 2, wz).is_air()
+                {
+                    let yaw: f32 = self.rand01() * TAU;
+                    let target_yaw: f32 = self.rand01() * TAU;
+                    let walk_phase: f32 = self.rand01() * TAU;
+                    let ai_timer: f32 = 1.0 + self.rand01() * 3.0;
+                    self.get_mut_mobs().push(Mob {
+                        kind,
+                        pos: [wx as f32 + 0.5, sy as f32 + 1.02, wz as f32 + 0.5],
+                        vel: [0.0; 3],
+                        yaw,
+                        target_yaw,
+                        walk_phase,
+                        health: kind.max_health(),
+                        hurt_timer: 0.0,
+                        ai_timer,
+                        moving: true,
+                        flee_timer: 0.0,
+                        attack_cooldown: 0.0,
+                        fuse_timer: 0.0,
+                        on_ground: true,
+                    });
+                    break;
+                }
             }
         }
     }
@@ -279,7 +301,8 @@ impl MobSystem {
             if d > 72.0 || pos[1] < 2.0 {
                 return false;
             }
-            if !is_night && m.get_kind().is_hostile() && sun_y > 0.25 {
+            let undead_burns: bool = matches!(m.get_kind(), MobKind::Zombie | MobKind::Skeleton);
+            if !is_night && undead_burns && sun_y > 0.25 {
                 let hp: f32 = m.get_health() - dt * 3.0;
                 m.set_health(hp);
                 m.set_hurt_timer(0.25);
@@ -400,8 +423,25 @@ impl MobSystem {
                 vel[2] = 0.0;
                 blocked = true;
             }
-            if blocked && m.get_on_ground() && m.get_moving() {
-                vel[1] = 7.8;
+            if blocked && m.get_moving() {
+                if kind == MobKind::Spider {
+                    vel[1] = 5.4;
+                } else if m.get_on_ground() {
+                    vel[1] = 7.8;
+                }
+            }
+            if kind == MobKind::Spider
+                && survival_mode
+                && m.get_on_ground()
+                && dist_p > 1.8
+                && dist_p < 5.2
+                && m.get_attack_cooldown() <= 0.0
+            {
+                let inv_d: f32 = 1.0 / dist_p.max(0.2);
+                vel[0] = dx_p * inv_d * 7.2;
+                vel[1] = 6.2;
+                vel[2] = dz_p * inv_d * 7.2;
+                m.set_attack_cooldown(1.4);
             }
             let try_y: f32 = pos[1] + vel[1] * dt;
             let mut on_ground: bool = false;
@@ -490,12 +530,14 @@ impl MobSystem {
         let biome: BiomeId = world.biome_at(wx, wz);
         let r: f32 = self.rand01();
         let kind: MobKind = if hostile {
-            if r < 0.42 {
+            if r < 0.32 {
                 MobKind::Zombie
-            } else if r < 0.74 {
+            } else if r < 0.58 {
                 MobKind::Skeleton
-            } else {
+            } else if r < 0.80 {
                 MobKind::Creeper
+            } else {
+                MobKind::Spider
             }
         } else {
             match biome {
@@ -1038,6 +1080,61 @@ impl MobSystem {
                             swing * sgn,
                             [lx, 0.48, lz],
                             [58, 158, 48],
+                        );
+                    }
+                }
+                MobKind::Spider => {
+                    add_part(
+                        [0.0, 0.42, 0.34],
+                        [0.44, 0.36, 0.42],
+                        0.0,
+                        [0.0; 3],
+                        [38, 34, 42],
+                    );
+                    add_part(
+                        [0.0, 0.44, 0.0],
+                        [0.34, 0.30, 0.32],
+                        0.0,
+                        [0.0; 3],
+                        [46, 40, 50],
+                    );
+                    add_part(
+                        [0.0, 0.48, -0.44],
+                        [0.62, 0.48, 0.68],
+                        0.0,
+                        [0.0; 3],
+                        [32, 28, 36],
+                    );
+                    add_part(
+                        [-0.12, 0.46, 0.56],
+                        [0.10, 0.08, 0.04],
+                        0.0,
+                        [0.0; 3],
+                        [218, 32, 36],
+                    );
+                    add_part(
+                        [0.12, 0.46, 0.56],
+                        [0.10, 0.08, 0.04],
+                        0.0,
+                        [0.0; 3],
+                        [218, 32, 36],
+                    );
+                    for &(lx, lz, sgn) in &[
+                        (-0.46, 0.24, 1.0),
+                        (0.46, 0.24, -1.0),
+                        (-0.52, 0.06, -1.0),
+                        (0.52, 0.06, 1.0),
+                        (-0.52, -0.14, 1.0),
+                        (0.52, -0.14, -1.0),
+                        (-0.46, -0.34, -1.0),
+                        (0.46, -0.34, 1.0),
+                    ] {
+                        add_part(
+                            [lx, 0.20, lz],
+                            [0.46, 0.11, 0.11],
+                            swing * sgn * 0.75,
+                            [lx * 0.4, 0.36, lz],
+                            [42, 38, 46],
                         );
                     }
                 }

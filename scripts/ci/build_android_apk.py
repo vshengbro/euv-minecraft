@@ -317,6 +317,9 @@ codegen-units = 1
 incremental = false
 panic = "unwind"
 strip = "symbols"
+
+[patch.crates-io]
+euv = {{ path = "{euv_escaped}" }}
 """,
             encoding="utf-8",
         )

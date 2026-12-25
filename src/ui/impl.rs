@@ -15,6 +15,36 @@ impl TouchControlMode {
         }
     }
 
+    /// Encodes this touch mode to a compact byte for settings storage.
+    ///
+    /// # Returns
+    ///
+    /// - `u8` - `0=Auto`, `1=Enabled`, `2=Disabled`.
+    pub const fn encode_u8(self) -> u8 {
+        match self {
+            Self::Auto => 0,
+            Self::Enabled => 1,
+            Self::Disabled => 2,
+        }
+    }
+
+    /// Decodes a touch mode byte from persisted settings.
+    ///
+    /// # Arguments
+    ///
+    /// - `u8` - Stored byte value.
+    ///
+    /// # Returns
+    ///
+    /// - `Self` - Decoded touch control preference.
+    pub const fn decode_u8(raw: u8) -> Self {
+        match raw {
+            1 => Self::Enabled,
+            2 => Self::Disabled,
+            _ => Self::Auto,
+        }
+    }
+
     /// Returns the localized Chinese label for this touch mode.
     ///
     /// # Returns
@@ -78,6 +108,7 @@ impl TouchController {
     /// - `&InputState` - Current frame input state.
     /// - `f32` - Viewport width in logical points.
     /// - `f32` - Viewport height in logical points.
+    /// - `f32` - Effective top safe-area inset in logical points.
     /// - `bool` - Whether creative flight mode is currently enabled.
     ///
     /// # Returns
@@ -218,9 +249,106 @@ impl TouchController {
     }
 }
 
+/// Inherent implementation of [`WorldCreateDraft`].
+impl WorldCreateDraft {
+    /// Creates a new world creation draft pre-populated with a default name and seed.
+    ///
+    /// # Arguments
+    ///
+    /// - `u32` - Initial deterministic terrain seed.
+    ///
+    /// # Returns
+    ///
+    /// - `Self` - Initialized creation draft.
+    pub fn new_default(seed: u32) -> Self {
+        Self {
+            name: UI_DEFAULT_WORLD_NAME_ZH.to_string(),
+            seed_text: format!("{seed}"),
+            seed,
+            mode: GameMode::Survival,
+            gen_type: WorldGenType::Normal,
+            renaming_world_id: None,
+        }
+    }
+
+    /// Creates a draft pre-filled to rename an existing persisted world.
+    ///
+    /// # Arguments
+    ///
+    /// - `&WorldMeta` - Existing world metadata being renamed.
+    ///
+    /// # Returns
+    ///
+    /// - `Self` - Rename draft preserving the world's seed, mode, and generator.
+    pub fn new_rename(meta: &WorldMeta) -> Self {
+        Self {
+            name: meta.get_name().clone(),
+            seed_text: format!("{}", meta.get_seed()),
+            seed: meta.get_seed(),
+            mode: meta.get_mode(),
+            gen_type: meta.get_gen_type(),
+            renaming_world_id: Some(meta.get_id().clone()),
+        }
+    }
+
+    /// Advances the draft seed using a deterministic hash mix.
+    ///
+    /// # Arguments
+    ///
+    /// - `u32` - Additional entropy salt (e.g. animation clock bits).
+    pub fn randomize_seed(&mut self, salt: u32) {
+        let mixed: u32 = self
+            .get_seed()
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223)
+            ^ salt.wrapping_mul(2_246_822_519);
+        let next: u32 = if mixed == 0 { 2026_0517 } else { mixed };
+        self.set_seed(next);
+        self.set_seed_text(format!("{next}"));
+    }
+
+    /// Cycles the draft game mode across `Survival -> Creative -> Hardcore -> Spectator`.
+    pub fn cycle_mode(&mut self) {
+        self.set_mode(self.get_mode().next());
+    }
+
+    /// Cycles the draft terrain generator preset across `Normal -> Flat -> Amplified`.
+    pub fn cycle_gen_type(&mut self) {
+        self.set_gen_type(self.get_gen_type().next());
+    }
+
+    /// Processes keyboard character entry and Backspace for editing the world name.
+    ///
+    /// # Arguments
+    ///
+    /// - `&InputState` - Current frame input state.
+    pub fn update_typing(&mut self, input: &InputState) {
+        if input.is_key_just_pressed(KeyCode::Backspace) {
+            let _: Option<char> = self.get_mut_name().pop();
+        }
+        let shift: bool = input.get_modifiers().get_shift();
+        if input.is_key_just_pressed(KeyCode::Space) && self.get_name().chars().count() < 24 {
+            self.get_mut_name().push(' ');
+        }
+        for ch in ('a'..='z').chain('0'..='9').chain(['-', '_']) {
+            let pressed: bool = input.is_key_just_pressed(KeyCode::Character(ch))
+                || (ch.is_ascii_alphabetic()
+                    && input.is_key_just_pressed(KeyCode::Character(ch.to_ascii_uppercase())));
+            if pressed && self.get_name().chars().count() < 24 {
+                self.get_mut_name()
+                    .push(if shift && ch.is_ascii_alphabetic() {
+                        ch.to_ascii_uppercase()
+                    } else {
+                        ch
+                    });
+            }
+        }
+    }
+}
+
 /// Inherent implementation of [`InventoryUi`].
 impl InventoryUi {
-    /// Creates a closed inventory and crafting modal pre-populated with all items and recipes.
+    /// Creates a closed container and inventory UI with pre-baked item icons.
     ///
     /// # Arguments
     ///
@@ -233,22 +361,71 @@ impl InventoryUi {
     where
         F: Fn(HotbarItem) -> ImageBuffer,
     {
+        let mut icon_cache: HashMap<u16, ImageBuffer> = HashMap::new();
         let items: Vec<(HotbarItem, ImageBuffer)> = INVENTORY_ALL_ITEMS
             .iter()
-            .map(|&it: &HotbarItem| (it, icon_fn(it)))
+            .map(|&it: &HotbarItem| {
+                let img: ImageBuffer = icon_fn(it);
+                let _: Option<ImageBuffer> = icon_cache.insert(it.encode_u16(), img.clone());
+                (it, img)
+            })
             .collect();
-        let recipe_icons: Vec<ImageBuffer> = CRAFTING_RECIPES
-            .iter()
-            .map(|r: &CraftingRecipe| icon_fn(r.get_output().0))
-            .collect();
+        for recipe in CraftRecipe::all() {
+            let out_it: HotbarItem = recipe.get_output_item();
+            let _: &mut ImageBuffer = icon_cache
+                .entry(out_it.encode_u16())
+                .or_insert_with(|| icon_fn(out_it));
+            for &(inp_it, cnt) in recipe.get_inputs().iter().take(recipe.get_input_count()) {
+                if cnt > 0 {
+                    let _: &mut ImageBuffer = icon_cache
+                        .entry(inp_it.encode_u16())
+                        .or_insert_with(|| icon_fn(inp_it));
+                }
+            }
+        }
         Self {
             open: false,
+            container: ContainerScreen::None,
+            recipe_category: None,
             items,
-            recipe_icons,
+            icon_cache,
         }
     }
 
-    /// Computes responsive panel bounds, item grid metrics, recipe dimensions, and close button.
+    /// Opens the container UI in the specified station or player inventory mode.
+    ///
+    /// # Arguments
+    ///
+    /// - `ContainerScreen` - Target container screen to present.
+    pub(crate) fn open_container(&mut self, screen: ContainerScreen) {
+        self.set_container(screen);
+        self.set_open(screen != ContainerScreen::None);
+    }
+
+    /// Closes the container UI and clears the active container station.
+    pub(crate) fn close(&mut self) {
+        self.set_open(false);
+        self.set_container(ContainerScreen::None);
+    }
+
+    /// Returns a cached icon buffer for `item`, synthesizing one on demand if absent.
+    ///
+    /// # Arguments
+    ///
+    /// - `HotbarItem` - Item whose icon is requested.
+    ///
+    /// # Returns
+    ///
+    /// - `ImageBuffer` - Ready-to-draw 48x48 item icon.
+    pub(crate) fn icon_for(&self, item: HotbarItem) -> ImageBuffer {
+        if let Some(img) = self.get_icon_cache().get(&item.encode_u16()) {
+            img.clone()
+        } else {
+            build_item_icon(item)
+        }
+    }
+
+    /// Computes responsive modal panel bounds, close button, slot pitch, and side-panel geometry.
     ///
     /// # Arguments
     ///
@@ -257,212 +434,823 @@ impl InventoryUi {
     ///
     /// # Returns
     ///
-    /// - `(Rect, Rect, f32, f32, f32, f32, usize)` - Panel rect, close rect, grid X/Y, cell, gap, cols.
-    fn modal_metrics(&self, vp_w: f32, vp_h: f32) -> (Rect, Rect, f32, f32, f32, f32, usize) {
-        let cols: usize = if vp_w < 540.0 { 6 } else { 8 };
-        let rows: usize = self.get_items().len().div_ceil(cols);
-        let compact: bool = vp_w < 680.0 || vp_h < 520.0;
-        let pad: f32 = if compact { 12.0 } else { 22.0 };
-        let gap: f32 = if compact { 4.5 } else { 7.0 };
-        let header_h: f32 = if compact { 28.0 } else { 36.0 };
-        let rec_h: f32 = if compact { 28.0 } else { 42.0 };
-        let craft_block_h: f32 = 22.0 + rec_h * 3.0 + gap * 2.0;
-        let max_cell_w: f32 =
-            ((vp_w - pad * 2.0 - 20.0 - (cols - 1) as f32 * gap) / cols as f32).floor();
-        let max_cell_h: f32 = ((vp_h
-            - pad * 2.0
-            - header_h
-            - craft_block_h
-            - 24.0
-            - (rows.saturating_sub(1)) as f32 * gap)
-            / rows as f32)
-            .floor();
-        let cell: f32 = max_cell_w.min(max_cell_h).clamp(26.0, 46.0);
-        let grid_w: f32 = cols as f32 * cell + (cols - 1) as f32 * gap;
-        let grid_h: f32 = rows as f32 * cell + (rows.saturating_sub(1)) as f32 * gap;
-        let pw: f32 = grid_w + pad * 2.0;
-        let ph: f32 = header_h + grid_h + craft_block_h + pad * 2.0;
+    /// - `(Rect, Rect, f32, f32, f32, f32)` - `(panel, close_rect, cell, gap, left_x, side_x)`.
+    fn modal_layout(&self, vp_w: f32, vp_h: f32) -> (Rect, Rect, f32, f32, f32, f32) {
+        let compact: bool = vp_w < 780.0 || vp_h < 560.0;
+        let show_side: bool =
+            vp_w >= 680.0 && !matches!(self.get_container(), ContainerScreen::Chest(_));
+        let pad: f32 = if compact { 12.0 } else { 18.0 };
+        let gap: f32 = if compact { 4.0 } else { 5.5 };
+        let side_w: f32 = if show_side {
+            if compact { 190.0 } else { 246.0 }
+        } else {
+            0.0
+        };
+        let side_gap: f32 = if show_side { 14.0 } else { 0.0 };
+        let max_left_w: f32 = (vp_w - pad * 2.0 - side_w - side_gap - 24.0).max(260.0);
+        let max_cell_w: f32 = ((max_left_w - 8.0 * gap) / 9.0).floor();
+        let max_cell_h: f32 = ((vp_h - 130.0 - 7.0 * gap) / 8.2).floor();
+        let cell: f32 = max_cell_w.min(max_cell_h).clamp(26.0, 44.0);
+        let grid_w: f32 = 9.0 * cell + 8.0 * gap;
+        let header_h: f32 = if compact { 32.0 } else { 38.0 };
+        let top_h: f32 = match self.get_container() {
+            ContainerScreen::Chest(_) => 3.0 * cell + 2.0 * gap + 22.0,
+            ContainerScreen::CraftingTable3x3 => 3.0 * cell + 2.0 * gap + 24.0,
+            ContainerScreen::Furnace(_) => 3.0 * cell + 2.0 * gap + 22.0,
+            ContainerScreen::Inventory2x2 | ContainerScreen::None => 3.0 * cell + 2.0 * gap + 24.0,
+        };
+        let inv_h: f32 = 4.0 * cell + 3.0 * gap + 36.0;
+        let pw: f32 = pad * 2.0 + grid_w + side_gap + side_w;
+        let ph: f32 = (header_h + top_h + inv_h + pad * 2.0).min(vp_h - 16.0);
         let px: f32 = (vp_w - pw) * 0.5;
         let py: f32 = (vp_h - ph) * 0.5;
-        let gx: f32 = px + pad;
-        let gy: f32 = py + pad + header_h;
         let close_s: f32 = if compact { 24.0 } else { 28.0 };
-        let close_rect: Rect = Rect::new(px + pw - pad - close_s, py + pad * 0.6, close_s, close_s);
+        let close_rect: Rect = Rect::new(px + pw - pad - close_s, py + 8.0, close_s, close_s);
+        let left_x: f32 = px + pad;
+        let side_x: f32 = left_x + grid_w + side_gap;
         (
             Rect::new(px, py, pw, ph),
             close_rect,
-            gx,
-            gy,
             cell,
             gap,
-            cols,
+            left_x,
+            side_x,
         )
     }
 
-    /// Handles primary clicks inside the open inventory grid, crafting strip, or close controls.
+    /// Collects all interactive container slot rectangles for the active screen layout.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Viewport width in logical points.
+    /// - `f32` - Viewport height in logical points.
+    ///
+    /// # Returns
+    ///
+    /// - `Vec<(ContainerSlotRef, Rect)>` - Ordered interactive slots and their hitboxes.
+    fn collect_slot_rects(&self, vp_w: f32, vp_h: f32) -> Vec<(ContainerSlotRef, Rect)> {
+        let (panel, _, cell, gap, left_x, _): (Rect, Rect, f32, f32, f32, f32) =
+            self.modal_layout(vp_w, vp_h);
+        let compact: bool = vp_w < 780.0 || vp_h < 560.0;
+        let header_h: f32 = if compact { 32.0 } else { 38.0 };
+        let top_y: f32 = panel.get_y() + header_h + 18.0;
+        let mut out: Vec<(ContainerSlotRef, Rect)> = Vec::with_capacity(68);
+        match self.get_container() {
+            ContainerScreen::Inventory2x2 | ContainerScreen::None => {
+                for a in 0..4_usize {
+                    let col: usize = a % 2;
+                    let row: usize = a / 2;
+                    out.push((
+                        ContainerSlotRef::Armor(a),
+                        Rect::new(
+                            left_x + col as f32 * (cell + gap),
+                            top_y + row as f32 * (cell + gap),
+                            cell,
+                            cell,
+                        ),
+                    ));
+                }
+                out.push((
+                    ContainerSlotRef::Offhand,
+                    Rect::new(
+                        left_x + 2.5 * (cell + gap),
+                        top_y + (cell + gap) * 0.5,
+                        cell,
+                        cell,
+                    ),
+                ));
+                let cg_x: f32 = left_x + 4.3 * (cell + gap);
+                let cg_idx: [usize; 4] = [0, 1, 3, 4];
+                for (i, &grid_i) in cg_idx.iter().enumerate() {
+                    let col: usize = i % 2;
+                    let row: usize = i / 2;
+                    out.push((
+                        ContainerSlotRef::CraftGrid(grid_i),
+                        Rect::new(
+                            cg_x + col as f32 * (cell + gap),
+                            top_y + row as f32 * (cell + gap),
+                            cell,
+                            cell,
+                        ),
+                    ));
+                }
+                out.push((
+                    ContainerSlotRef::CraftOutput,
+                    Rect::new(
+                        cg_x + 2.8 * (cell + gap),
+                        top_y + (cell + gap) * 0.5,
+                        cell,
+                        cell,
+                    ),
+                ));
+            }
+            ContainerScreen::CraftingTable3x3 => {
+                let cg_x: f32 = left_x + 1.5 * (cell + gap);
+                for grid_i in 0..9_usize {
+                    let col: usize = grid_i % 3;
+                    let row: usize = grid_i / 3;
+                    out.push((
+                        ContainerSlotRef::CraftGrid(grid_i),
+                        Rect::new(
+                            cg_x + col as f32 * (cell + gap),
+                            top_y + row as f32 * (cell + gap),
+                            cell,
+                            cell,
+                        ),
+                    ));
+                }
+                out.push((
+                    ContainerSlotRef::CraftOutput,
+                    Rect::new(cg_x + 4.2 * (cell + gap), top_y + (cell + gap), cell, cell),
+                ));
+            }
+            ContainerScreen::Furnace(_) => {
+                let fx: f32 = left_x + 2.2 * (cell + gap);
+                out.push((
+                    ContainerSlotRef::FurnaceInput,
+                    Rect::new(fx, top_y, cell, cell),
+                ));
+                out.push((
+                    ContainerSlotRef::FurnaceFuel,
+                    Rect::new(fx, top_y + 2.0 * (cell + gap), cell, cell),
+                ));
+                out.push((
+                    ContainerSlotRef::FurnaceOutput,
+                    Rect::new(fx + 3.2 * (cell + gap), top_y + (cell + gap), cell, cell),
+                ));
+            }
+            ContainerScreen::Chest(_) => {
+                for idx in 0..27_usize {
+                    let col: usize = idx % 9;
+                    let row: usize = idx / 9;
+                    out.push((
+                        ContainerSlotRef::ChestSlot(idx),
+                        Rect::new(
+                            left_x + col as f32 * (cell + gap),
+                            top_y + row as f32 * (cell + gap),
+                            cell,
+                            cell,
+                        ),
+                    ));
+                }
+            }
+        }
+        let inv_y: f32 = top_y + 3.0 * cell + 2.0 * gap + 22.0;
+        for row in 0..3_usize {
+            for col in 0..9_usize {
+                let slot_idx: usize = 9 + row * 9 + col;
+                out.push((
+                    ContainerSlotRef::Inventory(slot_idx),
+                    Rect::new(
+                        left_x + col as f32 * (cell + gap),
+                        inv_y + row as f32 * (cell + gap),
+                        cell,
+                        cell,
+                    ),
+                ));
+            }
+        }
+        let hotbar_y: f32 = inv_y + 3.0 * (cell + gap) + 12.0;
+        for col in 0..9_usize {
+            out.push((
+                ContainerSlotRef::Inventory(col),
+                Rect::new(left_x + col as f32 * (cell + gap), hotbar_y, cell, cell),
+            ));
+        }
+        out
+    }
+
+    /// Returns filtered recipe indices into [`CraftRecipe::all`] for the active category tab.
+    ///
+    /// # Returns
+    ///
+    /// - `Vec<usize>` - Matching recipe indices.
+    fn filtered_recipe_indices(&self) -> Vec<usize> {
+        let cat: Option<RecipeCategory> = self.try_get_recipe_category();
+        CraftRecipe::all()
+            .iter()
+            .enumerate()
+            .filter(|&(_, r): &(usize, &CraftRecipe)| {
+                cat.is_none_or(|c: RecipeCategory| r.get_category() == c)
+            })
+            .map(|(i, _): (usize, &CraftRecipe)| i)
+            .collect()
+    }
+
+    /// Handles primary, secondary, and Shift-clicks inside the open container modal.
     ///
     /// # Arguments
     ///
     /// - `&InputState` - Current frame input state.
     /// - `f32` - Viewport width in logical points.
     /// - `f32` - Viewport height in logical points.
+    /// - `GameMode` - Active game mode (controls Creative catalog visibility).
     ///
     /// # Returns
     ///
-    /// - `Option<InventoryAction>` - Clicked equip item, crafting recipe index, or close action.
+    /// - `Option<InventoryAction>` - Resolved slot, recipe, creative equip, category, or close action.
     pub(crate) fn handle_click(
         &self,
         input: &InputState,
         vp_w: f32,
         vp_h: f32,
+        mode: GameMode,
     ) -> Option<InventoryAction> {
-        if !self.get_open() || !input.is_button_just_pressed(PointerButton::Primary) {
+        if !self.get_open() {
+            return None;
+        }
+        let left_click: bool = input.is_button_just_pressed(PointerButton::Primary);
+        let right_click: bool = input.is_button_just_pressed(PointerButton::Secondary);
+        if !left_click && !right_click {
             return None;
         }
         let ptr: Point = input.get_pointer_position();
-        let (mx, my): (f32, f32) = (ptr.get_x(), ptr.get_y());
-        let (panel, close_rect, gx, gy, cell, gap, cols): (Rect, Rect, f32, f32, f32, f32, usize) =
-            self.modal_metrics(vp_w, vp_h);
-        if point_in_rect(ptr, close_rect) || !point_in_rect(ptr, panel) {
+        let (panel, close_rect, _, _, _, side_x): (Rect, Rect, f32, f32, f32, f32) =
+            self.modal_layout(vp_w, vp_h);
+        if left_click && (point_in_rect(ptr, close_rect) || !point_in_rect(ptr, panel)) {
             return Some(InventoryAction::Close);
         }
-        for (i, (item, _)) in self.get_items().iter().enumerate() {
-            let col: usize = i % cols;
-            let row: usize = i / cols;
-            let sx: f32 = gx + col as f32 * (cell + gap);
-            let sy: f32 = gy + row as f32 * (cell + gap);
-            if mx >= sx && mx <= sx + cell && my >= sy && my <= sy + cell {
-                return Some(InventoryAction::Equip(*item));
+        let shift: bool = input.get_modifiers().get_shift();
+        for (slot_ref, rect) in self.collect_slot_rects(vp_w, vp_h) {
+            if point_in_rect(ptr, rect) {
+                if shift && left_click {
+                    return Some(InventoryAction::SlotShift(slot_ref));
+                }
+                if right_click {
+                    return Some(InventoryAction::SlotRight(slot_ref));
+                }
+                return Some(InventoryAction::SlotLeft(slot_ref));
             }
         }
-        let rows: usize = self.get_items().len().div_ceil(cols);
-        let grid_w: f32 = cols as f32 * cell + (cols - 1) as f32 * gap;
-        let craft_y: f32 = gy + rows as f32 * (cell + gap) + 22.0;
-        let rec_cols: usize = 3;
-        let rec_w: f32 = (grid_w - (rec_cols - 1) as f32 * gap) / rec_cols as f32;
-        let rec_h: f32 = if vp_w < 680.0 || vp_h < 520.0 {
-            28.0
-        } else {
-            42.0
-        };
-        for i in 0..CRAFTING_RECIPES.len() {
-            let col: usize = i % rec_cols;
-            let row: usize = i / rec_cols;
-            let rx: f32 = gx + col as f32 * (rec_w + gap);
-            let ry: f32 = craft_y + row as f32 * (rec_h + gap);
-            if mx >= rx && mx <= rx + rec_w && my >= ry && my <= ry + rec_h {
-                return Some(InventoryAction::Craft(i));
+        if !left_click {
+            return None;
+        }
+        let show_side: bool =
+            vp_w >= 680.0 && !matches!(self.get_container(), ContainerScreen::Chest(_));
+        if !show_side {
+            return None;
+        }
+        let compact: bool = vp_w < 780.0 || vp_h < 560.0;
+        let pad: f32 = if compact { 12.0 } else { 18.0 };
+        let header_h: f32 = if compact { 32.0 } else { 38.0 };
+        let side_w: f32 = (panel.get_x() + panel.get_width() - pad - side_x).max(160.0);
+        let side_y: f32 = panel.get_y() + header_h + 10.0;
+        if mode == GameMode::Creative
+            && matches!(self.get_container(), ContainerScreen::Inventory2x2)
+        {
+            let cols: usize = if compact { 5 } else { 6 };
+            let c_gap: f32 = 4.0;
+            let c_cell: f32 =
+                ((side_w - (cols - 1) as f32 * c_gap) / cols as f32).clamp(24.0, 36.0);
+            let grid_y: f32 = side_y + 22.0;
+            for (i, (item, _)) in self.get_items().iter().enumerate() {
+                let col: usize = i % cols;
+                let row: usize = i / cols;
+                let r: Rect = Rect::new(
+                    side_x + col as f32 * (c_cell + c_gap),
+                    grid_y + row as f32 * (c_cell + c_gap),
+                    c_cell,
+                    c_cell,
+                );
+                if point_in_rect(ptr, r) {
+                    return Some(InventoryAction::Equip(*item));
+                }
+            }
+            return None;
+        }
+        let cats: [Option<RecipeCategory>; 7] = [
+            None,
+            Some(RecipeCategory::Basics),
+            Some(RecipeCategory::Tools),
+            Some(RecipeCategory::Combat),
+            Some(RecipeCategory::Armor),
+            Some(RecipeCategory::Blocks),
+            Some(RecipeCategory::Stations),
+        ];
+        let tab_cols: usize = 4;
+        let tab_w: f32 = (side_w - (tab_cols - 1) as f32 * 4.0) / tab_cols as f32;
+        let tab_h: f32 = 20.0;
+        for (idx, cat) in cats.iter().enumerate() {
+            let col: usize = idx % tab_cols;
+            let row: usize = idx / tab_cols;
+            let tr: Rect = Rect::new(
+                side_x + col as f32 * (tab_w + 4.0),
+                side_y + 20.0 + row as f32 * (tab_h + 4.0),
+                tab_w,
+                tab_h,
+            );
+            if point_in_rect(ptr, tr) {
+                return Some(InventoryAction::SelectCategory(*cat));
+            }
+        }
+        let list_y: f32 = side_y + 72.0;
+        let row_h: f32 = 26.0;
+        let max_rows: usize = (((panel.get_y() + panel.get_height() - pad - 18.0 - list_y)
+            / (row_h + 4.0))
+            .floor() as usize)
+            .min(11);
+        let indices: Vec<usize> = self.filtered_recipe_indices();
+        for (vis_idx, &rec_idx) in indices.iter().take(max_rows).enumerate() {
+            let rr: Rect = Rect::new(
+                side_x,
+                list_y + vis_idx as f32 * (row_h + 4.0),
+                side_w,
+                row_h,
+            );
+            if point_in_rect(ptr, rr) {
+                return Some(InventoryAction::Craft(rec_idx));
             }
         }
         None
     }
 
-    /// Draws the inventory picker and crafting table modal when open.
+    /// Draws the active inventory, crafting table, furnace, or chest modal plus floating cursor stack.
     ///
     /// # Arguments
     ///
     /// - `&mut GameRenderContext<'_>` - Active frame render context.
-    /// - `f32` - Viewport width in logical points.
-    /// - `f32` - Viewport height in logical points.
-    pub fn draw(&self, ctx: &mut GameRenderContext<'_>, vp_w: f32, vp_h: f32) {
+    /// - `[f32; 2]` - Viewport `[width, height]` in logical points.
+    /// - `Point` - Current pointer coordinates for hover highlights and cursor stack.
+    /// - `GameMode` - Active game mode.
+    /// - `&PlayerInventory` - Live player inventory, armor, offhand, crafting grid, and cursor.
+    /// - `&BlockEntityStore` - World chest and furnace states.
+    pub(crate) fn draw(
+        &self,
+        ctx: &mut GameRenderContext<'_>,
+        vp: [f32; 2],
+        ptr: Point,
+        mode: GameMode,
+        inv: &PlayerInventory,
+        entities: &BlockEntityStore,
+    ) {
         if !self.get_open() {
             return;
         }
+        let vp_w: f32 = vp[0];
+        let vp_h: f32 = vp[1];
         ctx.fill_rect(
             Rect::new(0.0, 0.0, vp_w, vp_h),
-            Color::rgba(12, 14, 16, 132),
+            Color::rgba(10, 12, 16, 142),
         );
-        let (panel, close_rect, gx, gy, cell, gap, cols): (Rect, Rect, f32, f32, f32, f32, usize) =
-            self.modal_metrics(vp_w, vp_h);
-        let compact: bool = vp_w < 680.0 || vp_h < 520.0;
-        let rows: usize = self.get_items().len().div_ceil(cols);
-        let grid_w: f32 = cols as f32 * cell + (cols - 1) as f32 * gap;
-        let stone_body: Color = Color::rgba(50, 54, 60, 246);
+        let (panel, close_rect, cell, gap, left_x, side_x): (Rect, Rect, f32, f32, f32, f32) =
+            self.modal_layout(vp_w, vp_h);
+        let compact: bool = vp_w < 780.0 || vp_h < 560.0;
+        let pad: f32 = if compact { 12.0 } else { 18.0 };
+        let header_h: f32 = if compact { 32.0 } else { 38.0 };
+        let stone_body: Color = Color::rgba(48, 52, 58, 248);
         let stone_hl: Color = Color::rgba(112, 118, 128, 226);
-        let stone_sh: Color = Color::rgba(28, 31, 36, 248);
-        let stone_out: Color = Color::rgba(14, 16, 18, 252);
-        let oak_body: Color = Color::rgba(104, 74, 46, 242);
-        let oak_hl: Color = Color::rgba(148, 110, 72, 225);
-        let oak_sh: Color = Color::rgba(62, 42, 24, 246);
+        let stone_sh: Color = Color::rgba(26, 29, 34, 250);
+        let stone_out: Color = Color::rgba(12, 14, 18, 252);
+        let oak_body: Color = Color::rgba(104, 74, 46, 244);
+        let oak_hl: Color = Color::rgba(148, 110, 72, 226);
+        let oak_sh: Color = Color::rgba(62, 42, 24, 248);
         draw_voxel_panel(ctx, panel, stone_body, stone_hl, stone_sh, stone_out);
-        let hdr_h: f32 = (gy - panel.get_y() - 6.0).max(26.0);
         draw_voxel_panel(
             ctx,
             Rect::new(
                 panel.get_x() + 4.0,
                 panel.get_y() + 4.0,
                 panel.get_width() - 8.0,
-                hdr_h,
+                header_h,
             ),
             oak_body,
             oak_hl,
             oak_sh,
             stone_out,
         );
-        let title_f: f32 = if compact { 11.5 } else { 14.0 };
+        let title_str: &str = match self.get_container() {
+            ContainerScreen::CraftingTable3x3 => UI_TABLE_TITLE,
+            ContainerScreen::Furnace(_) => UI_FURNACE_TITLE,
+            ContainerScreen::Chest(_) => UI_CHEST_TITLE,
+            ContainerScreen::Inventory2x2 | ContainerScreen::None => UI_INVENTORY_TITLE,
+        };
+        let title_f: f32 = if compact { 11.5 } else { 13.5 };
         ctx.draw_text(
-            Point::new(gx, panel.get_y() + 4.0 + (hdr_h - title_f * 1.25) * 0.5),
-            UI_INVENTORY_TITLE.to_string(),
+            Point::new(
+                left_x,
+                panel.get_y() + 4.0 + (header_h - title_f * 1.25) * 0.5,
+            ),
+            title_str.to_string(),
             title_f,
             Color::rgba(255, 248, 224, 255),
         );
         draw_voxel_close_icon(ctx, close_rect);
-        let icon_inset: f32 = (cell * 0.16).clamp(3.0, 7.0);
-        let icon_s: f32 = (cell - icon_inset * 2.0).max(16.0);
-        for (i, (_, icon)) in self.get_items().iter().enumerate() {
-            let col: usize = i % cols;
-            let row: usize = i / cols;
-            let sx: f32 = gx + col as f32 * (cell + gap);
-            let sy: f32 = gy + row as f32 * (cell + gap);
+        let top_y: f32 = panel.get_y() + header_h + 18.0;
+        let inv_y: f32 = top_y + 3.0 * cell + 2.0 * gap + 22.0;
+        let active_chest: Option<&ChestState> = match self.get_container() {
+            ContainerScreen::Chest(pos) => entities.get_chests().get(&pos),
+            _ => None,
+        };
+        let active_furnace: Option<&FurnaceState> = match self.get_container() {
+            ContainerScreen::Furnace(pos) => entities.get_furnaces().get(&pos),
+            _ => None,
+        };
+        match self.get_container() {
+            ContainerScreen::Inventory2x2 | ContainerScreen::None => {
+                ctx.draw_text(
+                    Point::new(left_x, top_y - 14.0),
+                    UI_ARMOR_HEADER_ZH.to_string(),
+                    11.0,
+                    Color::rgba(220, 232, 242, 238),
+                );
+                ctx.draw_text(
+                    Point::new(left_x + 4.3 * (cell + gap), top_y - 14.0),
+                    UI_CRAFT_GRID_HEADER_ZH.to_string(),
+                    11.0,
+                    Color::rgba(164, 244, 126, 245),
+                );
+                let arr_x: f32 = left_x + 6.32 * (cell + gap);
+                let arr_end: f32 = arr_x + cell * 0.56;
+                let arr_y: f32 = top_y + (cell + gap) * 0.5 + cell * 0.5;
+                let arr_col: Color = Color::rgba(164, 244, 126, 245);
+                ctx.draw_line(
+                    Point::new(arr_x, arr_y),
+                    Point::new(arr_end, arr_y),
+                    2.5,
+                    arr_col,
+                );
+                ctx.draw_line(
+                    Point::new(arr_end - 6.0, arr_y - 5.5),
+                    Point::new(arr_end, arr_y),
+                    2.5,
+                    arr_col,
+                );
+                ctx.draw_line(
+                    Point::new(arr_end - 6.0, arr_y + 5.5),
+                    Point::new(arr_end, arr_y),
+                    2.5,
+                    arr_col,
+                );
+            }
+            ContainerScreen::CraftingTable3x3 => {
+                ctx.draw_text(
+                    Point::new(left_x + 1.5 * (cell + gap), top_y - 14.0),
+                    UI_CRAFT_GRID_HEADER_ZH.to_string(),
+                    11.0,
+                    Color::rgba(164, 244, 126, 245),
+                );
+                let arr_x: f32 = left_x + 4.65 * (cell + gap);
+                let arr_end: f32 = arr_x + cell * 0.72;
+                let arr_y: f32 = top_y + (cell + gap) + cell * 0.5;
+                let arr_col: Color = Color::rgba(164, 244, 126, 245);
+                ctx.draw_line(
+                    Point::new(arr_x, arr_y),
+                    Point::new(arr_end, arr_y),
+                    2.5,
+                    arr_col,
+                );
+                ctx.draw_line(
+                    Point::new(arr_end - 6.5, arr_y - 6.0),
+                    Point::new(arr_end, arr_y),
+                    2.5,
+                    arr_col,
+                );
+                ctx.draw_line(
+                    Point::new(arr_end - 6.5, arr_y + 6.0),
+                    Point::new(arr_end, arr_y),
+                    2.5,
+                    arr_col,
+                );
+            }
+            ContainerScreen::Furnace(_) => {
+                let fx: f32 = left_x + 2.2 * (cell + gap);
+                let burn_r: f32 = active_furnace.map_or(0.0, |f: &FurnaceState| f.burn_ratio());
+                let smelt_r: f32 = active_furnace.map_or(0.0, |f: &FurnaceState| f.smelt_ratio());
+                let flame_y: f32 = top_y + cell + gap + 4.0;
+                let flame_h: f32 = (cell - 8.0).max(16.0);
+                ctx.fill_rect(
+                    Rect::new(fx + cell * 0.25, flame_y, cell * 0.5, flame_h),
+                    Color::rgba(24, 24, 28, 224),
+                );
+                if burn_r > 0.01 {
+                    let fh: f32 = flame_h * burn_r.clamp(0.0, 1.0);
+                    ctx.fill_rect(
+                        Rect::new(fx + cell * 0.25, flame_y + flame_h - fh, cell * 0.5, fh),
+                        Color::rgba(255, 148, 42, 250),
+                    );
+                }
+                let prog_x: f32 = fx + cell + gap * 2.0 + 6.0;
+                let prog_y: f32 = top_y + (cell + gap) + cell * 0.35;
+                let prog_w: f32 = (cell * 1.9).max(48.0);
+                ctx.fill_rect(
+                    Rect::new(prog_x, prog_y, prog_w, 10.0),
+                    Color::rgba(24, 28, 34, 232),
+                );
+                ctx.fill_rect(
+                    Rect::new(
+                        prog_x + 1.0,
+                        prog_y + 1.0,
+                        (prog_w - 2.0) * smelt_r.clamp(0.0, 1.0),
+                        8.0,
+                    ),
+                    Color::rgba(128, 236, 98, 250),
+                );
+                ctx.draw_text(
+                    Point::new(left_x, top_y - 14.0),
+                    UI_FURNACE_HINT_ZH.to_string(),
+                    10.5,
+                    Color::rgba(244, 220, 168, 238),
+                );
+                ctx.draw_text(
+                    Point::new(fx - 34.0, top_y + cell * 0.3),
+                    UI_FURNACE_IN_ZH.to_string(),
+                    10.5,
+                    Color::rgba(220, 228, 234, 225),
+                );
+                ctx.draw_text(
+                    Point::new(fx - 34.0, top_y + 2.0 * (cell + gap) + cell * 0.3),
+                    UI_FURNACE_FUEL_ZH.to_string(),
+                    10.5,
+                    Color::rgba(252, 186, 114, 228),
+                );
+                ctx.draw_text(
+                    Point::new(fx + 3.2 * (cell + gap), top_y + (cell + gap) - 14.0),
+                    UI_FURNACE_OUT_ZH.to_string(),
+                    10.5,
+                    Color::rgba(164, 244, 126, 238),
+                );
+            }
+            ContainerScreen::Chest(_) => {
+                ctx.draw_text(
+                    Point::new(left_x, top_y - 14.0),
+                    UI_CHEST_HINT_ZH.to_string(),
+                    10.5,
+                    Color::rgba(232, 218, 182, 235),
+                );
+            }
+        }
+        ctx.draw_text(
+            Point::new(left_x, inv_y - 15.0),
+            UI_BACKPACK_TAG_ZH.to_string(),
+            10.5,
+            Color::rgba(208, 218, 224, 232),
+        );
+        let craft_kind: CraftingKind = match self.get_container() {
+            ContainerScreen::CraftingTable3x3 => CraftingKind::Table3x3,
+            _ => CraftingKind::Player2x2,
+        };
+        let craft_preview: Option<ItemStack> = inv
+            .evaluate_grid_recipe(craft_kind)
+            .map(|(it, cnt): (HotbarItem, u16)| ItemStack::new_full(it, cnt));
+        let show_counts: bool = mode != GameMode::Creative;
+        for (slot_ref, rect) in self.collect_slot_rects(vp_w, vp_h) {
+            let hovered: bool = point_in_rect(ptr, rect);
+            let is_hotbar_sel: bool = matches!(slot_ref, ContainerSlotRef::Inventory(i) if i == inv.get_selected_hotbar());
+            let bg: Color = if hovered {
+                Color::rgba(70, 82, 96, 244)
+            } else if matches!(
+                slot_ref,
+                ContainerSlotRef::CraftOutput | ContainerSlotRef::FurnaceOutput
+            ) {
+                Color::rgba(42, 62, 46, 242)
+            } else {
+                Color::rgba(32, 36, 42, 240)
+            };
+            draw_voxel_slot(ctx, rect, is_hotbar_sel, bg);
+            let stack_opt: Option<ItemStack> = match slot_ref {
+                ContainerSlotRef::CraftOutput => craft_preview,
+                other => inv.read_slot(other, active_chest, active_furnace),
+            };
+            if let Some(stack) = stack_opt {
+                let icon: ImageBuffer = self.icon_for(stack.get_item());
+                draw_item_stack_overlay(ctx, rect, stack, &icon, show_counts);
+            } else {
+                match slot_ref {
+                    ContainerSlotRef::Armor(idx) if idx < 4 => {
+                        draw_centered_in_rect(
+                            ctx,
+                            rect,
+                            UI_ARMOR_SLOT_TAGS[idx],
+                            11.5,
+                            Color::rgba(204, 218, 232, 230),
+                        );
+                    }
+                    ContainerSlotRef::Offhand => {
+                        draw_centered_in_rect(
+                            ctx,
+                            rect,
+                            UI_OFFHAND_TAG_ZH,
+                            11.5,
+                            Color::rgba(204, 218, 232, 230),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let show_side: bool =
+            vp_w >= 680.0 && !matches!(self.get_container(), ContainerScreen::Chest(_));
+        if show_side {
+            let side_w: f32 = (panel.get_x() + panel.get_width() - pad - side_x).max(160.0);
+            let side_y: f32 = panel.get_y() + header_h + 10.0;
+            let side_h: f32 = (panel.get_y() + panel.get_height() - pad - side_y).max(120.0);
             draw_voxel_slot(
                 ctx,
-                Rect::new(sx, sy, cell, cell),
+                Rect::new(side_x - 4.0, side_y - 4.0, side_w + 8.0, side_h + 8.0),
                 false,
-                Color::rgba(32, 36, 42, 240),
+                Color::rgba(28, 32, 38, 228),
             );
-            ctx.draw_image(
-                Rect::new(sx + icon_inset, sy + icon_inset, icon_s, icon_s),
-                icon.clone(),
-            );
-        }
-        let craft_header_y: f32 = gy + rows as f32 * (cell + gap) + 4.0;
-        ctx.draw_text(
-            Point::new(gx, craft_header_y),
-            UI_CRAFT_SECTION_TITLE.to_string(),
-            if compact { 10.5 } else { 12.5 },
-            Color::rgba(156, 242, 114, 248),
-        );
-        let craft_y: f32 = craft_header_y + 18.0;
-        let rec_cols: usize = 3;
-        let rec_w: f32 = (grid_w - (rec_cols - 1) as f32 * gap) / rec_cols as f32;
-        let rec_h: f32 = if compact { 28.0 } else { 42.0 };
-        let rec_icon: f32 = if compact { 18.0 } else { 28.0 };
-        for (i, recipe) in CRAFTING_RECIPES.iter().enumerate() {
-            let col: usize = i % rec_cols;
-            let row: usize = i / rec_cols;
-            let rx: f32 = gx + col as f32 * (rec_w + gap);
-            let ry: f32 = craft_y + row as f32 * (rec_h + gap);
-            draw_voxel_panel(
-                ctx,
-                Rect::new(rx, ry, rec_w, rec_h),
-                Color::rgba(86, 64, 42, 238),
-                Color::rgba(134, 102, 68, 224),
-                Color::rgba(50, 36, 22, 246),
-                stone_out,
-            );
-            if let Some(icon) = self.get_recipe_icons().get(i) {
-                let iy: f32 = ry + (rec_h - rec_icon) * 0.5;
-                ctx.draw_image(Rect::new(rx + 6.0, iy, rec_icon, rec_icon), icon.clone());
+            if mode == GameMode::Creative
+                && matches!(self.get_container(), ContainerScreen::Inventory2x2)
+            {
+                ctx.draw_text(
+                    Point::new(side_x, side_y),
+                    UI_CREATIVE_PICKER_ZH.to_string(),
+                    11.0,
+                    Color::rgba(255, 238, 164, 248),
+                );
+                let cols: usize = if compact { 5 } else { 6 };
+                let c_gap: f32 = 4.0;
+                let c_cell: f32 =
+                    ((side_w - (cols - 1) as f32 * c_gap) / cols as f32).clamp(24.0, 36.0);
+                let grid_y: f32 = side_y + 22.0;
+                for (i, (_, icon)) in self.get_items().iter().enumerate() {
+                    let col: usize = i % cols;
+                    let row: usize = i / cols;
+                    let r: Rect = Rect::new(
+                        side_x + col as f32 * (c_cell + c_gap),
+                        grid_y + row as f32 * (c_cell + c_gap),
+                        c_cell,
+                        c_cell,
+                    );
+                    if r.get_y() + r.get_height() > side_y + side_h {
+                        break;
+                    }
+                    let hov: bool = point_in_rect(ptr, r);
+                    draw_voxel_slot(
+                        ctx,
+                        r,
+                        hov,
+                        if hov {
+                            Color::rgba(66, 78, 90, 244)
+                        } else {
+                            Color::rgba(34, 38, 46, 238)
+                        },
+                    );
+                    let ip: f32 = (c_cell * 0.14).clamp(2.5, 5.0);
+                    ctx.draw_image(
+                        Rect::new(
+                            r.get_x() + ip,
+                            r.get_y() + ip,
+                            c_cell - ip * 2.0,
+                            c_cell - ip * 2.0,
+                        ),
+                        icon.clone(),
+                    );
+                }
+            } else {
+                let indices: Vec<usize> = self.filtered_recipe_indices();
+                let list_y: f32 = side_y + 72.0;
+                let row_h: f32 = 26.0;
+                let max_rows: usize =
+                    (((side_y + side_h - 18.0 - list_y) / (row_h + 4.0)).floor() as usize).min(11);
+                let shown_cnt: usize = indices.len().min(max_rows);
+                ctx.draw_text(
+                    Point::new(side_x, side_y),
+                    format!("{UI_RECIPE_BOOK_TITLE} ({shown_cnt}/{})", indices.len()),
+                    10.5,
+                    Color::rgba(162, 244, 122, 248),
+                );
+                let cats: [(Option<RecipeCategory>, &str); 7] = [
+                    (None, UI_CAT_ALL_ZH),
+                    (
+                        Some(RecipeCategory::Basics),
+                        RecipeCategory::Basics.name_zh(),
+                    ),
+                    (Some(RecipeCategory::Tools), RecipeCategory::Tools.name_zh()),
+                    (
+                        Some(RecipeCategory::Combat),
+                        RecipeCategory::Combat.name_zh(),
+                    ),
+                    (Some(RecipeCategory::Armor), RecipeCategory::Armor.name_zh()),
+                    (
+                        Some(RecipeCategory::Blocks),
+                        RecipeCategory::Blocks.name_zh(),
+                    ),
+                    (
+                        Some(RecipeCategory::Stations),
+                        RecipeCategory::Stations.name_zh(),
+                    ),
+                ];
+                let tab_cols: usize = 4;
+                let tab_w: f32 = (side_w - (tab_cols - 1) as f32 * 4.0) / tab_cols as f32;
+                let tab_h: f32 = 20.0;
+                for (idx, &(cat, label)) in cats.iter().enumerate() {
+                    let col: usize = idx % tab_cols;
+                    let row: usize = idx / tab_cols;
+                    let tr: Rect = Rect::new(
+                        side_x + col as f32 * (tab_w + 4.0),
+                        side_y + 20.0 + row as f32 * (tab_h + 4.0),
+                        tab_w,
+                        tab_h,
+                    );
+                    let active: bool = self.try_get_recipe_category() == cat;
+                    draw_voxel_slot(
+                        ctx,
+                        tr,
+                        active,
+                        if active {
+                            Color::rgba(58, 98, 56, 244)
+                        } else {
+                            Color::rgba(38, 42, 50, 236)
+                        },
+                    );
+                    draw_centered_in_rect(ctx, tr, label, 9.5, Color::rgba(244, 248, 244, 248));
+                }
+                let table_open: bool =
+                    matches!(self.get_container(), ContainerScreen::CraftingTable3x3);
+                let creative: bool = mode == GameMode::Creative;
+                for (vis_idx, &rec_idx) in indices.iter().take(max_rows).enumerate() {
+                    let Some(recipe) = CraftRecipe::all().get(rec_idx) else {
+                        continue;
+                    };
+                    let rr: Rect = Rect::new(
+                        side_x,
+                        list_y + vis_idx as f32 * (row_h + 4.0),
+                        side_w,
+                        row_h,
+                    );
+                    let craftable: bool = inv.can_craft_recipe(recipe, table_open, creative);
+                    let hov: bool = point_in_rect(ptr, rr);
+                    let fill: Color = if craftable {
+                        if hov {
+                            Color::rgba(62, 114, 58, 246)
+                        } else {
+                            Color::rgba(46, 84, 48, 240)
+                        }
+                    } else if hov {
+                        Color::rgba(56, 52, 56, 236)
+                    } else {
+                        Color::rgba(38, 40, 46, 232)
+                    };
+                    draw_voxel_slot(ctx, rr, false, fill);
+                    let out_icon: ImageBuffer = self.icon_for(recipe.get_output_item());
+                    ctx.draw_image(
+                        Rect::new(rr.get_x() + 4.0, rr.get_y() + 3.0, 20.0, 20.0),
+                        out_icon,
+                    );
+                    let rec_txt: String =
+                        format!("{} x{}", recipe.get_name_zh(), recipe.get_output_count());
+                    ctx.draw_text(
+                        Point::new(rr.get_x() + 28.0, rr.get_y() + 6.0),
+                        rec_txt,
+                        10.0,
+                        if craftable {
+                            Color::rgba(248, 255, 242, 255)
+                        } else {
+                            Color::rgba(186, 192, 202, 224)
+                        },
+                    );
+                    let mut req_txt: String = String::new();
+                    let inputs: [(HotbarItem, u16); 3] = recipe.get_inputs();
+                    for (k, &(inp_it, cnt)) in inputs
+                        .iter()
+                        .take(recipe.get_input_count().min(2))
+                        .enumerate()
+                    {
+                        if cnt == 0 {
+                            continue;
+                        }
+                        if k > 0 {
+                            req_txt.push('+');
+                        }
+                        let short_n: String = inp_it.name_zh().chars().take(2).collect();
+                        req_txt.push_str(&format!("{cnt}{short_n}"));
+                    }
+                    let req_w: f32 = estimate_ui_width(&req_txt, 9.0);
+                    ctx.draw_text(
+                        Point::new(rr.get_x() + rr.get_width() - req_w - 6.0, rr.get_y() + 7.0),
+                        req_txt,
+                        9.0,
+                        if craftable {
+                            Color::rgba(218, 248, 186, 240)
+                        } else {
+                            Color::rgba(154, 164, 178, 208)
+                        },
+                    );
+                }
+                if indices.len() > max_rows {
+                    let more: usize = indices.len() - max_rows;
+                    let foot_y: f32 = side_y + side_h - 15.0;
+                    draw_centered_in_rect(
+                        ctx,
+                        Rect::new(side_x, foot_y, side_w, 16.0),
+                        &format!("另有 {more} 项配方 · 点上方分类筛选"),
+                        9.5,
+                        Color::rgba(184, 210, 196, 225),
+                    );
+                }
             }
-            ctx.draw_text(
-                Point::new(
-                    rx + rec_icon + 10.0,
-                    ry + (rec_h - if compact { 12.5 } else { 14.5 }) * 0.5,
-                ),
-                recipe.get_label_zh().to_string(),
-                if compact { 10.0 } else { 11.5 },
-                Color::rgba(252, 246, 232, 250),
+        }
+        if let Some(cur) = inv.get_cursor() {
+            let cur_r: Rect = Rect::new(
+                ptr.get_x() - cell * 0.5,
+                ptr.get_y() - cell * 0.5,
+                cell,
+                cell,
             );
+            let icon: ImageBuffer = self.icon_for(cur.get_item());
+            draw_item_stack_overlay(ctx, cur_r, cur, &icon, true);
         }
     }
 }
@@ -550,7 +1338,7 @@ impl CommandBar {
             return None;
         }
         if input.is_key_just_pressed(KeyCode::Backspace) {
-            self.get_mut_buffer().pop();
+            let _: Option<char> = self.get_mut_buffer().pop();
         }
         if input.is_key_just_pressed(KeyCode::Enter) {
             let line: String = self.get_buffer().trim().to_string();
@@ -677,6 +1465,8 @@ impl SlashCommand {
             {
                 Some(CMD_CREATIVE | "c" | "1") => Self::GamemodeCreative,
                 Some(CMD_SURVIVAL | "s" | "0") => Self::GamemodeSurvival,
+                Some(CMD_HARDCORE | "h" | "2") => Self::GamemodeHardcore,
+                Some(CMD_SPECTATOR | "sp" | "3") => Self::GamemodeSpectator,
                 _ => Self::Message(UI_CMD_GAMEMODE_USAGE.to_string()),
             },
             CMD_TIME => {
@@ -709,7 +1499,8 @@ impl SlashCommand {
                 .as_deref()
             {
                 Some(CMD_CLEAR | "sun") => Self::WeatherClear,
-                Some(CMD_RAIN | CMD_THUNDER) => Self::WeatherRain,
+                Some(CMD_RAIN) => Self::WeatherRain,
+                Some(CMD_THUNDER | "storm") => Self::WeatherThunder,
                 _ => Self::Message(UI_CMD_WEATHER_USAGE.to_string()),
             },
             "tp" => {
@@ -726,6 +1517,7 @@ impl SlashCommand {
             }
             "fly" => Self::ToggleFly,
             CMD_SEED => Self::ShowSeed,
+            CMD_SAVE => Self::SaveWorld,
             CMD_RADIUS => {
                 if let Some(Ok(r)) = parts.get(1).map(|s: &&str| s.parse::<i32>()) {
                     Self::SetRadius(r.clamp(4, 28))
@@ -749,16 +1541,33 @@ impl SlashCommand {
                     Some("axe") => Self::Give(HotbarItem::DiamondAxe, count),
                     Some("shovel") => Self::Give(HotbarItem::DiamondShovel, count),
                     Some("bow") => Self::Give(HotbarItem::Bow, count),
+                    Some("arrow") => Self::Give(HotbarItem::Arrow, count),
                     Some("apple") => Self::Give(HotbarItem::Apple, count),
+                    Some("bread") => Self::Give(HotbarItem::Bread, count),
                     Some("steak" | "beef" | "food") => Self::Give(HotbarItem::CookedSteak, count),
                     Some("bucket") => Self::Give(HotbarItem::EmptyBucket, count),
                     Some("water" | "water_bucket") => Self::Give(HotbarItem::WaterBucket, count),
                     Some("lava" | "lava_bucket") => Self::Give(HotbarItem::LavaBucket, count),
                     Some("wind" | "wind_charge") => Self::Give(HotbarItem::WindCharge, count),
+                    Some("coal") => Self::Give(HotbarItem::Coal, count),
+                    Some("iron") => Self::Give(HotbarItem::IronIngot, count),
+                    Some("gold") => Self::Give(HotbarItem::GoldIngot, count),
+                    Some("diamond") => Self::Give(HotbarItem::Diamond, count),
+                    Some("stick") => Self::Give(HotbarItem::Stick, count),
+                    Some("torch") => Self::Give(HotbarItem::Block(BlockId::Torch), count),
+                    Some("table" | "crafting_table") => {
+                        Self::Give(HotbarItem::Block(BlockId::CraftingTable), count)
+                    }
+                    Some("furnace") => Self::Give(HotbarItem::Block(BlockId::Furnace), count),
+                    Some("chest") => Self::Give(HotbarItem::Block(BlockId::Chest), count),
+                    Some("bed") => Self::Give(HotbarItem::Block(BlockId::Bed), count),
                     Some("tnt") => Self::Give(HotbarItem::Block(BlockId::Tnt), count),
                     Some("wood" | "log") => Self::Give(HotbarItem::Block(BlockId::OakLog), count),
-                    Some("diamond") => Self::Give(HotbarItem::Block(BlockId::DiamondOre), count),
                     Some("lantern") => Self::Give(HotbarItem::Block(BlockId::Lantern), count),
+                    Some("helmet") => Self::Give(HotbarItem::DiamondHelmet, count),
+                    Some("chestplate") => Self::Give(HotbarItem::DiamondChestplate, count),
+                    Some("leggings") => Self::Give(HotbarItem::DiamondLeggings, count),
+                    Some("boots") => Self::Give(HotbarItem::DiamondBoots, count),
                     _ => Self::Message(UI_CMD_GIVE_USAGE.to_string()),
                 }
             }
@@ -777,6 +1586,7 @@ impl SlashCommand {
                 Some("zombie") => Self::Summon(MobKind::Zombie),
                 Some("skeleton") => Self::Summon(MobKind::Skeleton),
                 Some("creeper") => Self::Summon(MobKind::Creeper),
+                Some("spider") => Self::Summon(MobKind::Spider),
                 _ => Self::Message(UI_CMD_SUMMON_USAGE.to_string()),
             },
             CMD_CLEAR => Self::ClearInventory,

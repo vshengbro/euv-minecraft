@@ -1,0 +1,202 @@
+name: rust
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: always
+  RUST_TEST_THREADS: '1'
+
+concurrency:
+  group: rust-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: checkout euv-minecraft
+        uses: actions/checkout@v4
+        with:
+          path: euv-minecraft
+
+      - name: checkout euv framework
+        uses: actions/checkout@v4
+        with:
+          repository: euv-dev/euv
+          path: euv
+
+      - name: setup rustfmt
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: rustfmt
+
+      - name: verify rust formatting
+        working-directory: euv-minecraft
+        run: cargo fmt --all -- --check
+
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: checkout euv-minecraft
+        uses: actions/checkout@v4
+        with:
+          path: euv-minecraft
+
+      - name: checkout euv framework
+        uses: actions/checkout@v4
+        with:
+          repository: euv-dev/euv
+          path: euv
+
+      - name: setup clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          components: clippy
+
+      - name: reuse cargo dependencies
+        uses: ./euv-minecraft/.github/actions/cache-cargo
+        with:
+          lane: ci-clippy
+          workspace: euv-minecraft
+
+      - name: run clippy with warnings denied
+        working-directory: euv-minecraft
+        run: cargo clippy --all-targets -- -D warnings
+
+  tests:
+    needs: [check, clippy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: checkout euv-minecraft
+        uses: actions/checkout@v4
+        with:
+          path: euv-minecraft
+
+      - name: checkout euv framework
+        uses: actions/checkout@v4
+        with:
+          repository: euv-dev/euv
+          path: euv
+
+      - name: setup rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: reuse cargo dependencies
+        uses: ./euv-minecraft/.github/actions/cache-cargo
+        with:
+          lane: ci-tests
+          workspace: euv-minecraft
+
+      - name: run unit tests and headless smoke checks
+        working-directory: euv-minecraft
+        run: |
+          set -euo pipefail
+          cargo test -- --test-threads=1
+          cargo run -- --headless
+          cargo run -- --headless --mobile
+
+  wasm-check:
+    needs: [check, clippy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: checkout euv-minecraft
+        uses: actions/checkout@v4
+        with:
+          path: euv-minecraft
+
+      - name: checkout euv framework
+        uses: actions/checkout@v4
+        with:
+          repository: euv-dev/euv
+          path: euv
+
+      - name: setup rust webassembly target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+
+      - name: reuse cargo dependencies
+        uses: ./euv-minecraft/.github/actions/cache-cargo
+        with:
+          lane: ci-wasm
+          workspace: euv-minecraft
+
+      - name: check wasm32-unknown-unknown library with warnings denied
+        working-directory: euv-minecraft
+        run: |
+          set -euo pipefail
+          RUSTFLAGS='-D warnings -C target-feature=+bulk-memory -C target-feature=+simd128 --cfg getrandom_backend="wasm_js"' \
+            cargo check --lib --target wasm32-unknown-unknown
+
+  stress:
+    needs: [check, clippy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: checkout euv-minecraft
+        uses: actions/checkout@v4
+        with:
+          path: euv-minecraft
+
+      - name: checkout euv framework
+        uses: actions/checkout@v4
+        with:
+          repository: euv-dev/euv
+          path: euv
+
+      - name: setup rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: reuse cargo dependencies
+        uses: ./euv-minecraft/.github/actions/cache-cargo
+        with:
+          lane: ci-stress
+          workspace: euv-minecraft
+
+      - name: run release performance and stress gates
+        working-directory: euv-minecraft
+        run: |
+          set -euo pipefail
+          mkdir -p target/stress
+          cargo test --release stress -- --test-threads=1 --nocapture | tee target/stress/stress-report.txt
+
+      - name: upload stress gate report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: euv-minecraft-stress-report
+          path: euv-minecraft/target/stress/stress-report.txt
+          if-no-files-found: warn
+
+  build:
+    if: always()
+    needs: [tests, wasm-check, stress]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: verify all ci gates succeeded
+        run: |
+          set -euo pipefail
+          test "${{ needs.tests.result }}" = "success"
+          test "${{ needs.wasm-check.result }}" = "success"
+          test "${{ needs.stress.result }}" = "success"

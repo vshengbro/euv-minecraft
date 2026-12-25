@@ -14,7 +14,9 @@ mod mob;
 mod physics;
 mod player;
 mod render;
+mod rpg;
 mod scene;
+mod storage;
 mod ui;
 mod vfx;
 mod world;
@@ -32,7 +34,9 @@ pub use mob::*;
 pub use physics::*;
 pub use player::*;
 pub use render::*;
+pub use rpg::*;
 pub use scene::*;
+pub use storage::*;
 pub use ui::*;
 pub use vfx::*;
 pub use world::*;
@@ -46,6 +50,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     f32::consts::{PI, TAU},
     mem::{swap, take},
+    path::PathBuf,
     sync::{
         Arc, Mutex,
         mpsc::{Receiver, Sender, channel},
@@ -69,13 +74,14 @@ use std::{
 };
 
 use euv::{
-    AlphaMode3D, App, AppConfig, Color, DirectGpuScenePass, FlexFactor, FrameStats, GameEngineHost,
-    GameRenderContext, GameScene, GpuMaterialData3D, GpuPackedLocalLight, GpuPbrDrawBatch,
-    GpuPbrInstance3D, GpuPbrMeshBuffer, GpuPbrScenePass, GpuTextureMipUpload, HeadlessPlatform,
-    ImageBuffer, InputState, KeyCode, Length, PBR_PSO_VARIANT_ALPHA_BLEND, PBR_PSO_VARIANT_OPAQUE,
-    PlatformBackend, PlatformError, PlatformKind, Point, PointerButton, PresentMode,
-    PrincipledMaterial3D, QuantizedVertex3D, Rect, RenderBufferPool, RenderConfig, RenderMode,
-    SafeAreaInsets, Signal, Size, Style, TextureSlot3D, style,
+    AlphaMode3D, App, AppConfig, AppMode, Color, DirectGpuScenePass, FlexFactor, FrameStats,
+    GameEngineHost, GameRenderContext, GameScene, GpuMaterialData3D, GpuPackedLocalLight,
+    GpuPbrDrawBatch, GpuPbrInstance3D, GpuPbrMeshBuffer, GpuPbrScenePass, GpuTextureMipUpload,
+    HeadlessPlatform, ImageBuffer, InputState, KeyCode, KeyValueStore, Length,
+    PBR_PSO_VARIANT_ALPHA_BLEND, PBR_PSO_VARIANT_OPAQUE, PlatformBackend, PlatformError,
+    PlatformKind, Point, PointerButton, PresentMode, PrincipledMaterial3D, QuantizedVertex3D, Rect,
+    RenderBufferPool, RenderConfig, RenderMode, SafeAreaInsets, Signal, Size, Style, TextureSlot3D,
+    style,
 };
 #[cfg(test)]
 use euv::{

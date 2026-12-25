@@ -797,7 +797,7 @@ pub(crate) fn draw_touch_hud(
 /// - `&str` - Text label to draw.
 /// - `f32` - Font size in logical points.
 /// - `Color` - Foreground text color.
-fn draw_centered_in_rect(
+pub(crate) fn draw_centered_in_rect(
     ctx: &mut GameRenderContext<'_>,
     r: Rect,
     text: &str,
@@ -916,14 +916,14 @@ pub(crate) fn main_menu_buttons(
     [
         (
             Rect::new(bx, start_y, bw, bh),
-            BTN_START_SURVIVAL_ZH,
-            MenuAction::StartSurvival,
+            BTN_WORLD_SELECT_ZH,
+            MenuAction::OpenWorldSelect,
             true,
         ),
         (
             Rect::new(bx, start_y + (bh + gap), bw, bh),
-            BTN_START_CREATIVE_ZH,
-            MenuAction::StartCreative,
+            BTN_START_SURVIVAL_ZH,
+            MenuAction::StartSurvival,
             false,
         ),
         (
@@ -983,20 +983,20 @@ pub(crate) fn pause_menu_layout(
         ),
         (
             Rect::new(bx, start_y + (bh + gap), bw, bh),
+            BTN_SAVE_WORLD_ZH,
+            MenuAction::SaveWorldNow,
+            false,
+        ),
+        (
+            Rect::new(bx, start_y + (bh + gap) * 2.0, bw, bh),
             BTN_TOGGLE_MODE_ZH,
             MenuAction::ToggleGameMode,
             false,
         ),
         (
-            Rect::new(bx, start_y + (bh + gap) * 2.0, bw, bh),
+            Rect::new(bx, start_y + (bh + gap) * 3.0, bw, bh),
             BTN_SETTINGS_ZH,
             MenuAction::OpenSettings,
-            false,
-        ),
-        (
-            Rect::new(bx, start_y + (bh + gap) * 3.0, bw, bh),
-            BTN_CONTROLS_ZH,
-            MenuAction::OpenControls,
             false,
         ),
         (
@@ -1009,7 +1009,7 @@ pub(crate) fn pause_menu_layout(
     (Rect::new(cx, cy, cw, ch), btns)
 }
 
-/// Computes the panel rectangle, control hitboxes, and back button for the settings screen.
+/// Computes the panel rectangle, 12 control hitboxes, and back button for the settings screen.
 ///
 /// # Arguments
 ///
@@ -1018,48 +1018,133 @@ pub(crate) fn pause_menu_layout(
 ///
 /// # Returns
 ///
-/// - `(Rect, [Rect; 8], Rect, f32, f32)` - Card rect, 8 control rects, Back rect, row start Y, and row stride.
-fn settings_menu_layout(vp_w: f32, vp_h: f32) -> (Rect, [Rect; 8], Rect, f32, f32) {
-    let short: bool = vp_h < 520.0;
-    let cw: f32 = (vp_w - 24.0).clamp(320.0, 560.0);
-    let row_h: f32 = if short { 34.0 } else { 44.0 };
-    let row_gap: f32 = if short { 6.0 } else { 9.0 };
+/// - `(Rect, [Rect; 12], Rect, f32, f32)` - Card rect, 12 control rects, Back rect, row start Y, and row stride.
+fn settings_menu_layout(vp_w: f32, vp_h: f32) -> (Rect, [Rect; 12], Rect, f32, f32) {
+    let short: bool = vp_h < 560.0;
+    let cw: f32 = (vp_w - 24.0).clamp(320.0, 580.0);
+    let header_h: f32 = if short { 46.0 } else { 74.0 };
+    let back_h: f32 = if short { 30.0 } else { 38.0 };
+    let avail_rows: f32 = (vp_h - header_h - back_h - 38.0).max(210.0);
+    let row_gap: f32 = if short { 4.0 } else { 6.0 };
+    let row_h: f32 = ((avail_rows - row_gap * 8.0) / 9.0).clamp(22.0, 38.0);
     let stride: f32 = row_h + row_gap;
-    let header_h: f32 = if short { 56.0 } else { 86.0 };
-    let back_h: f32 = if short { 34.0 } else { 40.0 };
-    let ch: f32 = (header_h + stride * 6.0 + back_h + 24.0).min(vp_h - 14.0);
+    let ch: f32 = (header_h + stride * 9.0 + back_h + 22.0).min(vp_h - 14.0);
     let cx: f32 = (vp_w - cw) * 0.5;
     let cy: f32 = (vp_h - ch) * 0.5;
     let row_y0: f32 = cy + header_h;
-    let ctrl_w: f32 = if cw < 420.0 { 132.0 } else { 176.0 };
-    let step_w: f32 = if cw < 420.0 { 30.0 } else { 36.0 };
-    let btn_h: f32 = (row_h - 8.0).max(24.0);
+    let ctrl_w: f32 = if cw < 420.0 { 138.0 } else { 196.0 };
+    let step_w: f32 = if cw < 420.0 { 28.0 } else { 34.0 };
+    let btn_h: f32 = (row_h - 6.0).max(18.0);
     let btn_dy: f32 = (row_h - btn_h) * 0.5;
-    let right_x: f32 = cx + cw - ctrl_w - 22.0;
-    let r0_y: f32 = row_y0;
-    let r1_y: f32 = row_y0 + stride;
-    let r2_y: f32 = row_y0 + stride * 2.0;
-    let r3_y: f32 = row_y0 + stride * 3.0;
-    let r4_y: f32 = row_y0 + stride * 4.0;
-    let r5_y: f32 = row_y0 + stride * 5.0;
-    let ctrls: [Rect; 8] = [
-        Rect::new(right_x, r0_y + btn_dy, step_w, btn_h),
-        Rect::new(right_x + ctrl_w - step_w, r0_y + btn_dy, step_w, btn_h),
-        Rect::new(right_x, r1_y + btn_dy, step_w, btn_h),
-        Rect::new(right_x + ctrl_w - step_w, r1_y + btn_dy, step_w, btn_h),
-        Rect::new(right_x, r2_y + btn_dy, ctrl_w, btn_h),
-        Rect::new(right_x, r3_y + btn_dy, ctrl_w, btn_h),
-        Rect::new(right_x, r4_y + btn_dy, ctrl_w, btn_h),
-        Rect::new(right_x, r5_y + btn_dy, ctrl_w, btn_h),
+    let right_x: f32 = cx + cw - ctrl_w - 20.0;
+    let ctrls: [Rect; 12] = [
+        Rect::new(right_x, row_y0 + btn_dy, step_w, btn_h),
+        Rect::new(right_x + ctrl_w - step_w, row_y0 + btn_dy, step_w, btn_h),
+        Rect::new(right_x, row_y0 + stride + btn_dy, step_w, btn_h),
+        Rect::new(
+            right_x + ctrl_w - step_w,
+            row_y0 + stride + btn_dy,
+            step_w,
+            btn_h,
+        ),
+        Rect::new(right_x, row_y0 + stride * 2.0 + btn_dy, ctrl_w, btn_h),
+        Rect::new(right_x, row_y0 + stride * 3.0 + btn_dy, step_w, btn_h),
+        Rect::new(
+            right_x + ctrl_w - step_w,
+            row_y0 + stride * 3.0 + btn_dy,
+            step_w,
+            btn_h,
+        ),
+        Rect::new(right_x, row_y0 + stride * 4.0 + btn_dy, ctrl_w, btn_h),
+        Rect::new(right_x, row_y0 + stride * 5.0 + btn_dy, ctrl_w, btn_h),
+        Rect::new(right_x, row_y0 + stride * 6.0 + btn_dy, ctrl_w, btn_h),
+        Rect::new(right_x, row_y0 + stride * 7.0 + btn_dy, ctrl_w, btn_h),
+        Rect::new(right_x, row_y0 + stride * 8.0 + btn_dy, ctrl_w, btn_h),
     ];
     let back_w: f32 = (cw - 64.0).min(200.0);
     let back: Rect = Rect::new(
         cx + (cw - back_w) * 0.5,
-        cy + ch - back_h - 12.0,
+        cy + ch - back_h - 10.0,
         back_w,
         back_h,
     );
     (Rect::new(cx, cy, cw, ch), ctrls, back, row_y0, stride)
+}
+
+/// Computes card, list row area, and bottom action buttons for the World Selection screen.
+///
+/// # Arguments
+///
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+///
+/// # Returns
+///
+/// - `(Rect, Rect, [Rect; 5])` - Card rect, scrollable list area rect, and `[Play, Create, Rename, Delete, Back]`.
+fn world_select_layout(vp_w: f32, vp_h: f32) -> (Rect, Rect, [Rect; 5]) {
+    let cw: f32 = (vp_w - 28.0).clamp(340.0, 680.0);
+    let ch: f32 = (vp_h - 28.0).clamp(320.0, 500.0);
+    let cx: f32 = (vp_w - cw) * 0.5;
+    let cy: f32 = (vp_h - ch) * 0.5;
+    let hdr_h: f32 = if ch < 380.0 { 54.0 } else { 76.0 };
+    let foot_h: f32 = if ch < 380.0 { 86.0 } else { 102.0 };
+    let list_r: Rect = Rect::new(
+        cx + 18.0,
+        cy + hdr_h + 6.0,
+        cw - 36.0,
+        (ch - hdr_h - foot_h - 12.0).max(120.0),
+    );
+    let btn_gap: f32 = 8.0;
+    let bh: f32 = if ch < 380.0 { 32.0 } else { 38.0 };
+    let top_row_y: f32 = list_r.get_y() + list_r.get_height() + 10.0;
+    let bot_row_y: f32 = top_row_y + bh + 8.0;
+    let half_w: f32 = (cw - 36.0 - btn_gap) * 0.5;
+    let third_w: f32 = (cw - 36.0 - btn_gap * 2.0) / 3.0;
+    let btns: [Rect; 5] = [
+        Rect::new(cx + 18.0, top_row_y, half_w, bh),
+        Rect::new(cx + 18.0 + half_w + btn_gap, top_row_y, half_w, bh),
+        Rect::new(cx + 18.0, bot_row_y, third_w, bh),
+        Rect::new(cx + 18.0 + third_w + btn_gap, bot_row_y, third_w, bh),
+        Rect::new(
+            cx + 18.0 + (third_w + btn_gap) * 2.0,
+            bot_row_y,
+            third_w,
+            bh,
+        ),
+    ];
+    (Rect::new(cx, cy, cw, ch), list_r, btns)
+}
+
+/// Computes card and control hitboxes for the Create World screen.
+///
+/// # Arguments
+///
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+///
+/// # Returns
+///
+/// - `(Rect, [Rect; 5])` - Card rect and `[RandomSeed, ModeBtn, GenBtn, ConfirmBtn, CancelBtn]`.
+fn create_world_layout(vp_w: f32, vp_h: f32) -> (Rect, [Rect; 5]) {
+    let cw: f32 = (vp_w - 28.0).clamp(320.0, 540.0);
+    let ch: f32 = (vp_h - 28.0).clamp(300.0, 410.0);
+    let cx: f32 = (vp_w - cw) * 0.5;
+    let cy: f32 = (vp_h - ch) * 0.5;
+    let row_y0: f32 = cy + if ch < 340.0 { 66.0 } else { 86.0 };
+    let stride: f32 = if ch < 340.0 { 44.0 } else { 54.0 };
+    let ctrl_w: f32 = (cw * 0.44).clamp(132.0, 210.0);
+    let rx: f32 = cx + cw - ctrl_w - 20.0;
+    let bh: f32 = if ch < 340.0 { 32.0 } else { 38.0 };
+    let foot_y: f32 = cy + ch - bh - 16.0;
+    let half_w: f32 = (cw - 48.0) * 0.5;
+    let btns: [Rect; 5] = [
+        Rect::new(rx, row_y0 + stride + 4.0, ctrl_w, bh - 4.0),
+        Rect::new(rx, row_y0 + stride * 2.0 + 4.0, ctrl_w, bh - 4.0),
+        Rect::new(rx, row_y0 + stride * 3.0 + 4.0, ctrl_w, bh - 4.0),
+        Rect::new(cx + 20.0, foot_y, half_w, bh),
+        Rect::new(cx + 28.0 + half_w, foot_y, half_w, bh),
+    ];
+    (Rect::new(cx, cy, cw, ch), btns)
 }
 
 /// Computes the panel rectangle and back button for the controls guide screen.
@@ -1130,17 +1215,66 @@ pub(crate) fn poll_menu_click(
             }
             None
         }
+        UiScreen::WorldSelect => {
+            let (_, list_r, btns): (Rect, Rect, [Rect; 5]) = world_select_layout(vp_w, vp_h);
+            let row_h: f32 = 46.0;
+            let visible_rows: usize = state.get_world_count().min(5);
+            for i in 0..visible_rows {
+                let row_r: Rect = Rect::new(
+                    list_r.get_x() + 6.0,
+                    list_r.get_y() + 6.0 + i as f32 * (row_h + 6.0),
+                    list_r.get_width() - 12.0,
+                    row_h,
+                );
+                if point_in_rect(ptr, row_r) {
+                    return Some(MenuAction::SelectWorldRow(i));
+                }
+            }
+            let actions: [MenuAction; 5] = [
+                MenuAction::PlaySelectedWorld,
+                MenuAction::OpenCreateWorld,
+                MenuAction::RenameSelectedWorld,
+                MenuAction::DeleteSelectedWorld,
+                MenuAction::BackFromSubmenu,
+            ];
+            for (idx, rect) in btns.iter().enumerate() {
+                if point_in_rect(ptr, *rect) {
+                    return Some(actions[idx]);
+                }
+            }
+            None
+        }
+        UiScreen::CreateWorld => {
+            let (_, btns): (Rect, [Rect; 5]) = create_world_layout(vp_w, vp_h);
+            let actions: [MenuAction; 5] = [
+                MenuAction::CreateWorldRandomSeed,
+                MenuAction::CreateWorldCycleMode,
+                MenuAction::CreateWorldCycleGen,
+                MenuAction::CreateWorldConfirm,
+                MenuAction::BackFromSubmenu,
+            ];
+            for (idx, rect) in btns.iter().enumerate() {
+                if point_in_rect(ptr, *rect) {
+                    return Some(actions[idx]);
+                }
+            }
+            None
+        }
         UiScreen::Settings => {
-            let (_, ctrls, back, _, _): (Rect, [Rect; 8], Rect, f32, f32) =
+            let (_, ctrls, back, _, _): (Rect, [Rect; 12], Rect, f32, f32) =
                 settings_menu_layout(vp_w, vp_h);
-            let actions: [MenuAction; 8] = [
+            let actions: [MenuAction; 12] = [
                 MenuAction::RadiusDown,
                 MenuAction::RadiusUp,
+                MenuAction::FovDown,
+                MenuAction::FovUp,
+                MenuAction::CycleShaderPreset,
                 MenuAction::SensDown,
                 MenuAction::SensUp,
                 MenuAction::ToggleMute,
                 MenuAction::ToggleWeather,
                 MenuAction::CycleTime,
+                MenuAction::ToggleMinimap,
                 MenuAction::CycleTouchMode,
             ];
             for (idx, rect) in ctrls.iter().enumerate() {
@@ -1164,7 +1298,7 @@ pub(crate) fn poll_menu_click(
     }
 }
 
-/// Renders the active voxel-crafted title screen, pause menu, settings panel, or controls guide.
+/// Renders the active voxel-crafted title, world select, create world, pause, settings, or controls screen.
 ///
 /// # Arguments
 ///
@@ -1173,12 +1307,16 @@ pub(crate) fn poll_menu_click(
 /// - `f32` - Viewport height in logical points.
 /// - `Point` - Current pointer coordinates for hover highlights.
 /// - `&MenuStateSnapshot` - Live settings and telemetry snapshot.
+/// - `&[WorldMeta]` - Persisted worlds shown on the World Selection screen.
+/// - `&WorldCreateDraft` - Editable draft shown on the Create/Rename World screen.
 pub(crate) fn draw_game_menu(
     ctx: &mut GameRenderContext<'_>,
     vp_w: f32,
     vp_h: f32,
     ptr: Point,
     state: &MenuStateSnapshot,
+    worlds: &[WorldMeta],
+    draft: &WorldCreateDraft,
 ) {
     let stone_body: Color = Color::rgba(48, 52, 58, 244);
     let stone_hl: Color = Color::rgba(110, 116, 126, 224);
@@ -1197,19 +1335,24 @@ pub(crate) fn draw_game_menu(
             } else {
                 (vp_w * 0.46).clamp(360.0, 560.0)
             };
-            let strips: usize = 8;
+            let strips: usize = 64;
             let sw: f32 = scrim_w / strips as f32;
             for i in 0..strips {
+                let x0: f32 = (i as f32 * sw).floor();
+                let x1: f32 = ((i + 1) as f32 * sw).floor().max(x0 + 1.0);
                 let t: f32 = if narrow {
-                    0.78
+                    0.72
                 } else {
-                    1.0 - (i as f32 / strips as f32)
+                    1.0 - (i as f32 / (strips - 1) as f32)
                 };
-                let alpha: u8 = (t * t * 196.0).clamp(14.0, 196.0) as u8;
-                ctx.fill_rect(
-                    Rect::new(i as f32 * sw, 0.0, sw + 1.0, vp_h),
-                    Color::rgba(18, 20, 22, alpha),
-                );
+                let smooth_t: f32 = t * t * (3.0 - 2.0 * t);
+                let alpha: u8 = (smooth_t * 178.0).clamp(0.0, 178.0) as u8;
+                if alpha > 0 {
+                    ctx.fill_rect(
+                        Rect::new(x0, 0.0, x1 - x0, vp_h),
+                        Color::rgba(14, 18, 22, alpha),
+                    );
+                }
             }
             let btns: [(Rect, &'static str, MenuAction, bool); 5] = main_menu_buttons(vp_w, vp_h);
             let left_x: f32 = btns[0].0.get_x();
@@ -1275,26 +1418,6 @@ pub(crate) fn draw_game_menu(
                 11.5,
                 Color::rgba(210, 218, 214, 220),
             );
-            if vp_w >= 620.0 {
-                let live_badge: String = format!(
-                    "{:.0} FPS · {} 区块 · 视距 {}",
-                    state.get_fps(),
-                    state.get_loaded_chunks(),
-                    state.get_render_radius()
-                );
-                let bw: f32 = estimate_ui_width(&live_badge, 12.0) + 24.0;
-                let safe_top: f32 =
-                    resolve_safe_top_inset(0.0, vp_w, vp_h, state.get_touch_active());
-                let badge_rect: Rect = Rect::new(vp_w - bw - 16.0, safe_top + 14.0, bw, 28.0);
-                draw_voxel_panel(ctx, badge_rect, stone_body, stone_hl, stone_sh, stone_out);
-                draw_centered_in_rect(
-                    ctx,
-                    badge_rect,
-                    &live_badge,
-                    12.0,
-                    Color::rgba(236, 244, 236, 245),
-                );
-            }
         }
         UiScreen::PauseMenu => {
             ctx.fill_rect(
@@ -1366,17 +1489,261 @@ pub(crate) fn draw_game_menu(
                 );
             }
         }
+        UiScreen::WorldSelect => {
+            ctx.fill_rect(
+                Rect::new(0.0, 0.0, vp_w, vp_h),
+                Color::rgba(10, 14, 18, 168),
+            );
+            let (card, list_r, btns): (Rect, Rect, [Rect; 5]) = world_select_layout(vp_w, vp_h);
+            draw_voxel_panel(ctx, card, stone_body, stone_hl, stone_sh, stone_out);
+            let hdr_h: f32 = if card.get_height() < 380.0 {
+                48.0
+            } else {
+                68.0
+            };
+            draw_voxel_panel(
+                ctx,
+                Rect::new(
+                    card.get_x() + 4.0,
+                    card.get_y() + 4.0,
+                    card.get_width() - 8.0,
+                    hdr_h,
+                ),
+                oak_hdr,
+                oak_hl,
+                oak_sh,
+                stone_out,
+            );
+            draw_centered_in_rect(
+                ctx,
+                Rect::new(card.get_x(), card.get_y() + 10.0, card.get_width(), 28.0),
+                WORLDS_TITLE_ZH,
+                19.5,
+                Color::rgba(255, 248, 224, 255),
+            );
+            if hdr_h > 56.0 {
+                draw_centered_in_rect(
+                    ctx,
+                    Rect::new(card.get_x(), card.get_y() + 40.0, card.get_width(), 20.0),
+                    WORLDS_SUB_ZH,
+                    11.5,
+                    Color::rgba(234, 224, 200, 232),
+                );
+            }
+            draw_voxel_slot(ctx, list_r, false, Color::rgba(24, 28, 34, 238));
+            if worlds.is_empty() {
+                draw_centered_in_rect(
+                    ctx,
+                    list_r,
+                    WORLDS_EMPTY_ZH,
+                    13.0,
+                    Color::rgba(196, 206, 212, 226),
+                );
+            } else {
+                let row_h: f32 = 46.0;
+                for (i, meta) in worlds.iter().take(5).enumerate() {
+                    let row_r: Rect = Rect::new(
+                        list_r.get_x() + 6.0,
+                        list_r.get_y() + 6.0 + i as f32 * (row_h + 6.0),
+                        list_r.get_width() - 12.0,
+                        row_h,
+                    );
+                    let sel: bool = i == state.get_selected_world_idx();
+                    let hovered: bool = point_in_rect(ptr, row_r);
+                    let row_bg: Color = if sel {
+                        Color::rgba(46, 74, 52, 242)
+                    } else if hovered {
+                        Color::rgba(46, 52, 62, 238)
+                    } else {
+                        Color::rgba(34, 38, 46, 234)
+                    };
+                    draw_voxel_slot(ctx, row_r, sel, row_bg);
+                    let title: String = if meta.get_hardcore_dead() {
+                        format!("{} [极限已阵亡]", meta.get_name())
+                    } else {
+                        meta.get_name().clone()
+                    };
+                    ctx.draw_text(
+                        Point::new(row_r.get_x() + 12.0, row_r.get_y() + 6.0),
+                        title,
+                        14.0,
+                        Color::rgba(248, 252, 246, 255),
+                    );
+                    let sub: String = format!(
+                        "{} · {} · 种子 {} · 修改 {} 块",
+                        meta.get_mode().name_zh(),
+                        meta.get_gen_type().name_zh(),
+                        meta.get_seed(),
+                        meta.get_modified_blocks()
+                    );
+                    ctx.draw_text(
+                        Point::new(row_r.get_x() + 12.0, row_r.get_y() + 25.0),
+                        sub,
+                        11.0,
+                        Color::rgba(192, 214, 198, 236),
+                    );
+                }
+            }
+            let labels: [(&str, bool); 5] = [
+                (BTN_PLAY_WORLD_ZH, !worlds.is_empty()),
+                (BTN_CREATE_WORLD_ZH, worlds.is_empty()),
+                (BTN_RENAME_WORLD_ZH, false),
+                (BTN_DELETE_WORLD_ZH, false),
+                (BTN_BACK_ZH, false),
+            ];
+            for (idx, (label, primary)) in labels.into_iter().enumerate() {
+                draw_menu_button(
+                    ctx,
+                    btns[idx],
+                    label,
+                    point_in_rect(ptr, btns[idx]),
+                    primary,
+                );
+            }
+        }
+        UiScreen::CreateWorld => {
+            ctx.fill_rect(
+                Rect::new(0.0, 0.0, vp_w, vp_h),
+                Color::rgba(10, 14, 18, 174),
+            );
+            let (card, btns): (Rect, [Rect; 5]) = create_world_layout(vp_w, vp_h);
+            draw_voxel_panel(ctx, card, stone_body, stone_hl, stone_sh, stone_out);
+            let hdr_h: f32 = if card.get_height() < 340.0 {
+                52.0
+            } else {
+                70.0
+            };
+            draw_voxel_panel(
+                ctx,
+                Rect::new(
+                    card.get_x() + 4.0,
+                    card.get_y() + 4.0,
+                    card.get_width() - 8.0,
+                    hdr_h,
+                ),
+                oak_hdr,
+                oak_hl,
+                oak_sh,
+                stone_out,
+            );
+            let is_rename: bool = draft.try_get_renaming_world_id().is_some();
+            draw_centered_in_rect(
+                ctx,
+                Rect::new(card.get_x(), card.get_y() + 10.0, card.get_width(), 28.0),
+                if is_rename {
+                    UI_RENAME_TITLE_ZH
+                } else {
+                    CREATE_TITLE_ZH
+                },
+                19.0,
+                Color::rgba(255, 248, 224, 255),
+            );
+            if hdr_h > 56.0 {
+                draw_centered_in_rect(
+                    ctx,
+                    Rect::new(card.get_x(), card.get_y() + 42.0, card.get_width(), 20.0),
+                    CREATE_SUB_ZH,
+                    11.5,
+                    Color::rgba(234, 224, 200, 232),
+                );
+            }
+            let row_y0: f32 = card.get_y()
+                + if card.get_height() < 340.0 {
+                    66.0
+                } else {
+                    86.0
+                };
+            let stride: f32 = if card.get_height() < 340.0 {
+                44.0
+            } else {
+                54.0
+            };
+            let row_h: f32 = if card.get_height() < 340.0 {
+                36.0
+            } else {
+                44.0
+            };
+            let labels: [&str; 4] = [
+                CREATE_NAME_LABEL_ZH,
+                CREATE_SEED_LABEL_ZH,
+                CREATE_MODE_LABEL_ZH,
+                CREATE_GEN_LABEL_ZH,
+            ];
+            for (idx, label) in labels.iter().enumerate() {
+                let ry: f32 = row_y0 + idx as f32 * stride;
+                let row_r: Rect =
+                    Rect::new(card.get_x() + 18.0, ry, card.get_width() - 36.0, row_h);
+                draw_voxel_slot(ctx, row_r, idx == 0, Color::rgba(32, 36, 44, 238));
+                ctx.draw_text(
+                    Point::new(row_r.get_x() + 12.0, ry + (row_h - 16.0) * 0.5),
+                    (*label).to_string(),
+                    13.0,
+                    Color::rgba(234, 240, 238, 245),
+                );
+            }
+            ctx.draw_text(
+                Point::new(card.get_x() + 116.0, row_y0 + (row_h - 17.0) * 0.5),
+                format!("{}_", draft.get_name()),
+                13.5,
+                Color::rgba(255, 246, 198, 255),
+            );
+            ctx.draw_text(
+                Point::new(card.get_x() + 116.0, row_y0 + stride + (row_h - 16.0) * 0.5),
+                format!("{}", draft.get_seed()),
+                13.0,
+                Color::rgba(164, 242, 134, 250),
+            );
+            draw_menu_button(
+                ctx,
+                btns[0],
+                BTN_RANDOM_SEED_ZH,
+                point_in_rect(ptr, btns[0]),
+                false,
+            );
+            draw_menu_button(
+                ctx,
+                btns[1],
+                draft.get_mode().name_zh(),
+                point_in_rect(ptr, btns[1]),
+                false,
+            );
+            draw_menu_button(
+                ctx,
+                btns[2],
+                draft.get_gen_type().name_zh(),
+                point_in_rect(ptr, btns[2]),
+                false,
+            );
+            draw_menu_button(
+                ctx,
+                btns[3],
+                if draft.try_get_renaming_world_id().is_some() {
+                    UI_RENAME_CONFIRM_ZH
+                } else {
+                    BTN_CONFIRM_CREATE_ZH
+                },
+                point_in_rect(ptr, btns[3]),
+                true,
+            );
+            draw_menu_button(
+                ctx,
+                btns[4],
+                BTN_BACK_ZH,
+                point_in_rect(ptr, btns[4]),
+                false,
+            );
+        }
         UiScreen::Settings => {
             ctx.fill_rect(
                 Rect::new(0.0, 0.0, vp_w, vp_h),
                 Color::rgba(12, 14, 16, 158),
             );
-            let (card, ctrls, back, row_y0, stride): (Rect, [Rect; 8], Rect, f32, f32) =
+            let (card, ctrls, back, row_y0, stride): (Rect, [Rect; 12], Rect, f32, f32) =
                 settings_menu_layout(vp_w, vp_h);
-            let short: bool = vp_h < 520.0;
-            let row_h: f32 = if short { 34.0 } else { 44.0 };
+            let short: bool = vp_h < 560.0;
+            let row_h: f32 = (stride - if short { 4.0 } else { 6.0 }).max(20.0);
             draw_voxel_panel(ctx, card, stone_body, stone_hl, stone_sh, stone_out);
-            let hdr_h: f32 = if short { 44.0 } else { 70.0 };
+            let hdr_h: f32 = if short { 38.0 } else { 62.0 };
             draw_voxel_panel(
                 ctx,
                 Rect::new(
@@ -1394,40 +1761,43 @@ pub(crate) fn draw_game_menu(
                 ctx,
                 Rect::new(
                     card.get_x(),
-                    card.get_y() + if short { 10.0 } else { 14.0 },
+                    card.get_y() + if short { 7.0 } else { 10.0 },
                     card.get_width(),
                     26.0,
                 ),
                 SETTINGS_TITLE_ZH,
-                if short { 17.0 } else { 20.5 },
+                if short { 16.0 } else { 19.5 },
                 Color::rgba(255, 248, 224, 255),
             );
             if !short {
                 draw_centered_in_rect(
                     ctx,
-                    Rect::new(card.get_x(), card.get_y() + 44.0, card.get_width(), 22.0),
+                    Rect::new(card.get_x(), card.get_y() + 38.0, card.get_width(), 20.0),
                     SETTINGS_SUB_ZH,
-                    12.0,
+                    11.5,
                     Color::rgba(234, 224, 200, 232),
                 );
             }
-            let labels: [&str; 6] = [
+            let labels: [&str; 9] = [
                 SET_RADIUS_LABEL_ZH,
+                SET_FOV_LABEL_ZH,
+                SET_SHADER_LABEL_ZH,
                 SET_SENS_LABEL_ZH,
                 SET_AUDIO_LABEL_ZH,
                 SET_WEATHER_LABEL_ZH,
                 SET_TIME_LABEL_ZH,
+                SET_MINIMAP_LABEL_ZH,
                 SET_TOUCH_LABEL_ZH,
             ];
-            let label_font: f32 = if short { 12.0 } else { 13.5 };
+            let label_font: f32 = if short { 11.0 } else { 12.5 };
             for (idx, label) in labels.iter().enumerate() {
                 let ry: f32 = row_y0 + idx as f32 * stride;
                 let row_rect: Rect =
-                    Rect::new(card.get_x() + 18.0, ry, card.get_width() - 36.0, row_h);
+                    Rect::new(card.get_x() + 16.0, ry, card.get_width() - 32.0, row_h);
                 draw_voxel_slot(ctx, row_rect, false, Color::rgba(34, 38, 44, 236));
                 ctx.draw_text(
                     Point::new(
-                        row_rect.get_x() + 12.0,
+                        row_rect.get_x() + 10.0,
                         ry + (row_h - label_font * 1.25) * 0.5,
                     ),
                     (*label).to_string(),
@@ -1444,19 +1814,38 @@ pub(crate) fn draw_game_menu(
                 ctx,
                 Rect::new(mid0_x, ctrls[0].get_y(), mid0_w, ctrls[0].get_height()),
                 &rad_val,
-                12.5,
+                12.0,
                 Color::rgba(156, 242, 114, 255),
             );
             draw_menu_button(ctx, ctrls[2], "-", point_in_rect(ptr, ctrls[2]), false);
             draw_menu_button(ctx, ctrls[3], "+", point_in_rect(ptr, ctrls[3]), false);
-            let sens_val: String = format!("{:.1}x", state.get_mouse_sens_scale());
+            let fov_val: String = format!("{:.0}°", state.get_fov_deg());
             let mid1_x: f32 = ctrls[2].get_x() + ctrls[2].get_width();
             let mid1_w: f32 = (ctrls[3].get_x() - mid1_x).max(40.0);
             draw_centered_in_rect(
                 ctx,
                 Rect::new(mid1_x, ctrls[2].get_y(), mid1_w, ctrls[2].get_height()),
+                &fov_val,
+                12.0,
+                Color::rgba(156, 242, 114, 255),
+            );
+            draw_menu_button(
+                ctx,
+                ctrls[4],
+                state.get_shader_preset().name_zh(),
+                point_in_rect(ptr, ctrls[4]),
+                true,
+            );
+            draw_menu_button(ctx, ctrls[5], "-", point_in_rect(ptr, ctrls[5]), false);
+            draw_menu_button(ctx, ctrls[6], "+", point_in_rect(ptr, ctrls[6]), false);
+            let sens_val: String = format!("{:.1}x", state.get_mouse_sens_scale());
+            let mid2_x: f32 = ctrls[5].get_x() + ctrls[5].get_width();
+            let mid2_w: f32 = (ctrls[6].get_x() - mid2_x).max(40.0);
+            draw_centered_in_rect(
+                ctx,
+                Rect::new(mid2_x, ctrls[5].get_y(), mid2_w, ctrls[5].get_height()),
                 &sens_val,
-                12.5,
+                12.0,
                 Color::rgba(156, 242, 114, 255),
             );
             let audio_label: &str = if state.get_muted() {
@@ -1466,36 +1855,43 @@ pub(crate) fn draw_game_menu(
             };
             draw_menu_button(
                 ctx,
-                ctrls[4],
+                ctrls[7],
                 audio_label,
-                point_in_rect(ptr, ctrls[4]),
+                point_in_rect(ptr, ctrls[7]),
                 !state.get_muted(),
             );
-            let weather_label: &str = if state.get_raining() {
-                SET_WEATHER_RAIN_ZH
-            } else {
-                SET_WEATHER_CLEAR_ZH
-            };
             draw_menu_button(
                 ctx,
-                ctrls[5],
-                weather_label,
-                point_in_rect(ptr, ctrls[5]),
+                ctrls[8],
+                state.get_weather().name_zh(),
+                point_in_rect(ptr, ctrls[8]),
                 false,
             );
             let time_btn: String = format!("{} · 切换", state.get_time_label());
             draw_menu_button(
                 ctx,
-                ctrls[6],
+                ctrls[9],
                 &time_btn,
-                point_in_rect(ptr, ctrls[6]),
+                point_in_rect(ptr, ctrls[9]),
                 false,
+            );
+            let map_label: &str = if state.get_minimap_enabled() {
+                SET_MINIMAP_ON_ZH
+            } else {
+                SET_MINIMAP_OFF_ZH
+            };
+            draw_menu_button(
+                ctx,
+                ctrls[10],
+                map_label,
+                point_in_rect(ptr, ctrls[10]),
+                state.get_minimap_enabled(),
             );
             draw_menu_button(
                 ctx,
-                ctrls[7],
+                ctrls[11],
                 state.get_touch_mode().label_zh(),
-                point_in_rect(ptr, ctrls[7]),
+                point_in_rect(ptr, ctrls[11]),
                 state.get_touch_active(),
             );
             draw_menu_button(ctx, back, BTN_BACK_ZH, point_in_rect(ptr, back), true);
@@ -1636,7 +2032,7 @@ pub(crate) fn draw_f3_overlay(ctx: &mut GameRenderContext<'_>, vp_w: f32, t: &F3
     let cx: i32 = (pos[0].floor() as i32).div_euclid(16);
     let cz: i32 = (pos[2].floor() as i32).div_euclid(16);
     let speed: f32 = vel[0].hypot(vel[2]);
-    let left_lines: [String; 5] = [
+    let left_lines: [String; 6] = [
         UI_F3_TITLE.to_string(),
         format!(
             "{:.0} FPS | Vis Chunks: {}/{} (R={}) | Tris: {} | Batches: {}",
@@ -1660,6 +2056,13 @@ pub(crate) fn draw_f3_overlay(ctx: &mut GameRenderContext<'_>, vp_w: f32, t: &F3
             t.get_biome().name_zh()
         ),
         format!(
+            "Light: Sky {} / Block {}  |  Mode: {}  |  Shader: {}",
+            t.get_sky_light(),
+            t.get_block_light(),
+            t.get_mode().name_zh(),
+            t.get_shader_preset().name_zh()
+        ),
+        format!(
             "Seed: {}  |  Target: {}",
             t.get_seed(),
             t.get_target_name().unwrap_or(UI_NONE_ZH)
@@ -1675,6 +2078,265 @@ pub(crate) fn draw_f3_overlay(ctx: &mut GameRenderContext<'_>, vp_w: f32, t: &F3
         ctx.fill_rect(Rect::new(14.0, y, w.min(vp_w - 28.0), 20.0), bg);
         ctx.draw_text(Point::new(22.0, y + 3.0), line.clone(), font, fg);
         y += 22.0;
+    }
+}
+
+/// Draws a sleek top-center cardinal compass strip tracking the player's horizontal yaw.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Effective top safe-area inset in logical points.
+/// - `f32` - Player yaw angle in radians.
+pub(crate) fn draw_compass_strip(
+    ctx: &mut GameRenderContext<'_>,
+    vp_w: f32,
+    safe_top: f32,
+    yaw: f32,
+) {
+    if vp_w < 540.0 {
+        return;
+    }
+    let w: f32 = 240.0;
+    let h: f32 = 24.0;
+    let x: f32 = (vp_w - w) * 0.5;
+    let y: f32 = safe_top + 10.0;
+    ctx.fill_rect(Rect::new(x, y, w, h), Color::rgba(18, 22, 28, 198));
+    ctx.stroke_rect(Rect::new(x, y, w, h), 1.0, Color::rgba(116, 128, 138, 185));
+    let heading_deg: f32 = yaw.to_degrees().rem_euclid(360.0);
+    for step in 0..24_usize {
+        let deg: f32 = step as f32 * 15.0;
+        let delta: f32 = (heading_deg - deg + 540.0).rem_euclid(360.0) - 180.0;
+        if delta.abs() <= 72.0 {
+            let px: f32 = x + w * 0.5 + (delta / 72.0) * (w * 0.44);
+            let tick_h: f32 = if step % 3 == 0 { 5.0 } else { 3.0 };
+            ctx.fill_rect(
+                Rect::new(px - 0.5, y + h - tick_h - 1.0, 1.0, tick_h),
+                Color::rgba(148, 162, 178, 145),
+            );
+        }
+    }
+    for &(label, deg) in &COMPASS_LABELS {
+        let mut delta: f32 = (heading_deg - deg + 540.0).rem_euclid(360.0) - 180.0;
+        if delta.abs() <= 72.0 {
+            delta /= 72.0;
+            let px: f32 = x + w * 0.5 + delta * (w * 0.44);
+            let is_active: bool = delta.abs() < 0.22;
+            let is_cardinal: bool = label.len() == 1;
+            let font_sz: f32 = if is_active { 12.5 } else { 10.5 };
+            let col: Color = if is_active {
+                Color::rgba(255, 250, 210, 255)
+            } else if is_cardinal {
+                Color::rgba(222, 232, 240, 226)
+            } else {
+                Color::rgba(176, 190, 204, 192)
+            };
+            let tw: f32 = estimate_ui_width(label, font_sz);
+            ctx.draw_text(
+                Point::new(px - tw * 0.5, y + if is_active { 3.0 } else { 4.5 }),
+                label.to_string(),
+                font_sz,
+                col,
+            );
+        }
+    }
+    ctx.fill_rect(
+        Rect::new(x + w * 0.5 - 1.5, y, 3.0, 5.0),
+        Color::rgba(126, 244, 108, 255),
+    );
+}
+
+/// Draws a live corner terrain minimap sampling surface block colors around the player.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Effective top safe-area inset in logical points.
+/// - `&InfiniteWorld` - Active world for terrain color sampling.
+/// - `[f32; 3]` - Current player world position.
+/// - `f32` - Current player yaw in radians.
+pub(crate) fn draw_minimap(
+    ctx: &mut GameRenderContext<'_>,
+    vp_w: f32,
+    safe_top: f32,
+    world: &InfiniteWorld,
+    pos: [f32; 3],
+    yaw: f32,
+) {
+    if vp_w < 720.0 {
+        return;
+    }
+    let cells: i32 = 21;
+    let cell_px: f32 = 4.5;
+    let map_px: f32 = cells as f32 * cell_px;
+    let frame_w: f32 = map_px + 8.0;
+    let frame_h: f32 = map_px + 24.0;
+    let fx: f32 = vp_w - frame_w - 14.0;
+    let fy: f32 = safe_top + 92.0;
+    draw_voxel_panel(
+        ctx,
+        Rect::new(fx, fy, frame_w, frame_h),
+        Color::rgba(26, 30, 36, 218),
+        Color::rgba(96, 104, 114, 186),
+        Color::rgba(14, 16, 20, 234),
+        Color::rgba(10, 12, 16, 248),
+    );
+    let ox: f32 = fx + 4.0;
+    let oy: f32 = fy + 4.0;
+    let px0: i32 = pos[0].floor() as i32;
+    let pz0: i32 = pos[2].floor() as i32;
+    let half: i32 = cells / 2;
+    for dz in -half..=half {
+        for dx in -half..=half {
+            let wx: i32 = px0 + dx * 2;
+            let wz: i32 = pz0 + dz * 2;
+            let sy: i32 = world.surface_y(wx, wz);
+            let top_b: BlockId = if sy < SEA_LEVEL {
+                BlockId::Water
+            } else {
+                world.get_block(wx, sy, wz)
+            };
+            let (rgb, _): ([u8; 3], [u8; 3]) = icon_block_colors(top_b);
+            let shade: f32 = (0.76 + ((sy - SEA_LEVEL) as f32 * 0.012)).clamp(0.55, 1.18);
+            let col: Color = Color::rgba(
+                (rgb[0] as f32 * shade).clamp(0.0, 255.0) as u8,
+                (rgb[1] as f32 * shade).clamp(0.0, 255.0) as u8,
+                (rgb[2] as f32 * shade).clamp(0.0, 255.0) as u8,
+                245,
+            );
+            ctx.fill_rect(
+                Rect::new(
+                    ox + (dx + half) as f32 * cell_px,
+                    oy + (dz + half) as f32 * cell_px,
+                    cell_px + 0.5,
+                    cell_px + 0.5,
+                ),
+                col,
+            );
+        }
+    }
+    let cx: f32 = ox + map_px * 0.5;
+    let cy: f32 = oy + map_px * 0.5;
+    ctx.fill_circle(Point::new(cx, cy), 3.2, Color::rgba(255, 246, 132, 255));
+    let dir_x: f32 = -yaw.sin() * 8.0;
+    let dir_z: f32 = -yaw.cos() * 8.0;
+    ctx.draw_line(
+        Point::new(cx, cy),
+        Point::new(cx + dir_x, cy + dir_z),
+        1.8,
+        Color::rgba(255, 246, 132, 255),
+    );
+    let coord_txt: String = format!("{:.0}, {:.0}", pos[0], pos[2]);
+    let n_box: Rect = Rect::new(cx - 8.0, oy - 2.0, 16.0, 13.0);
+    ctx.fill_rect(n_box, Color::rgba(16, 20, 26, 220));
+    draw_centered_in_rect(ctx, n_box, "N", 9.5, Color::rgba(255, 238, 148, 255));
+    draw_centered_in_rect(
+        ctx,
+        Rect::new(fx, oy + map_px + 1.0, frame_w, 18.0),
+        &coord_txt,
+        10.0,
+        Color::rgba(222, 232, 228, 240),
+    );
+}
+
+/// Draws an item icon, stack count, and optional durability bar inside a slot rectangle.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Slot bounding rectangle.
+/// - `ItemStack` - Item stack to render.
+/// - `&ImageBuffer` - Cached item icon image.
+/// - `bool` - Whether to display the numeric stack count badge.
+pub(crate) fn draw_item_stack_overlay(
+    ctx: &mut GameRenderContext<'_>,
+    r: Rect,
+    stack: ItemStack,
+    icon: &ImageBuffer,
+    show_count: bool,
+) {
+    let sx: f32 = r.get_x();
+    let sy: f32 = r.get_y();
+    let sw: f32 = r.get_width();
+    let sh: f32 = r.get_height();
+    let pad: f32 = (sw * 0.14).clamp(3.0, 6.0);
+    ctx.draw_image(
+        Rect::new(
+            sx + pad,
+            sy + pad,
+            (sw - pad * 2.0).max(12.0),
+            (sh - pad * 2.0).max(12.0),
+        ),
+        icon.clone(),
+    );
+    let max_d: u16 = stack.get_item().max_durability();
+    if max_d > 0 && stack.get_durability() < max_d {
+        let ratio: f32 = stack.durability_ratio().clamp(0.0, 1.0);
+        let bw: f32 = (sw - 8.0).max(10.0);
+        let bx: f32 = sx + 4.0;
+        let by: f32 = sy + sh - 5.5;
+        ctx.fill_rect(Rect::new(bx, by, bw, 3.0), Color::rgba(14, 16, 18, 236));
+        let col: Color = if ratio > 0.55 {
+            Color::rgba(98, 232, 86, 250)
+        } else if ratio > 0.25 {
+            Color::rgba(246, 206, 62, 250)
+        } else {
+            Color::rgba(238, 66, 60, 250)
+        };
+        ctx.fill_rect(Rect::new(bx, by, bw * ratio, 2.5), col);
+    } else if show_count && stack.get_count() > 1 {
+        let txt: String = format!("{}", stack.get_count());
+        let tw: f32 = estimate_ui_width(&txt, 10.0);
+        ctx.draw_text(
+            Point::new(sx + sw - tw - 3.0, sy + sh - 13.0),
+            txt,
+            10.0,
+            Color::rgba(255, 248, 218, 250),
+        );
+    }
+}
+
+/// Draws armor shield icons cleanly above the survival health bar.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `f32` - Left edge of the HUD vitals row.
+/// - `f32` - Top Y coordinate for the armor icons.
+/// - `f32` - Horizontal stride per icon.
+/// - `f32` - Square icon side length.
+/// - `f32` - Total equipped armor defense points in `0.0..=20.0`.
+pub(crate) fn draw_armor_bar(
+    ctx: &mut GameRenderContext<'_>,
+    bar_x: f32,
+    y: f32,
+    icon_step: f32,
+    icon_box: f32,
+    armor_points: f32,
+) {
+    if armor_points <= 0.1 {
+        return;
+    }
+    let filled: usize = (armor_points / 2.0).ceil().clamp(0.0, 10.0) as usize;
+    let outline: Color = Color::rgba(14, 16, 18, 242);
+    for i in 0..10_usize {
+        let ax: f32 = bar_x + i as f32 * icon_step;
+        let r: Rect = Rect::new(ax, y, icon_box, icon_box);
+        let fill: Color = if i < filled {
+            Color::rgba(186, 202, 224, 248)
+        } else {
+            Color::rgba(40, 44, 52, 185)
+        };
+        ctx.fill_rect(r, fill);
+        if i < filled {
+            ctx.fill_rect(
+                Rect::new(ax + 1.5, y + 1.5, (icon_box * 0.45).max(2.0), 2.0),
+                Color::rgba(240, 248, 255, 240),
+            );
+        }
+        ctx.stroke_rect(r, 1.0, outline);
     }
 }
 
@@ -1719,15 +2381,18 @@ pub(crate) fn build_item_icon(item: HotbarItem) -> ImageBuffer {
                     let xf: f32 = x as f32 / 31.0;
                     let yf: f32 = y as f32 / 31.0;
                     let diag: f32 = ((1.0 - xf) - yf).abs();
-                    let head_arc: f32 = ((xf - 0.56).powi(2) + (yf - 0.30).powi(2)).sqrt();
-                    let is_head: bool =
-                        head_arc > 0.16 && head_arc < 0.33 && (xf + (1.0 - yf)) > 0.85;
-                    let is_shaft: bool = diag < 0.09 && xf > 0.14 && xf < 0.78 && yf > 0.22;
+                    let head_r: f32 = ((xf - 0.42).powi(2) + (yf - 0.58).powi(2)).sqrt();
+                    let is_head: bool = (0.37..=0.49).contains(&head_r)
+                        && xf >= 0.28
+                        && yf <= 0.72
+                        && (xf + (1.0 - yf)) >= 1.08;
+                    let is_shaft: bool = diag < 0.08 && xf > 0.14 && xf < 0.78 && yf > 0.22;
                     let idx: usize = ((y * size + x) * 4) as usize;
                     if is_head {
-                        px[idx] = 68;
-                        px[idx + 1] = 232;
-                        px[idx + 2] = 238;
+                        let crown: bool = head_r >= 0.43;
+                        px[idx] = if crown { 128 } else { 58 };
+                        px[idx + 1] = if crown { 248 } else { 222 };
+                        px[idx + 2] = if crown { 252 } else { 232 };
                         px[idx + 3] = 255;
                     } else if is_shaft {
                         px[idx] = 148;
@@ -1916,35 +2581,23 @@ pub(crate) fn build_item_icon(item: HotbarItem) -> ImageBuffer {
                 }
             }
         }
-        HotbarItem::Block(block) => {
-            let (top_c, side_c): ([u8; 3], [u8; 3]) = icon_block_colors(block);
+        HotbarItem::Block(BlockId::Torch) => {
             for y in 0..size {
                 for x in 0..size {
-                    let u: f32 = (x as f32 - 15.5) / 13.0;
-                    let v: f32 = (y as f32 - 15.5) / 13.0;
                     let idx: usize = ((y * size + x) * 4) as usize;
-                    let in_top: bool = u.abs() * 0.52 + (v + 0.42).abs() <= 0.50;
-                    let in_left: bool = (-0.96..=0.0).contains(&u)
-                        && v >= -0.42 + u.abs() * 0.52
-                        && v <= 0.88 - (0.96 + u) * 0.52;
-                    let in_right: bool = u > 0.0
-                        && u <= 0.96
-                        && v >= -0.42 + u.abs() * 0.52
-                        && v <= 0.88 - (0.96 - u) * 0.52;
-                    let rgb: Option<[u8; 3]> = if in_top {
-                        Some(top_c)
-                    } else if in_left {
-                        Some([
-                            (side_c[0] as f32 * 0.84) as u8,
-                            (side_c[1] as f32 * 0.84) as u8,
-                            (side_c[2] as f32 * 0.84) as u8,
-                        ])
-                    } else if in_right {
-                        Some([
-                            (side_c[0] as f32 * 0.66) as u8,
-                            (side_c[1] as f32 * 0.66) as u8,
-                            (side_c[2] as f32 * 0.66) as u8,
-                        ])
+                    let in_stick: bool = (13..=18).contains(&x) && (12..=28).contains(&y);
+                    let in_flame_outer: bool = (12..=19).contains(&x) && (4..=12).contains(&y);
+                    let in_flame_core: bool = (14..=17).contains(&x) && (5..=10).contains(&y);
+                    let rgb: Option<[u8; 3]> = if in_flame_core {
+                        Some([255, 246, 178])
+                    } else if in_flame_outer {
+                        Some([248, 152, 42])
+                    } else if in_stick {
+                        if x <= 15 {
+                            Some([154, 108, 60])
+                        } else {
+                            Some([116, 78, 40])
+                        }
                     } else {
                         None
                     };
@@ -1957,8 +2610,410 @@ pub(crate) fn build_item_icon(item: HotbarItem) -> ImageBuffer {
                 }
             }
         }
+        HotbarItem::Block(BlockId::Lantern) => {
+            for y in 0..size {
+                for x in 0..size {
+                    let idx: usize = ((y * size + x) * 4) as usize;
+                    let ring: bool = ((13..=18).contains(&x) && y == 4)
+                        || ((x == 13 || x == 18) && (4..=7).contains(&y));
+                    let cap: bool =
+                        (10..=21).contains(&x) && ((8..=10).contains(&y) || (24..=27).contains(&y));
+                    let side_bar: bool =
+                        ((9..=10).contains(&x) || (21..=22).contains(&x)) && (10..=25).contains(&y);
+                    let core: bool = (11..=20).contains(&x) && (11..=23).contains(&y);
+                    let inner: bool = (13..=18).contains(&x) && (13..=21).contains(&y);
+                    let frame_hit: bool = ring || cap;
+                    let rgb: Option<[u8; 3]> = if frame_hit || side_bar {
+                        Some([62, 68, 76])
+                    } else if inner {
+                        Some([255, 242, 168])
+                    } else if core {
+                        Some([246, 186, 68])
+                    } else {
+                        None
+                    };
+                    if let Some(c) = rgb {
+                        px[idx] = c[0];
+                        px[idx + 1] = c[1];
+                        px[idx + 2] = c[2];
+                        px[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+        HotbarItem::Block(BlockId::Bed) => {
+            for y in 0..size {
+                for x in 0..size {
+                    let idx: usize = ((y * size + x) * 4) as usize;
+                    let pillow: bool = (5..=12).contains(&x) && (12..=18).contains(&y);
+                    let blanket: bool = (12..=27).contains(&x) && (13..=20).contains(&y);
+                    let frame: bool = (4..=28).contains(&x) && (20..=23).contains(&y);
+                    let legs: bool =
+                        ((4..=7).contains(&x) || (25..=28).contains(&x)) && (23..=27).contains(&y);
+                    let rgb: Option<[u8; 3]> = if pillow {
+                        Some([244, 244, 240])
+                    } else if blanket {
+                        if y <= 16 {
+                            Some([208, 48, 48])
+                        } else {
+                            Some([164, 34, 34])
+                        }
+                    } else if frame || legs {
+                        Some([152, 108, 62])
+                    } else {
+                        None
+                    };
+                    if let Some(c) = rgb {
+                        px[idx] = c[0];
+                        px[idx + 1] = c[1];
+                        px[idx + 2] = c[2];
+                        px[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+        HotbarItem::Block(block) => {
+            let (top_c, side_c): ([u8; 3], [u8; 3]) = icon_block_colors(block);
+            for y in 0..size {
+                for x in 0..size {
+                    let u: f32 = (x as f32 - 15.5) / 13.0;
+                    let v: f32 = (y as f32 - 15.5) / 13.0;
+                    let idx: usize = ((y * size + x) * 4) as usize;
+                    let seam_v: f32 = 0.08 - u.abs() * 0.52;
+                    let in_top: bool = u.abs() * 0.52 + (v + 0.42).abs() <= 0.50;
+                    let in_left: bool =
+                        (-0.96..=0.0).contains(&u) && v >= seam_v && v <= seam_v + 0.84;
+                    let in_right: bool = u > 0.0 && u <= 0.96 && v >= seam_v && v <= seam_v + 0.84;
+                    let mut rgb: Option<[u8; 3]> = if in_top {
+                        Some(top_c)
+                    } else if in_left {
+                        Some([
+                            (side_c[0] as f32 * 0.86) as u8,
+                            (side_c[1] as f32 * 0.86) as u8,
+                            (side_c[2] as f32 * 0.86) as u8,
+                        ])
+                    } else if in_right {
+                        Some([
+                            (side_c[0] as f32 * 0.66) as u8,
+                            (side_c[1] as f32 * 0.66) as u8,
+                            (side_c[2] as f32 * 0.66) as u8,
+                        ])
+                    } else {
+                        None
+                    };
+                    match block {
+                        BlockId::CraftingTable => {
+                            if in_top {
+                                let gu: f32 = ((u * 0.5 + (v + 0.42)) * 3.0).fract().abs();
+                                let gv: f32 = ((-u * 0.5 + (v + 0.42)) * 3.0).fract().abs();
+                                if gu < 0.14 || gv < 0.14 {
+                                    rgb = Some([84, 52, 28]);
+                                }
+                            } else if in_left
+                                && (-0.64..=-0.42).contains(&u)
+                                && v > seam_v + 0.22
+                                && v < seam_v + 0.72
+                            {
+                                rgb = Some([168, 176, 186]);
+                            }
+                        }
+                        BlockId::Chest => {
+                            if (in_left || in_right) && (v - (seam_v + 0.26)).abs() < 0.055 {
+                                rgb = Some([62, 38, 18]);
+                            }
+                            if in_left
+                                && (-0.58..=-0.34).contains(&u)
+                                && v >= seam_v + 0.16
+                                && v <= seam_v + 0.42
+                            {
+                                rgb = Some([216, 222, 232]);
+                            }
+                        }
+                        BlockId::Furnace | BlockId::LitFurnace
+                            if in_left && (-0.76..=-0.18).contains(&u) =>
+                        {
+                            let top_slit: bool = v >= seam_v + 0.12 && v <= seam_v + 0.28;
+                            let hearth: bool = v >= seam_v + 0.46 && v <= seam_v + 0.76;
+                            if top_slit {
+                                rgb = Some([32, 34, 38]);
+                            } else if hearth {
+                                rgb = Some(if block == BlockId::LitFurnace {
+                                    [248, 146, 42]
+                                } else {
+                                    [26, 28, 32]
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                    if let Some(c) = rgb {
+                        px[idx] = c[0];
+                        px[idx + 1] = c[1];
+                        px[idx + 2] = c[2];
+                        px[idx + 3] = 255;
+                    }
+                }
+            }
+        }
+        other => {
+            paint_generic_item_icon(&mut px, size, other);
+        }
     }
     ImageBuffer::new(size, size, px)
+}
+
+/// Paints a crisp 32x32 RGBA8 icon for tiered tools, armor pieces, ingots, gems, and consumables.
+///
+/// # Arguments
+///
+/// - `&mut [u8]` - Destination RGBA8 pixel buffer of length `size * size * 4`.
+/// - `u32` - Icon width and height in pixels.
+/// - `HotbarItem` - Item variant to paint.
+fn paint_generic_item_icon(px: &mut [u8], size: u32, item: HotbarItem) {
+    let head_col: [u8; 3] = match item {
+        HotbarItem::WoodSword
+        | HotbarItem::WoodPickaxe
+        | HotbarItem::WoodAxe
+        | HotbarItem::WoodShovel
+        | HotbarItem::Stick => [168, 124, 68],
+        HotbarItem::StoneSword
+        | HotbarItem::StonePickaxe
+        | HotbarItem::StoneAxe
+        | HotbarItem::StoneShovel
+        | HotbarItem::Flint => [136, 140, 148],
+        HotbarItem::IronSword
+        | HotbarItem::IronPickaxe
+        | HotbarItem::IronAxe
+        | HotbarItem::IronShovel
+        | HotbarItem::IronHelmet
+        | HotbarItem::IronChestplate
+        | HotbarItem::IronLeggings
+        | HotbarItem::IronBoots
+        | HotbarItem::IronIngot => [214, 218, 224],
+        HotbarItem::DiamondHelmet
+        | HotbarItem::DiamondChestplate
+        | HotbarItem::DiamondLeggings
+        | HotbarItem::DiamondBoots
+        | HotbarItem::Diamond => [72, 232, 238],
+        HotbarItem::LeatherHelmet
+        | HotbarItem::LeatherChestplate
+        | HotbarItem::LeatherLeggings
+        | HotbarItem::LeatherBoots
+        | HotbarItem::Leather => [156, 94, 54],
+        HotbarItem::GoldIngot => [244, 198, 68],
+        HotbarItem::Coal => [46, 46, 52],
+        HotbarItem::RawIron => [190, 152, 118],
+        HotbarItem::Redstone => [224, 46, 40],
+        HotbarItem::LapisLazuli => [46, 94, 214],
+        HotbarItem::Bread => [212, 156, 76],
+        HotbarItem::RawBeef => [198, 66, 64],
+        HotbarItem::CookedPorkchop => [208, 134, 96],
+        HotbarItem::Wool | HotbarItem::Bone | HotbarItem::StringItem | HotbarItem::Arrow => {
+            [234, 232, 226]
+        }
+        HotbarItem::Gunpowder => [102, 106, 112],
+        _ => [186, 186, 192],
+    };
+    let kind: ToolKind = item.tool_kind();
+    let armor_opt: Option<ArmorSlot> = item.armor_slot();
+    let bright_col: [u8; 3] = [
+        (f32::from(head_col[0]) * 1.18).min(255.0) as u8,
+        (f32::from(head_col[1]) * 1.18).min(255.0) as u8,
+        (f32::from(head_col[2]) * 1.18).min(255.0) as u8,
+    ];
+    let dark_col: [u8; 3] = [
+        (f32::from(head_col[0]) * 0.72) as u8,
+        (f32::from(head_col[1]) * 0.72) as u8,
+        (f32::from(head_col[2]) * 0.72) as u8,
+    ];
+    for y in 0..size {
+        for x in 0..size {
+            let xf: f32 = x as f32 / 31.0;
+            let yf: f32 = y as f32 / 31.0;
+            let diag: f32 = ((1.0 - xf) - yf).abs();
+            let idx: usize = ((y * size + x) * 4) as usize;
+            let rgb: Option<[u8; 3]> = match kind {
+                ToolKind::Sword => {
+                    if diag < 0.095 && xf > 0.34 && yf < 0.66 {
+                        Some(if diag < 0.04 { bright_col } else { head_col })
+                    } else if (xf + yf - 1.0).abs() < 0.08 && xf > 0.16 && xf < 0.56 {
+                        Some(dark_col)
+                    } else if diag < 0.08 && (0.14..=0.34).contains(&xf) && yf >= 0.66 {
+                        Some([144, 98, 56])
+                    } else {
+                        None
+                    }
+                }
+                ToolKind::Pickaxe => {
+                    let head_r: f32 = ((xf - 0.42).powi(2) + (yf - 0.58).powi(2)).sqrt();
+                    let is_head: bool = (0.37..=0.49).contains(&head_r)
+                        && xf >= 0.28
+                        && yf <= 0.72
+                        && (xf + (1.0 - yf)) >= 1.08;
+                    if is_head {
+                        Some(if head_r >= 0.43 { bright_col } else { head_col })
+                    } else if diag < 0.08 && xf > 0.14 && xf < 0.78 && yf > 0.22 {
+                        Some([144, 98, 56])
+                    } else {
+                        None
+                    }
+                }
+                ToolKind::Axe => {
+                    let blade: bool =
+                        xf > 0.44 && xf < 0.86 && yf > 0.12 && yf < 0.48 && (xf - yf) > 0.14;
+                    if blade {
+                        Some(if xf > 0.72 { bright_col } else { head_col })
+                    } else if diag < 0.08 && xf > 0.14 && xf < 0.72 && yf > 0.28 {
+                        Some([144, 98, 56])
+                    } else {
+                        None
+                    }
+                }
+                ToolKind::Shovel => {
+                    let tip: f32 = ((xf - 0.74).powi(2) + (yf - 0.26).powi(2)).sqrt();
+                    if tip < 0.18 {
+                        Some(if tip < 0.10 { bright_col } else { head_col })
+                    } else if diag < 0.08 && xf > 0.14 && xf < 0.66 && yf > 0.34 {
+                        Some([144, 98, 56])
+                    } else {
+                        None
+                    }
+                }
+                _ => match armor_opt {
+                    Some(ArmorSlot::Helmet) => {
+                        let dome: bool = (6..=25).contains(&x) && (7..=22).contains(&y);
+                        let visor: bool = (10..=21).contains(&x) && (15..=22).contains(&y);
+                        if dome && !visor {
+                            Some(if y <= 12 { bright_col } else { head_col })
+                        } else {
+                            None
+                        }
+                    }
+                    Some(ArmorSlot::Chestplate) => {
+                        let body: bool = (8..=23).contains(&x) && (6..=26).contains(&y);
+                        let sleeves: bool = (4..=27).contains(&x) && (7..=15).contains(&y);
+                        let collar: bool = (12..=19).contains(&x) && (6..=10).contains(&y);
+                        if (body || sleeves) && !collar {
+                            Some(if y <= 14 { bright_col } else { head_col })
+                        } else {
+                            None
+                        }
+                    }
+                    Some(ArmorSlot::Leggings) => {
+                        let waist: bool = (7..=24).contains(&x) && (6..=13).contains(&y);
+                        let legs: bool = ((7..=13).contains(&x) || (18..=24).contains(&x))
+                            && (13..=26).contains(&y);
+                        if waist || legs { Some(head_col) } else { None }
+                    }
+                    Some(ArmorSlot::Boots) => {
+                        let boots: bool = ((6..=13).contains(&x) || (18..=25).contains(&x))
+                            && (14..=26).contains(&y);
+                        let toes: bool = ((4..=13).contains(&x) || (18..=27).contains(&x))
+                            && (21..=26).contains(&y);
+                        if boots || toes { Some(head_col) } else { None }
+                    }
+                    None => match item {
+                        HotbarItem::Stick => {
+                            if diag < 0.072 && xf > 0.16 && xf < 0.84 && yf > 0.16 && yf < 0.84 {
+                                Some(if xf + yf < 0.98 {
+                                    [168, 122, 72]
+                                } else {
+                                    [122, 82, 44]
+                                })
+                            } else {
+                                None
+                            }
+                        }
+                        HotbarItem::Arrow => {
+                            let tip: bool = xf >= 0.62 && yf <= 0.38 && (xf - yf) >= 0.34;
+                            let fletch: bool = xf <= 0.34 && yf >= 0.66 && diag < 0.16;
+                            if tip {
+                                Some([188, 194, 202])
+                            } else if fletch {
+                                Some([242, 242, 238])
+                            } else if diag < 0.055
+                                && xf > 0.18
+                                && xf < 0.78
+                                && yf > 0.22
+                                && yf < 0.82
+                            {
+                                Some([148, 102, 58])
+                            } else {
+                                None
+                            }
+                        }
+                        HotbarItem::IronIngot | HotbarItem::GoldIngot => {
+                            let dx: f32 = (x as f32 - 15.5) / 11.5;
+                            let dy: f32 = (y as f32 - 15.5) / 11.5;
+                            let in_bar: bool =
+                                (dx + dy * 0.45).abs() < 0.72 && (dy - dx * 0.25).abs() < 0.36;
+                            if in_bar {
+                                Some(if dy - dx * 0.25 < -0.06 {
+                                    bright_col
+                                } else if dy - dx * 0.25 > 0.16 {
+                                    dark_col
+                                } else {
+                                    head_col
+                                })
+                            } else {
+                                None
+                            }
+                        }
+                        HotbarItem::Coal
+                        | HotbarItem::Diamond
+                        | HotbarItem::LapisLazuli
+                        | HotbarItem::Redstone => {
+                            let dx: f32 = (x as f32 - 15.5) / 11.0;
+                            let dy: f32 = (y as f32 - 15.5) / 11.0;
+                            let d: f32 = dx.abs() * 1.05 + dy.abs() * 0.92;
+                            if d < 0.82 {
+                                Some(if d < 0.40 && dy < 0.0 {
+                                    bright_col
+                                } else if dy > 0.22 {
+                                    dark_col
+                                } else {
+                                    head_col
+                                })
+                            } else {
+                                None
+                            }
+                        }
+                        HotbarItem::Bread => {
+                            let dx: f32 = (x as f32 - 15.5) / 12.0;
+                            let dy: f32 = (y as f32 - 16.5) / 7.2;
+                            if dx.hypot(dy) < 0.95 {
+                                let score: bool = ((x + y) % 7 == 0) && y < 18;
+                                Some(if score {
+                                    [148, 96, 40]
+                                } else if dy < -0.15 {
+                                    [234, 182, 98]
+                                } else {
+                                    [192, 134, 62]
+                                })
+                            } else {
+                                None
+                            }
+                        }
+                        _ => {
+                            let dx: f32 = (x as f32 - 15.5) / 10.5;
+                            let dy: f32 = (y as f32 - 15.5) / 8.5;
+                            if dx.hypot(dy) < 0.95 {
+                                Some(if dy < -0.15 { bright_col } else { head_col })
+                            } else {
+                                None
+                            }
+                        }
+                    },
+                },
+            };
+            if let Some(c) = rgb {
+                px[idx] = c[0];
+                px[idx + 1] = c[1];
+                px[idx + 2] = c[2];
+                px[idx + 3] = 255;
+            }
+        }
+    }
 }
 
 /// Returns top and side RGB colors for a block's isometric hotbar icon.
@@ -1972,7 +3027,7 @@ pub(crate) fn build_item_icon(item: HotbarItem) -> ImageBuffer {
 /// - `([u8; 3], [u8; 3])` - Top face and side face RGB colors.
 fn icon_block_colors(block: BlockId) -> ([u8; 3], [u8; 3]) {
     match block {
-        BlockId::Grass => ([94, 168, 66], [134, 96, 62]),
+        BlockId::Grass => ([94, 158, 66], [134, 96, 62]),
         BlockId::Dirt => ([134, 96, 62], [122, 86, 54]),
         BlockId::Stone => ([138, 142, 148], [128, 132, 138]),
         BlockId::Cobblestone => ([116, 120, 126], [104, 108, 114]),
@@ -1980,11 +3035,20 @@ fn icon_block_colors(block: BlockId) -> ([u8; 3], [u8; 3]) {
         BlockId::TuffBricks => ([110, 114, 106], [98, 102, 94]),
         BlockId::OakLog => ([168, 132, 84], [108, 78, 46]),
         BlockId::OakPlanks => ([186, 144, 88], [176, 134, 80]),
-        BlockId::OakLeaves => ([66, 144, 52], [58, 132, 46]),
+        BlockId::OakLeaves => ([66, 140, 52], [58, 128, 46]),
+        BlockId::BirchLog => ([218, 214, 206], [198, 194, 186]),
+        BlockId::BirchPlanks => ([214, 196, 148], [202, 184, 136]),
+        BlockId::BirchLeaves => ([108, 162, 62], [96, 148, 54]),
+        BlockId::SpruceLog => ([82, 56, 36], [64, 42, 26]),
+        BlockId::SprucePlanks => ([122, 84, 52], [112, 76, 46]),
+        BlockId::SpruceLeaves => ([48, 96, 66], [42, 86, 58]),
         BlockId::CherryLog => ([204, 152, 142], [72, 44, 52]),
         BlockId::CherryPlanks => ([234, 182, 194], [224, 168, 182]),
         BlockId::CherryLeaves => ([246, 162, 198], [236, 144, 184]),
         BlockId::Sand => ([226, 208, 156], [216, 198, 146]),
+        BlockId::Gravel => ([136, 132, 128], [122, 118, 114]),
+        BlockId::Sandstone => ([222, 202, 148], [206, 186, 132]),
+        BlockId::Clay => ([158, 166, 178], [146, 154, 166]),
         BlockId::Snow => ([244, 248, 254], [234, 240, 248]),
         BlockId::Ice => ([146, 206, 248], [132, 194, 240]),
         BlockId::Water => ([58, 148, 214], [48, 132, 198]),
@@ -1992,13 +3056,26 @@ fn icon_block_colors(block: BlockId) -> ([u8; 3], [u8; 3]) {
         BlockId::Brick => ([178, 84, 68], [164, 74, 58]),
         BlockId::CopperBlock => ([206, 122, 86], [192, 110, 76]),
         BlockId::Amethyst => ([168, 104, 236], [152, 88, 220]),
+        BlockId::CoalOre => ([44, 44, 50], [112, 114, 120]),
+        BlockId::IronOre => ([198, 162, 128], [128, 130, 136]),
+        BlockId::RedstoneOre => ([224, 52, 46], [122, 124, 130]),
+        BlockId::LapisOre => ([48, 92, 206], [120, 124, 132]),
         BlockId::GoldOre => ([234, 194, 72], [148, 140, 114]),
         BlockId::DiamondOre => ([74, 234, 242], [122, 148, 154]),
         BlockId::Obsidian => ([36, 24, 54], [28, 18, 44]),
+        BlockId::Torch => ([255, 206, 78], [144, 98, 54]),
         BlockId::Lantern => ([255, 212, 108], [76, 84, 96]),
         BlockId::Glowstone => ([252, 214, 118], [242, 196, 98]),
         BlockId::Lava => ([255, 116, 28], [232, 84, 18]),
         BlockId::Tnt => ([214, 186, 146], [206, 54, 46]),
+        BlockId::CraftingTable => ([172, 124, 68], [146, 102, 56]),
+        BlockId::Furnace => ([128, 132, 138], [96, 100, 106]),
+        BlockId::LitFurnace => ([128, 132, 138], [236, 134, 42]),
+        BlockId::Chest => ([174, 118, 56], [154, 102, 46]),
+        BlockId::Bed => ([198, 56, 56], [148, 104, 58]),
+        BlockId::TallGrass => ([84, 148, 54], [74, 136, 48]),
+        BlockId::Poppy => ([218, 44, 42], [72, 136, 48]),
+        BlockId::Dandelion => ([246, 214, 52], [76, 142, 50]),
         BlockId::Bedrock | BlockId::Air => ([64, 66, 70], [54, 56, 60]),
     }
 }

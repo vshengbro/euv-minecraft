@@ -17,9 +17,8 @@ name = "euv-minecraft"
 path = "src/main.rs"
 
 [dependencies]
-euv = { path = "../euv" }
-
-lombok-macros = "12.3.0"
+euv = "0.77.7"
+lombok-macros = "14.0.0"
 
 [profile.dev]
 opt-level = 3

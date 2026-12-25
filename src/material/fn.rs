@@ -3,11 +3,13 @@ use super::*;
 /// Deterministic 2D integer hash returning a value in `[0.0, 1.0]`.
 ///
 /// # Arguments
+///
 /// - `i32` - Grid X index.
 /// - `i32` - Grid Y index.
 /// - `u32` - Deterministic seed.
 ///
 /// # Returns
+///
 /// - `f32` - Hash value in `[0.0, 1.0]`.
 fn hash2i(ix: i32, iy: i32, seed: u32) -> f32 {
     let mut n: u32 = (ix as u32)
@@ -21,9 +23,11 @@ fn hash2i(ix: i32, iy: i32, seed: u32) -> f32 {
 /// Clamped smoothstep interpolation curve.
 ///
 /// # Arguments
+///
 /// - `f32` - Input parameter.
 ///
 /// # Returns
+///
 /// - `f32` - Smoothed value in `[0.0, 1.0]`.
 fn smoothstep(t: f32) -> f32 {
     let c: f32 = t.clamp(0.0, 1.0);
@@ -33,11 +37,13 @@ fn smoothstep(t: f32) -> f32 {
 /// Scalar linear interpolation.
 ///
 /// # Arguments
+///
 /// - `f32` - Start value.
 /// - `f32` - End value.
 /// - `f32` - Blend factor.
 ///
 /// # Returns
+///
 /// - `f32` - Interpolated scalar.
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
@@ -46,11 +52,13 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 /// RGB vector linear interpolation.
 ///
 /// # Arguments
+///
 /// - `[f32; 3]` - Start RGB color.
 /// - `[f32; 3]` - End RGB color.
 /// - `f32` - Blend factor.
 ///
 /// # Returns
+///
 /// - `[f32; 3]` - Interpolated RGB color.
 fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [
@@ -63,10 +71,12 @@ fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 /// Packs a normalized RGB triplet and byte alpha into RGBA8.
 ///
 /// # Arguments
+///
 /// - `[f32; 3]` - Normalized RGB channels in `[0.0, 1.0]`.
 /// - `u8` - Alpha channel byte.
 ///
 /// # Returns
+///
 /// - `[u8; 4]` - Packed RGBA8 texel.
 fn pack_rgba(rgb: [f32; 3], a: u8) -> [u8; 4] {
     [
@@ -80,10 +90,12 @@ fn pack_rgba(rgb: [f32; 3], a: u8) -> [u8; 4] {
 /// Packs metallic and roughness scalars into a glTF metallic-roughness RGBA8 texel.
 ///
 /// # Arguments
+///
 /// - `f32` - Metallic factor in `[0.0, 1.0]`.
 /// - `f32` - Roughness factor in `[0.03, 0.99]`.
 ///
 /// # Returns
+///
 /// - `[u8; 4]` - Packed MR texel (`G = roughness`, `B = metallic`).
 fn pack_mr(metallic: f32, roughness: f32) -> [u8; 4] {
     let g: u8 = (roughness.clamp(0.03, 0.99) * 255.0).round() as u8;
@@ -94,12 +106,14 @@ fn pack_mr(metallic: f32, roughness: f32) -> [u8; 4] {
 /// Periodic seamless 2D value noise over `[0, 1)^2`.
 ///
 /// # Arguments
+///
 /// - `f32` - Horizontal UV coordinate.
 /// - `f32` - Vertical UV coordinate.
 /// - `u32` - Tile frequency.
 /// - `u32` - Seed.
 ///
 /// # Returns
+///
 /// - `f32` - Noise sample in `[0.0, 1.0]`.
 fn tile_value_noise(u: f32, v: f32, freq: u32, seed: u32) -> f32 {
     let f: i32 = freq.max(1) as i32;
@@ -123,6 +137,7 @@ fn tile_value_noise(u: f32, v: f32, freq: u32, seed: u32) -> f32 {
 /// Seamless multi-octave fBm noise over `[0, 1)^2`.
 ///
 /// # Arguments
+///
 /// - `f32` - Horizontal UV coordinate.
 /// - `f32` - Vertical UV coordinate.
 /// - `u32` - Base frequency.
@@ -130,6 +145,7 @@ fn tile_value_noise(u: f32, v: f32, freq: u32, seed: u32) -> f32 {
 /// - `u32` - Seed.
 ///
 /// # Returns
+///
 /// - `f32` - Fractal noise value in `[0.0, 1.0]`.
 fn tile_fbm(u: f32, v: f32, base_freq: u32, octaves: u32, seed: u32) -> f32 {
     let mut sum: f32 = 0.0;
@@ -148,12 +164,14 @@ fn tile_fbm(u: f32, v: f32, base_freq: u32, octaves: u32, seed: u32) -> f32 {
 /// Seamless toroidal Worley cellular distance `(f1, f2 - f1)`.
 ///
 /// # Arguments
+///
 /// - `f32` - Horizontal UV coordinate.
 /// - `f32` - Vertical UV coordinate.
 /// - `u32` - Cell grid density.
 /// - `u32` - Seed.
 ///
 /// # Returns
+///
 /// - `(f32, f32)` - Nearest cell distance and edge bevel distance.
 fn tile_worley(u: f32, v: f32, cells: u32, seed: u32) -> (f32, f32) {
     let c: i32 = cells.max(1) as i32;
@@ -184,10 +202,12 @@ fn tile_worley(u: f32, v: f32, cells: u32, seed: u32) -> (f32, f32) {
 /// Computes seamless Sobel tangent-space Normal map and micro-cavity AO map from a heightfield.
 ///
 /// # Arguments
+///
 /// - `&[f32]` - Scalar heightfield of size `PBR_TEX_SIZE * PBR_TEX_SIZE`.
 /// - `f32` - Normal-map slope strength.
 ///
 /// # Returns
+///
 /// - `(Vec<u8>, Vec<u8>)` - Tangent normal RGBA8 buffer and cavity AO RGBA8 buffer.
 pub(crate) fn build_maps_from_height(height: &[f32], strength: f32) -> (Vec<u8>, Vec<u8>) {
     let s: usize = PBR_TEX_SIZE;
@@ -197,13 +217,13 @@ pub(crate) fn build_maps_from_height(height: &[f32], strength: f32) -> (Vec<u8>,
     for y in 0..s {
         let ym: usize = (y + s - 1) & mask;
         let yp: usize = (y + 1) & mask;
-        let ym2: usize = (y + s - 3) & mask;
-        let yp2: usize = (y + 3) & mask;
+        let ym2: usize = (y + s - 2) & mask;
+        let yp2: usize = (y + 2) & mask;
         for x in 0..s {
             let xm: usize = (x + s - 1) & mask;
             let xp: usize = (x + 1) & mask;
-            let xm2: usize = (x + s - 3) & mask;
-            let xp2: usize = (x + 3) & mask;
+            let xm2: usize = (x + s - 2) & mask;
+            let xp2: usize = (x + 2) & mask;
             let tl: f32 = height[ym * s + xm];
             let tc: f32 = height[ym * s + x];
             let tr: f32 = height[ym * s + xp];
@@ -232,8 +252,8 @@ pub(crate) fn build_maps_from_height(height: &[f32], strength: f32) -> (Vec<u8>,
                 + ml
                 + mr)
                 * 0.125;
-            let cavity: f32 = (ring_avg - mc).clamp(0.0, 0.55);
-            let ao_u8: u8 = ((1.0 - cavity * 1.45).clamp(0.28, 1.0) * 255.0).round() as u8;
+            let cavity: f32 = (ring_avg - mc).clamp(0.0, 0.45);
+            let ao_u8: u8 = ((1.0 - cavity * 1.15).clamp(0.42, 1.0) * 255.0).round() as u8;
             ao[off] = ao_u8;
             ao[off + 1] = ao_u8;
             ao[off + 2] = ao_u8;
@@ -246,11 +266,13 @@ pub(crate) fn build_maps_from_height(height: &[f32], strength: f32) -> (Vec<u8>,
 /// Performs a 2x2 box-filter mipmap downsample on an RGBA8 image.
 ///
 /// # Arguments
+///
 /// - `&[u8]` - Source RGBA8 pixel buffer.
 /// - `usize` - Source width in pixels.
 /// - `usize` - Source height in pixels.
 ///
 /// # Returns
+///
 /// - `Vec<u8>` - Half-resolution RGBA8 pixel buffer.
 fn downsample_rgba8_box(src: &[u8], src_w: usize, src_h: usize) -> Vec<u8> {
     let dst_w: usize = (src_w / 2).max(1);
@@ -279,9 +301,10 @@ fn downsample_rgba8_box(src: &[u8], src_w: usize, src_h: usize) -> Vec<u8> {
     dst
 }
 
-/// Generates a full mipmap upload chain for a single 512x512 RGBA8 texture slot.
+/// Generates a full mipmap upload chain for a single RGBA8 texture slot.
 ///
 /// # Arguments
+///
 /// - `&mut Vec<GpuTextureMipUpload>` - Output mip upload list.
 /// - `u32` - Target texture slot index.
 /// - `bool` - Whether the texture uses sRGB encoding.
@@ -292,7 +315,7 @@ fn push_mip_chain(
     is_srgb: bool,
     mut data: Vec<u8>,
 ) {
-    let mut levels: Vec<(u32, u32, Vec<u8>)> = Vec::with_capacity(11);
+    let mut levels: Vec<(u32, u32, Vec<u8>)> = Vec::with_capacity(10);
     let mut w: usize = PBR_TEX_SIZE;
     let mut h: usize = PBR_TEX_SIZE;
     loop {
@@ -319,12 +342,777 @@ fn push_mip_chain(
     }
 }
 
-/// Synthesizes a 512x512 seamless photorealistic 5-map PBR texture bundle for `mat`.
+/// Evaluates natural PBR texel channels `(rgb, alpha, metallic, roughness, height, emissive)` for `mat`.
 ///
 /// # Arguments
+///
+/// - `MaterialId` - Target material identifier.
+/// - `f32` - Horizontal UV coordinate in `[0, 1)`.
+/// - `f32` - Vertical UV coordinate in `[0, 1)`.
+/// - `f32` - Coarse fBm noise sample.
+/// - `f32` - Fine fBm noise sample.
+/// - `(f32, f32)` - Cellular Worley `(f1, edge)` distances.
+/// - `u32` - Material deterministic seed.
+///
+/// # Returns
+///
+/// - `([f32; 3], u8, f32, f32, f32, [f32; 3])` - Packed material surface properties at `(u, v)`.
+fn eval_material_texel(
+    mat: MaterialId,
+    u: f32,
+    v: f32,
+    f1: f32,
+    f2: f32,
+    worley: (f32, f32),
+    seed: u32,
+) -> ([f32; 3], u8, f32, f32, f32, [f32; 3]) {
+    let (w1, we): (f32, f32) = worley;
+    match mat {
+        MaterialId::GrassTop => {
+            let blade: f32 = tile_fbm(u * 2.0, v * 2.0, 16, 3, seed + 9);
+            let col: [f32; 3] = lerp3(
+                [0.24, 0.43, 0.16],
+                [0.40, 0.59, 0.23],
+                f1 * 0.58 + blade * 0.42,
+            );
+            (
+                col,
+                255,
+                0.0,
+                0.88 - blade * 0.06,
+                0.42 + blade * 0.35,
+                [0.0; 3],
+            )
+        }
+        MaterialId::GrassSide => {
+            let edge: f32 = 0.21 + f1 * 0.11;
+            if v < edge {
+                let col: [f32; 3] = lerp3([0.25, 0.44, 0.17], [0.39, 0.57, 0.22], f2);
+                (col, 255, 0.0, 0.88, 0.62 + f2 * 0.22, [0.0; 3])
+            } else {
+                let col: [f32; 3] = lerp3([0.31, 0.22, 0.15], [0.46, 0.34, 0.24], f1);
+                (col, 255, 0.0, 0.92, 0.38 + f2 * 0.25, [0.0; 3])
+            }
+        }
+        MaterialId::Dirt => {
+            let col: [f32; 3] = lerp3(
+                [0.30, 0.21, 0.14],
+                [0.46, 0.34, 0.23],
+                f1 * 0.68 + f2 * 0.32,
+            );
+            (col, 255, 0.0, 0.93, 0.36 + f1 * 0.38, [0.0; 3])
+        }
+        MaterialId::Sand => {
+            let ripple: f32 = (v * TAU * 5.0 + f1 * 2.0).sin() * 0.5 + 0.5;
+            let col: [f32; 3] = lerp3(
+                [0.74, 0.67, 0.51],
+                [0.86, 0.80, 0.65],
+                ripple * 0.40 + f2 * 0.60,
+            );
+            (
+                col,
+                255,
+                0.0,
+                0.86,
+                0.45 + ripple * 0.18 + f2 * 0.12,
+                [0.0; 3],
+            )
+        }
+        MaterialId::Snow => {
+            let sparkle: f32 = smoothstep((f2 - 0.72) * 5.0);
+            let col: [f32; 3] = lerp3(
+                [0.86, 0.90, 0.95],
+                [0.97, 0.98, 1.0],
+                f1 * 0.7 + sparkle * 0.3,
+            );
+            (
+                col,
+                255,
+                0.0,
+                0.74 - sparkle * 0.18,
+                0.52 + f1 * 0.14,
+                [0.0; 3],
+            )
+        }
+        MaterialId::Bedrock => {
+            let col: [f32; 3] = lerp3([0.11, 0.11, 0.13], [0.26, 0.26, 0.28], f1);
+            (col, 255, 0.0, 0.90, 0.25 + w1 * 0.55, [0.0; 3])
+        }
+        MaterialId::Stone => {
+            let col: [f32; 3] = lerp3(
+                [0.41, 0.42, 0.44],
+                [0.56, 0.57, 0.59],
+                f1 * 0.62 + f2 * 0.38,
+            );
+            (col, 255, 0.0, 0.84 - f2 * 0.08, 0.40 + f1 * 0.34, [0.0; 3])
+        }
+        MaterialId::Cobblestone => {
+            let edge: f32 = smoothstep(we * 3.4);
+            let col: [f32; 3] = lerp3(
+                [0.24, 0.25, 0.26],
+                [0.52, 0.53, 0.54],
+                edge * (0.58 + f1 * 0.42),
+            );
+            (
+                col,
+                255,
+                0.0,
+                0.80 + (1.0 - edge) * 0.14,
+                0.25 + edge * 0.58,
+                [0.0; 3],
+            )
+        }
+        MaterialId::Deepslate => {
+            let tile_row: f32 = (v * 6.0).fract();
+            let shift: f32 = if ((v * 6.0).floor() as i32) % 2 == 0 {
+                0.0
+            } else {
+                0.5
+            };
+            let tile_col: f32 = (u * 8.0 + shift).fract();
+            let ridge: f32 = smoothstep((tile_col - 0.5).abs() * 2.0);
+            let lip: f32 = smoothstep(tile_row * 6.0);
+            let col: [f32; 3] = lerp3([0.16, 0.18, 0.21], [0.28, 0.31, 0.35], lip * 0.6 + f2 * 0.4);
+            (
+                col,
+                255,
+                0.02,
+                0.72 + f1 * 0.14,
+                0.28 + lip * 0.46 + ridge * 0.14,
+                [0.0; 3],
+            )
+        }
+        MaterialId::GoldOre => {
+            let vein: bool = w1 < 0.26 && f2 > 0.52;
+            let col: [f32; 3] = if vein {
+                [0.94, 0.76, 0.26]
+            } else {
+                lerp3([0.40, 0.41, 0.43], [0.54, 0.55, 0.57], f1)
+            };
+            (
+                col,
+                255,
+                if vein { 0.88 } else { 0.0 },
+                if vein { 0.26 } else { 0.84 },
+                if vein { 0.72 } else { 0.45 + f1 * 0.20 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::DiamondOre => {
+            let gem: bool = w1 < 0.24 && f2 > 0.55;
+            let col: [f32; 3] = if gem {
+                [0.32, 0.86, 0.90]
+            } else {
+                lerp3([0.39, 0.40, 0.42], [0.52, 0.53, 0.55], f1)
+            };
+            (
+                col,
+                255,
+                if gem { 0.20 } else { 0.0 },
+                if gem { 0.14 } else { 0.84 },
+                if gem { 0.76 } else { 0.45 + f1 * 0.20 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::CoalOre => {
+            let vein: bool = w1 < 0.29 && f2 > 0.46;
+            let col: [f32; 3] = if vein {
+                [0.12, 0.12, 0.14]
+            } else {
+                lerp3([0.40, 0.41, 0.43], [0.54, 0.55, 0.57], f1)
+            };
+            (
+                col,
+                255,
+                0.0,
+                if vein { 0.62 } else { 0.84 },
+                if vein { 0.64 } else { 0.44 + f1 * 0.2 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::IronOre => {
+            let vein: bool = w1 < 0.27 && f2 > 0.50;
+            let col: [f32; 3] = if vein {
+                [0.78, 0.61, 0.48]
+            } else {
+                lerp3([0.40, 0.41, 0.43], [0.54, 0.55, 0.57], f1)
+            };
+            (
+                col,
+                255,
+                if vein { 0.48 } else { 0.0 },
+                if vein { 0.44 } else { 0.84 },
+                if vein { 0.70 } else { 0.44 + f1 * 0.2 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::RedstoneOre => {
+            let vein: bool = w1 < 0.25 && f2 > 0.52;
+            let col: [f32; 3] = if vein {
+                [0.86, 0.16, 0.14]
+            } else {
+                lerp3([0.39, 0.40, 0.42], [0.52, 0.53, 0.55], f1)
+            };
+            let em: [f32; 3] = if vein { [0.85, 0.12, 0.10] } else { [0.0; 3] };
+            (
+                col,
+                255,
+                0.0,
+                if vein { 0.34 } else { 0.84 },
+                if vein { 0.72 } else { 0.44 + f1 * 0.2 },
+                em,
+            )
+        }
+        MaterialId::LapisOre => {
+            let vein: bool = w1 < 0.27 && f2 > 0.50;
+            let col: [f32; 3] = if vein {
+                [0.16, 0.34, 0.80]
+            } else {
+                lerp3([0.40, 0.41, 0.43], [0.54, 0.55, 0.57], f1)
+            };
+            (
+                col,
+                255,
+                0.0,
+                if vein { 0.36 } else { 0.84 },
+                if vein { 0.72 } else { 0.44 + f1 * 0.2 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::Obsidian => {
+            let col: [f32; 3] = lerp3([0.07, 0.05, 0.12], [0.18, 0.12, 0.26], f1 * 0.5 + we * 0.5);
+            (col, 255, 0.06, 0.26 + f2 * 0.14, 0.35 + we * 0.45, [0.0; 3])
+        }
+        MaterialId::Amethyst => {
+            let facet: f32 = smoothstep(we * 3.2);
+            let col: [f32; 3] = lerp3(
+                [0.42, 0.18, 0.70],
+                [0.74, 0.48, 0.94],
+                facet * 0.7 + f2 * 0.3,
+            );
+            (
+                col,
+                255,
+                0.08,
+                0.18 + (1.0 - facet) * 0.16,
+                0.30 + facet * 0.55,
+                [0.32 * facet, 0.14 * facet, 0.54 * facet],
+            )
+        }
+        MaterialId::OakBark => {
+            let groove: f32 = tile_fbm(u * 3.0, v * 0.7, 8, 4, seed + 17);
+            let col: [f32; 3] = lerp3([0.34, 0.25, 0.17], [0.50, 0.38, 0.26], groove);
+            (col, 255, 0.0, 0.86, 0.28 + groove * 0.54, [0.0; 3])
+        }
+        MaterialId::OakPlanks => {
+            let seam: bool = (v * 4.0).fract() < 0.045;
+            let grain: f32 = tile_fbm(u * 0.8, v * 4.0, 8, 3, seed + 23);
+            let col: [f32; 3] = if seam {
+                [0.25, 0.17, 0.10]
+            } else {
+                lerp3([0.48, 0.35, 0.21], [0.64, 0.49, 0.31], grain)
+            };
+            (
+                col,
+                255,
+                0.0,
+                0.76,
+                if seam { 0.28 } else { 0.54 + grain * 0.18 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::OakLeaves => {
+            let leaf: f32 = smoothstep((0.76 - w1) * 2.6);
+            let canopy: f32 = (leaf * 0.62 + f2 * 0.38).clamp(0.0, 1.0);
+            let pore: bool = w1 > 0.74 && f2 < 0.30;
+            let deep: [f32; 3] = lerp3([0.14, 0.30, 0.10], [0.28, 0.50, 0.17], canopy);
+            let col: [f32; 3] = lerp3(deep, [0.44, 0.64, 0.23], f1 * leaf);
+            (
+                col,
+                if pore { 0 } else { 255 },
+                0.0,
+                0.70 - leaf * 0.08,
+                0.32 + canopy * 0.52,
+                [0.0; 3],
+            )
+        }
+        MaterialId::CherryBark => {
+            let bark: f32 = tile_fbm(u * 2.5, v * 0.8, 8, 4, seed + 31);
+            let col: [f32; 3] = lerp3([0.33, 0.21, 0.23], [0.47, 0.33, 0.35], bark);
+            (col, 255, 0.0, 0.82, 0.32 + bark * 0.48, [0.0; 3])
+        }
+        MaterialId::CherryPlanks => {
+            let seam: bool = (v * 4.0).fract() < 0.045;
+            let grain: f32 = tile_fbm(u * 0.8, v * 4.0, 8, 3, seed + 37);
+            let col: [f32; 3] = if seam {
+                [0.46, 0.30, 0.31]
+            } else {
+                lerp3([0.78, 0.60, 0.62], [0.90, 0.76, 0.78], grain)
+            };
+            (
+                col,
+                255,
+                0.0,
+                0.72,
+                if seam { 0.28 } else { 0.54 + grain * 0.16 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::CherryLeaves => {
+            let petal: f32 = smoothstep((0.78 - w1) * 2.6);
+            let canopy: f32 = (petal * 0.64 + f2 * 0.36).clamp(0.0, 1.0);
+            let pore: bool = w1 > 0.75 && f2 < 0.28;
+            let deep: [f32; 3] = lerp3([0.56, 0.24, 0.36], [0.88, 0.52, 0.65], canopy);
+            let col: [f32; 3] = lerp3(deep, [0.98, 0.84, 0.90], f1 * petal);
+            (
+                col,
+                if pore { 0 } else { 255 },
+                0.0,
+                0.64 - petal * 0.08,
+                0.32 + canopy * 0.52,
+                [0.0; 3],
+            )
+        }
+        MaterialId::BirchBark => {
+            let mark: f32 = tile_fbm(u * 0.9, v * 5.0, 8, 3, seed + 41);
+            let lenticel: bool = mark > 0.71 && f2 > 0.48;
+            let col: [f32; 3] = if lenticel {
+                [0.20, 0.20, 0.21]
+            } else {
+                lerp3([0.76, 0.74, 0.70], [0.90, 0.88, 0.84], f1)
+            };
+            (
+                col,
+                255,
+                0.0,
+                0.80,
+                if lenticel { 0.34 } else { 0.58 + f1 * 0.14 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::BirchPlanks => {
+            let seam: bool = (v * 4.0).fract() < 0.045;
+            let grain: f32 = tile_fbm(u * 0.8, v * 4.0, 8, 3, seed + 43);
+            let col: [f32; 3] = if seam {
+                [0.52, 0.45, 0.33]
+            } else {
+                lerp3([0.72, 0.65, 0.48], [0.84, 0.78, 0.61], grain)
+            };
+            (
+                col,
+                255,
+                0.0,
+                0.72,
+                if seam { 0.28 } else { 0.55 + grain * 0.15 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::BirchLeaves => {
+            let leaf: f32 = smoothstep((0.76 - w1) * 2.6);
+            let canopy: f32 = (leaf * 0.60 + f2 * 0.40).clamp(0.0, 1.0);
+            let pore: bool = w1 > 0.73 && f2 < 0.32;
+            let col: [f32; 3] = lerp3([0.24, 0.42, 0.14], [0.50, 0.68, 0.24], canopy);
+            (
+                col,
+                if pore { 0 } else { 255 },
+                0.0,
+                0.68,
+                0.34 + canopy * 0.50,
+                [0.0; 3],
+            )
+        }
+        MaterialId::SpruceBark => {
+            let groove: f32 = tile_fbm(u * 3.4, v * 0.6, 8, 4, seed + 47);
+            let col: [f32; 3] = lerp3([0.14, 0.09, 0.06], [0.27, 0.18, 0.11], groove);
+            (col, 255, 0.0, 0.90, 0.24 + groove * 0.60, [0.0; 3])
+        }
+        MaterialId::SprucePlanks => {
+            let seam: bool = (v * 4.0).fract() < 0.045;
+            let grain: f32 = tile_fbm(u * 0.8, v * 4.0, 8, 3, seed + 53);
+            let col: [f32; 3] = if seam {
+                [0.18, 0.11, 0.07]
+            } else {
+                lerp3([0.34, 0.23, 0.14], [0.46, 0.32, 0.20], grain)
+            };
+            (
+                col,
+                255,
+                0.0,
+                0.76,
+                if seam { 0.28 } else { 0.55 + grain * 0.16 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::SpruceLeaves => {
+            let needle: f32 = smoothstep((0.78 - w1) * 2.8);
+            let canopy: f32 = (needle * 0.62 + f2 * 0.38).clamp(0.0, 1.0);
+            let pore: bool = w1 > 0.77 && f2 < 0.24;
+            let col: [f32; 3] = lerp3([0.10, 0.24, 0.16], [0.24, 0.42, 0.29], canopy);
+            (
+                col,
+                if pore { 0 } else { 255 },
+                0.0,
+                0.74,
+                0.30 + canopy * 0.52,
+                [0.0; 3],
+            )
+        }
+        MaterialId::Gravel => {
+            let pebble: f32 = smoothstep(we * 3.6);
+            let col: [f32; 3] = lerp3(
+                [0.34, 0.33, 0.33],
+                [0.60, 0.58, 0.56],
+                pebble * 0.65 + f2 * 0.35,
+            );
+            (col, 255, 0.0, 0.92, 0.26 + pebble * 0.55, [0.0; 3])
+        }
+        MaterialId::Sandstone => {
+            let band: f32 = (v * 6.0 + f1 * 0.4).fract();
+            let seam: bool = band < 0.08;
+            let col: [f32; 3] = if seam {
+                [0.64, 0.56, 0.40]
+            } else {
+                lerp3([0.76, 0.68, 0.50], [0.88, 0.82, 0.66], f1 * 0.6 + f2 * 0.4)
+            };
+            (
+                col,
+                255,
+                0.0,
+                0.84,
+                if seam { 0.36 } else { 0.58 + f2 * 0.14 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::Clay => {
+            let col: [f32; 3] = lerp3([0.52, 0.55, 0.60], [0.65, 0.68, 0.72], f1 * 0.7 + f2 * 0.3);
+            (col, 255, 0.0, 0.80, 0.46 + f1 * 0.18, [0.0; 3])
+        }
+        MaterialId::Brick => {
+            let row_i: i32 = (v * 6.0).floor() as i32;
+            let shift: f32 = if row_i % 2 == 0 { 0.0 } else { 0.5 };
+            let bx: f32 = (u * 3.0 + shift).fract();
+            let by: f32 = (v * 6.0).fract();
+            let mortar: bool = bx < 0.05 || by < 0.08;
+            let col: [f32; 3] = if mortar {
+                [0.72, 0.70, 0.66]
+            } else {
+                lerp3([0.50, 0.23, 0.17], [0.66, 0.33, 0.24], f1)
+            };
+            (
+                col,
+                255,
+                0.0,
+                if mortar { 0.92 } else { 0.78 },
+                if mortar { 0.30 } else { 0.62 + f2 * 0.14 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::TuffBricks => {
+            let row_i: i32 = (v * 4.0).floor() as i32;
+            let shift: f32 = if row_i % 2 == 0 { 0.0 } else { 0.5 };
+            let bx: f32 = (u * 2.0 + shift).fract();
+            let by: f32 = (v * 4.0).fract();
+            let mortar: bool = bx < 0.038 || by < 0.055;
+            let col: [f32; 3] = if mortar {
+                [0.36, 0.38, 0.40]
+            } else {
+                lerp3([0.52, 0.54, 0.56], [0.66, 0.68, 0.70], f1 * 0.7 + f2 * 0.3)
+            };
+            (
+                col,
+                255,
+                0.0,
+                if mortar { 0.90 } else { 0.76 },
+                if mortar { 0.28 } else { 0.62 + f2 * 0.14 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::Copper => {
+            let border: bool = (u - 0.5).abs() > 0.44 || (v - 0.5).abs() > 0.44;
+            let patina: f32 = smoothstep((f1 - 0.62) * 3.5);
+            let base: [f32; 3] = lerp3([0.74, 0.44, 0.28], [0.34, 0.64, 0.54], patina * 0.45);
+            let col: [f32; 3] = if border {
+                lerp3(base, [0.44, 0.24, 0.16], 0.38)
+            } else {
+                base
+            };
+            (
+                col,
+                255,
+                0.84 - patina * 0.3,
+                0.30 + patina * 0.35,
+                if border { 0.40 } else { 0.60 + f2 * 0.1 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::Lantern => {
+            let edge: bool = (u - 0.5).abs() > 0.38 || (v - 0.5).abs() > 0.38;
+            let frame: bool = edge || (u - 0.5).abs() < 0.035;
+            if frame {
+                ([0.18, 0.17, 0.16], 255, 0.68, 0.48, 0.70, [0.0; 3])
+            } else {
+                let glow: f32 = 0.86 + f2 * 0.14;
+                (
+                    [1.0, 0.88, 0.58],
+                    255,
+                    0.0,
+                    0.24,
+                    0.40,
+                    [glow, glow * 0.74, glow * 0.30],
+                )
+            }
+        }
+        MaterialId::Torch => {
+            let in_stick: bool = (u - 0.5).abs() < 0.12 && v > 0.28;
+            let in_flame: bool = (u - 0.5).abs() < 0.16 && (0.06..=0.34).contains(&v);
+            if in_flame {
+                let core: f32 =
+                    (1.0 - ((u - 0.5).abs() * 6.0 + (v - 0.20).abs() * 4.0)).clamp(0.0, 1.0);
+                let col: [f32; 3] = lerp3([1.0, 0.52, 0.10], [1.0, 0.96, 0.74], core);
+                (col, 255, 0.0, 0.20, 0.70, [1.0, 0.78, 0.32])
+            } else if in_stick {
+                let col: [f32; 3] = lerp3([0.36, 0.24, 0.13], [0.50, 0.36, 0.20], f1);
+                (col, 255, 0.0, 0.82, 0.55, [0.0; 3])
+            } else {
+                ([0.0; 3], 0, 0.0, 0.9, 0.0, [0.0; 3])
+            }
+        }
+        MaterialId::Glowstone => {
+            let crystal: f32 = smoothstep(we * 3.0);
+            let col: [f32; 3] = lerp3([0.78, 0.56, 0.24], [1.0, 0.92, 0.66], crystal);
+            (
+                col,
+                255,
+                0.0,
+                0.40,
+                0.34 + crystal * 0.50,
+                [crystal, crystal * 0.84, crystal * 0.44],
+            )
+        }
+        MaterialId::Lava => {
+            let crust: f32 = smoothstep((f1 - 0.56) * 3.2);
+            let col: [f32; 3] = lerp3([1.0, 0.44, 0.08], [0.24, 0.07, 0.05], crust);
+            let em: [f32; 3] = lerp3([1.0, 0.40, 0.06], [0.12, 0.02, 0.0], crust);
+            (col, 255, 0.0, 0.48 + crust * 0.40, 0.38 + crust * 0.44, em)
+        }
+        MaterialId::Water => {
+            let ripple: f32 = f1 * 0.58 + f2 * 0.42;
+            let col: [f32; 3] = lerp3([0.11, 0.38, 0.52], [0.16, 0.47, 0.61], ripple);
+            (col, 166, 0.0, 0.028, 0.48 + ripple * 0.04, [0.0; 3])
+        }
+        MaterialId::Glass => {
+            let frame: bool = (u - 0.5).abs() > 0.455 || (v - 0.5).abs() > 0.455;
+            if frame {
+                ([0.34, 0.40, 0.46], 232, 0.36, 0.32, 0.70, [0.0; 3])
+            } else {
+                let sheen: f32 = smoothstep(1.0 - (u - v).abs() * 2.4) * 0.12;
+                (
+                    [0.74 + sheen, 0.88 + sheen * 0.5, 0.96],
+                    94,
+                    0.02,
+                    0.05,
+                    0.5,
+                    [0.0; 3],
+                )
+            }
+        }
+        MaterialId::Ice => {
+            let frost: f32 = f1 * 0.6 + we * 0.4;
+            let col: [f32; 3] = lerp3([0.66, 0.84, 0.95], [0.88, 0.95, 0.99], frost);
+            (
+                col,
+                192,
+                0.0,
+                0.18 + frost * 0.12,
+                0.44 + frost * 0.20,
+                [0.0; 3],
+            )
+        }
+        MaterialId::Tnt => {
+            let band: bool = v > 0.35 && v < 0.65;
+            let col: [f32; 3] = if band {
+                [0.90, 0.88, 0.84]
+            } else {
+                lerp3([0.70, 0.16, 0.14], [0.82, 0.22, 0.18], f2)
+            };
+            (col, 255, 0.0, 0.78, 0.48 + f2 * 0.12, [0.0; 3])
+        }
+        MaterialId::CraftingTop => {
+            let border: bool = (u - 0.5).abs() > 0.42 || (v - 0.5).abs() > 0.42;
+            let grid_u: f32 = ((u - 0.08) / 0.84 * 3.0).fract();
+            let grid_v: f32 = ((v - 0.08) / 0.84 * 3.0).fract();
+            let line: bool = !border && (grid_u < 0.06 || grid_v < 0.06);
+            let col: [f32; 3] = if border {
+                [0.34, 0.22, 0.12]
+            } else if line {
+                [0.20, 0.13, 0.08]
+            } else {
+                lerp3([0.56, 0.40, 0.23], [0.68, 0.51, 0.31], f1)
+            };
+            (
+                col,
+                255,
+                0.0,
+                0.74,
+                if line { 0.32 } else { 0.58 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::CraftingSide => {
+            let top_band: bool = v < 0.22;
+            let tool_stripe: bool = (u - 0.32).abs() < 0.06 && v > 0.34 && v < 0.80;
+            let col: [f32; 3] = if top_band {
+                [0.34, 0.22, 0.12]
+            } else if tool_stripe {
+                [0.58, 0.62, 0.66]
+            } else {
+                lerp3([0.48, 0.34, 0.19], [0.62, 0.46, 0.28], f1)
+            };
+            (
+                col,
+                255,
+                if tool_stripe { 0.72 } else { 0.0 },
+                if tool_stripe { 0.35 } else { 0.78 },
+                0.55,
+                [0.0; 3],
+            )
+        }
+        MaterialId::FurnaceFront | MaterialId::FurnaceLitFront => {
+            let lit: bool = matches!(mat, MaterialId::FurnaceLitFront);
+            let upper_slot: bool = u > 0.22 && u < 0.78 && v > 0.18 && v < 0.40;
+            let hearth: bool = u > 0.20 && u < 0.80 && v > 0.56 && v < 0.86;
+            if hearth {
+                if lit {
+                    let glow: f32 = 0.75 + f2 * 0.25;
+                    (
+                        [1.0, 0.54, 0.14],
+                        255,
+                        0.0,
+                        0.32,
+                        0.22,
+                        [glow, glow * 0.52, glow * 0.14],
+                    )
+                } else {
+                    ([0.10, 0.10, 0.12], 255, 0.0, 0.92, 0.18, [0.0; 3])
+                }
+            } else if upper_slot {
+                ([0.14, 0.14, 0.16], 255, 0.0, 0.90, 0.24, [0.0; 3])
+            } else {
+                let col: [f32; 3] = lerp3([0.38, 0.39, 0.41], [0.54, 0.55, 0.57], f1);
+                (col, 255, 0.0, 0.84, 0.56 + f2 * 0.12, [0.0; 3])
+            }
+        }
+        MaterialId::FurnaceSide => {
+            let border: bool = (u - 0.5).abs() > 0.42 || (v - 0.5).abs() > 0.42;
+            let col: [f32; 3] = if border {
+                [0.34, 0.35, 0.37]
+            } else {
+                lerp3([0.44, 0.45, 0.47], [0.58, 0.59, 0.61], f1)
+            };
+            (
+                col,
+                255,
+                0.0,
+                0.84,
+                if border { 0.42 } else { 0.58 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::ChestFront => {
+            let rim: bool = (u - 0.5).abs() > 0.42 || (v - 0.5).abs() > 0.42;
+            let border: bool = rim || (v - 0.34).abs() < 0.03;
+            let clasp: bool = (u - 0.5).abs() < 0.08 && v > 0.26 && v < 0.48;
+            if clasp {
+                ([0.78, 0.78, 0.82], 255, 0.82, 0.30, 0.78, [0.0; 3])
+            } else if border {
+                ([0.24, 0.15, 0.08], 255, 0.0, 0.80, 0.42, [0.0; 3])
+            } else {
+                let col: [f32; 3] = lerp3([0.52, 0.35, 0.16], [0.66, 0.46, 0.22], f1);
+                (col, 255, 0.0, 0.72, 0.58 + f2 * 0.10, [0.0; 3])
+            }
+        }
+        MaterialId::ChestSide => {
+            let rim: bool = (u - 0.5).abs() > 0.42 || (v - 0.5).abs() > 0.42;
+            let border: bool = rim || (v - 0.34).abs() < 0.03;
+            let col: [f32; 3] = if border {
+                [0.24, 0.15, 0.08]
+            } else {
+                lerp3([0.52, 0.35, 0.16], [0.66, 0.46, 0.22], f1)
+            };
+            (
+                col,
+                255,
+                0.0,
+                0.74,
+                if border { 0.42 } else { 0.58 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::BedTop => {
+            let pillow: bool = v < 0.28 && u > 0.10 && u < 0.90;
+            let col: [f32; 3] = if pillow {
+                lerp3([0.86, 0.86, 0.84], [0.96, 0.96, 0.94], f1)
+            } else {
+                lerp3([0.66, 0.16, 0.16], [0.80, 0.22, 0.20], f1 * 0.7 + f2 * 0.3)
+            };
+            (
+                col,
+                255,
+                0.0,
+                0.88,
+                if pillow { 0.66 } else { 0.54 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::BedSide => {
+            let blanket: bool = v < 0.52;
+            let col: [f32; 3] = if blanket {
+                lerp3([0.64, 0.16, 0.16], [0.76, 0.20, 0.19], f1)
+            } else {
+                lerp3([0.46, 0.32, 0.18], [0.58, 0.42, 0.25], f1)
+            };
+            (col, 255, 0.0, 0.82, 0.52, [0.0; 3])
+        }
+        MaterialId::TallGrass => {
+            let stalk: f32 = ((u * 5.0).fract() - 0.5).abs();
+            let height_ok: bool = v > 0.18 + (u * PI).sin().abs() * 0.22;
+            let vis: bool = height_ok && stalk < 0.20;
+            let col: [f32; 3] = lerp3([0.22, 0.44, 0.14], [0.42, 0.64, 0.22], 1.0 - v);
+            (col, if vis { 255 } else { 0 }, 0.0, 0.78, 0.5, [0.0; 3])
+        }
+        MaterialId::Poppy => {
+            let stem: bool = (u - 0.5).abs() < 0.05 && v > 0.42;
+            let bloom: bool = (u - 0.5).hypot(v - 0.34) < 0.18;
+            if bloom {
+                ([0.84, 0.16, 0.14], 255, 0.0, 0.70, 0.6, [0.0; 3])
+            } else if stem {
+                ([0.22, 0.46, 0.15], 255, 0.0, 0.78, 0.5, [0.0; 3])
+            } else {
+                ([0.0; 3], 0, 0.0, 0.9, 0.0, [0.0; 3])
+            }
+        }
+        MaterialId::Dandelion => {
+            let stem: bool = (u - 0.5).abs() < 0.05 && v > 0.46;
+            let bloom: bool = (u - 0.5).hypot(v - 0.38) < 0.16;
+            if bloom {
+                ([0.96, 0.84, 0.18], 255, 0.0, 0.68, 0.6, [0.0; 3])
+            } else if stem {
+                ([0.24, 0.48, 0.16], 255, 0.0, 0.78, 0.5, [0.0; 3])
+            } else {
+                ([0.0; 3], 0, 0.0, 0.9, 0.0, [0.0; 3])
+            }
+        }
+    }
+}
+
+/// Synthesizes a seamless natural 5-map PBR texture bundle for `mat`.
+///
+/// # Arguments
+///
 /// - `MaterialId` - Target PBR material variant.
 ///
 /// # Returns
+///
 /// - `RawPbrSet` - Synthesized albedo, MR, normal, AO, and emissive buffers.
 fn synthesize_material(mat: MaterialId) -> RawPbrSet {
     let s: usize = PBR_TEX_SIZE;
@@ -334,12 +1122,14 @@ fn synthesize_material(mat: MaterialId) -> RawPbrSet {
     let mut height: Vec<f32> = vec![0.5_f32; s * s];
     let seed: u32 = (mat.index() as u32 + 1) * 7919;
     let normal_strength: f32 = match mat {
-        MaterialId::Water => 0.45,
-        MaterialId::Glass | MaterialId::Ice => 0.35,
-        MaterialId::Snow => 0.65,
-        MaterialId::CherryLeaves | MaterialId::OakLeaves => 1.9,
-        MaterialId::Cobblestone | MaterialId::Deepslate | MaterialId::TuffBricks => 2.6,
-        _ => 1.8,
+        MaterialId::Water => 0.06,
+        MaterialId::Glass | MaterialId::Ice | MaterialId::Snow => 0.28,
+        MaterialId::OakLeaves
+        | MaterialId::CherryLeaves
+        | MaterialId::BirchLeaves
+        | MaterialId::SpruceLeaves => 1.15,
+        MaterialId::Cobblestone | MaterialId::Deepslate | MaterialId::TuffBricks => 1.55,
+        _ => 1.05,
     };
     for y in 0..s {
         let v: f32 = y as f32 / s as f32;
@@ -349,7 +1139,7 @@ fn synthesize_material(mat: MaterialId) -> RawPbrSet {
             let off: usize = idx * 4;
             let f1: f32 = tile_fbm(u, v, 8, 4, seed);
             let f2: f32 = tile_fbm(u, v, 24, 3, seed ^ 0xA5A5);
-            let (w1, we): (f32, f32) = tile_worley(u, v, 8, seed ^ 0x3311);
+            let worley: (f32, f32) = tile_worley(u, v, 8, seed ^ 0x3311);
             let (rgb, alpha, metallic, rough, h_val, em_rgb): (
                 [f32; 3],
                 u8,
@@ -357,379 +1147,7 @@ fn synthesize_material(mat: MaterialId) -> RawPbrSet {
                 f32,
                 f32,
                 [f32; 3],
-            ) = match mat {
-                MaterialId::GrassTop => {
-                    let blade: f32 = tile_fbm(u * 2.0, v * 2.0, 16, 3, seed + 9);
-                    let col: [f32; 3] = lerp3(
-                        [0.16, 0.44, 0.14],
-                        [0.34, 0.68, 0.22],
-                        f1 * 0.6 + blade * 0.4,
-                    );
-                    (
-                        col,
-                        255,
-                        0.0,
-                        0.84 - blade * 0.08,
-                        0.4 + blade * 0.5,
-                        [0.0; 3],
-                    )
-                }
-                MaterialId::GrassSide => {
-                    let edge: f32 = 0.22 + f1 * 0.12;
-                    if v < edge {
-                        let col: [f32; 3] = lerp3([0.18, 0.46, 0.15], [0.32, 0.64, 0.21], f2);
-                        (col, 255, 0.0, 0.84, 0.65 + f2 * 0.25, [0.0; 3])
-                    } else {
-                        let col: [f32; 3] = lerp3([0.28, 0.19, 0.13], [0.42, 0.30, 0.21], f1);
-                        (col, 255, 0.0, 0.90, 0.35 + f2 * 0.3, [0.0; 3])
-                    }
-                }
-                MaterialId::Dirt => {
-                    let col: [f32; 3] =
-                        lerp3([0.26, 0.18, 0.12], [0.44, 0.31, 0.21], f1 * 0.7 + f2 * 0.3);
-                    (col, 255, 0.0, 0.91, 0.3 + f1 * 0.5, [0.0; 3])
-                }
-                MaterialId::Sand => {
-                    let ripple: f32 = (v * TAU * 6.0 + f1 * 2.2).sin() * 0.5 + 0.5;
-                    let col: [f32; 3] = lerp3(
-                        [0.74, 0.66, 0.49],
-                        [0.88, 0.81, 0.64],
-                        ripple * 0.45 + f2 * 0.55,
-                    );
-                    (
-                        col,
-                        255,
-                        0.0,
-                        0.82,
-                        0.4 + ripple * 0.25 + f2 * 0.15,
-                        [0.0; 3],
-                    )
-                }
-                MaterialId::Snow => {
-                    let joint_x: f32 = ((u * 2.0).fract() - 0.5).abs();
-                    let joint_y: f32 = ((v * 4.0).fract() - 0.5).abs();
-                    let seam: bool = joint_x > 0.488 || joint_y > 0.482;
-                    let base: [f32; 3] = lerp3([0.88, 0.87, 0.85], [0.96, 0.95, 0.93], f1);
-                    let col: [f32; 3] = if seam { [0.74, 0.74, 0.73] } else { base };
-                    let hv: f32 = if seam { 0.32 } else { 0.62 + f2 * 0.1 };
-                    (col, 255, 0.0, 0.54 + f2 * 0.12, hv, [0.0; 3])
-                }
-                MaterialId::Bedrock => {
-                    let col: [f32; 3] = lerp3([0.08, 0.08, 0.09], [0.22, 0.22, 0.24], f1);
-                    (col, 255, 0.0, 0.88, 0.2 + w1 * 0.7, [0.0; 3])
-                }
-                MaterialId::Stone => {
-                    let col: [f32; 3] =
-                        lerp3([0.36, 0.37, 0.39], [0.54, 0.55, 0.57], f1 * 0.6 + f2 * 0.4);
-                    (col, 255, 0.0, 0.72 - f2 * 0.12, 0.35 + f1 * 0.45, [0.0; 3])
-                }
-                MaterialId::Cobblestone => {
-                    let edge: f32 = smoothstep(we * 3.5);
-                    let col: [f32; 3] = lerp3(
-                        [0.11, 0.11, 0.12],
-                        [0.29, 0.28, 0.27],
-                        edge * (0.55 + f1 * 0.45),
-                    );
-                    (
-                        col,
-                        255,
-                        0.04,
-                        0.28 + (1.0 - edge) * 0.48,
-                        0.15 + edge * 0.75,
-                        [0.0; 3],
-                    )
-                }
-                MaterialId::Deepslate => {
-                    let tile_row: f32 = (v * 6.0).fract();
-                    let tile_col: f32 = (u * 8.0
-                        + if ((v * 6.0).floor() as i32) % 2 == 0 {
-                            0.0
-                        } else {
-                            0.5
-                        })
-                    .fract();
-                    let ridge: f32 = smoothstep((tile_col - 0.5).abs() * 2.0);
-                    let lip: f32 = smoothstep(tile_row * 6.0);
-                    let col: [f32; 3] =
-                        lerp3([0.11, 0.13, 0.16], [0.22, 0.25, 0.29], lip * 0.6 + f2 * 0.4);
-                    (
-                        col,
-                        255,
-                        0.06,
-                        0.46 + f1 * 0.18,
-                        0.2 + lip * 0.55 + ridge * 0.18,
-                        [0.0; 3],
-                    )
-                }
-                MaterialId::GoldOre => {
-                    let vein: bool = w1 < 0.26 && f2 > 0.52;
-                    let col: [f32; 3] = if vein {
-                        [0.96, 0.76, 0.22]
-                    } else {
-                        lerp3([0.36, 0.37, 0.39], [0.50, 0.51, 0.53], f1)
-                    };
-                    (
-                        col,
-                        255,
-                        if vein { 0.92 } else { 0.0 },
-                        if vein { 0.22 } else { 0.74 },
-                        if vein { 0.78 } else { 0.45 + f1 * 0.2 },
-                        [0.0; 3],
-                    )
-                }
-                MaterialId::DiamondOre => {
-                    let gem: bool = w1 < 0.24 && f2 > 0.55;
-                    let col: [f32; 3] = if gem {
-                        [0.28, 0.92, 0.96]
-                    } else {
-                        lerp3([0.34, 0.35, 0.38], [0.48, 0.50, 0.52], f1)
-                    };
-                    (
-                        col,
-                        255,
-                        if gem { 0.25 } else { 0.0 },
-                        if gem { 0.10 } else { 0.74 },
-                        if gem { 0.82 } else { 0.45 + f1 * 0.2 },
-                        [0.0; 3],
-                    )
-                }
-                MaterialId::Obsidian => {
-                    let col: [f32; 3] =
-                        lerp3([0.05, 0.04, 0.09], [0.16, 0.10, 0.24], f1 * 0.5 + we * 0.5);
-                    (col, 255, 0.10, 0.18 + f2 * 0.14, 0.3 + we * 0.55, [0.0; 3])
-                }
-                MaterialId::Amethyst => {
-                    let facet: f32 = smoothstep(we * 3.2);
-                    let col: [f32; 3] = lerp3(
-                        [0.38, 0.14, 0.68],
-                        [0.76, 0.46, 0.98],
-                        facet * 0.7 + f2 * 0.3,
-                    );
-                    (
-                        col,
-                        255,
-                        0.12,
-                        0.14 + (1.0 - facet) * 0.16,
-                        0.25 + facet * 0.65,
-                        [0.36 * facet, 0.14 * facet, 0.58 * facet],
-                    )
-                }
-                MaterialId::OakBark => {
-                    let groove: f32 = tile_fbm(u * 3.0, v * 0.7, 8, 4, seed + 17);
-                    let col: [f32; 3] = lerp3([0.20, 0.13, 0.08], [0.38, 0.26, 0.16], groove);
-                    (col, 255, 0.0, 0.86, 0.2 + groove * 0.7, [0.0; 3])
-                }
-                MaterialId::OakPlanks => {
-                    let seam: bool = (v * 4.0).fract() < 0.045;
-                    let grain: f32 = tile_fbm(u * 0.8, v * 4.0, 8, 3, seed + 23);
-                    let col: [f32; 3] = if seam {
-                        [0.22, 0.15, 0.09]
-                    } else {
-                        lerp3([0.46, 0.32, 0.18], [0.64, 0.47, 0.28], grain)
-                    };
-                    (
-                        col,
-                        255,
-                        0.0,
-                        0.68,
-                        if seam { 0.22 } else { 0.55 + grain * 0.2 },
-                        [0.0; 3],
-                    )
-                }
-                MaterialId::OakLeaves => {
-                    let leaf: f32 = smoothstep((0.76 - w1) * 2.8);
-                    let canopy: f32 = (leaf * 0.62 + f2 * 0.38).clamp(0.0, 1.0);
-                    let deep: [f32; 3] = lerp3([0.07, 0.22, 0.05], [0.22, 0.52, 0.13], canopy);
-                    let col: [f32; 3] = lerp3(deep, [0.40, 0.72, 0.20], f1 * leaf);
-                    (
-                        col,
-                        255,
-                        0.0,
-                        0.66 - leaf * 0.10,
-                        0.25 + canopy * 0.65,
-                        [0.0; 3],
-                    )
-                }
-                MaterialId::CherryBark => {
-                    let bark: f32 = tile_fbm(u * 2.5, v * 0.8, 8, 4, seed + 31);
-                    let col: [f32; 3] = lerp3([0.17, 0.10, 0.11], [0.30, 0.18, 0.19], bark);
-                    (col, 255, 0.0, 0.80, 0.25 + bark * 0.6, [0.0; 3])
-                }
-                MaterialId::CherryPlanks => {
-                    let seam: bool = (v * 4.0).fract() < 0.045;
-                    let grain: f32 = tile_fbm(u * 0.8, v * 4.0, 8, 3, seed + 37);
-                    let col: [f32; 3] = if seam {
-                        [0.44, 0.28, 0.29]
-                    } else {
-                        lerp3([0.78, 0.58, 0.60], [0.92, 0.76, 0.78], grain)
-                    };
-                    (
-                        col,
-                        255,
-                        0.0,
-                        0.62,
-                        if seam { 0.24 } else { 0.55 + grain * 0.18 },
-                        [0.0; 3],
-                    )
-                }
-                MaterialId::CherryLeaves => {
-                    let petal: f32 = smoothstep((0.78 - w1) * 2.8);
-                    let canopy: f32 = (petal * 0.64 + f2 * 0.36).clamp(0.0, 1.0);
-                    let deep: [f32; 3] = lerp3([0.46, 0.14, 0.28], [0.88, 0.44, 0.60], canopy);
-                    let col: [f32; 3] = lerp3(deep, [0.99, 0.82, 0.89], f1 * petal);
-                    (
-                        col,
-                        255,
-                        0.0,
-                        0.58 - petal * 0.08,
-                        0.28 + canopy * 0.64,
-                        [0.0; 3],
-                    )
-                }
-                MaterialId::Brick => {
-                    let row_i: i32 = (v * 6.0).floor() as i32;
-                    let bx: f32 = (u * 3.0 + if row_i % 2 == 0 { 0.0 } else { 0.5 }).fract();
-                    let by: f32 = (v * 6.0).fract();
-                    let mortar: bool = bx < 0.05 || by < 0.08;
-                    let col: [f32; 3] = if mortar {
-                        [0.74, 0.72, 0.68]
-                    } else {
-                        lerp3([0.52, 0.22, 0.16], [0.70, 0.32, 0.23], f1)
-                    };
-                    (
-                        col,
-                        255,
-                        0.0,
-                        if mortar { 0.90 } else { 0.74 },
-                        if mortar { 0.25 } else { 0.65 + f2 * 0.15 },
-                        [0.0; 3],
-                    )
-                }
-                MaterialId::TuffBricks => {
-                    let row_i: i32 = (v * 4.0).floor() as i32;
-                    let bx: f32 = (u * 2.0 + if row_i % 2 == 0 { 0.0 } else { 0.5 }).fract();
-                    let by: f32 = (v * 4.0).fract();
-                    let mortar: bool = bx < 0.038 || by < 0.055;
-                    let col: [f32; 3] = if mortar {
-                        [0.34, 0.36, 0.38]
-                    } else {
-                        lerp3([0.50, 0.52, 0.54], [0.66, 0.68, 0.70], f1 * 0.7 + f2 * 0.3)
-                    };
-                    (
-                        col,
-                        255,
-                        0.0,
-                        if mortar { 0.88 } else { 0.66 },
-                        if mortar { 0.24 } else { 0.64 + f2 * 0.16 },
-                        [0.0; 3],
-                    )
-                }
-                MaterialId::Copper => {
-                    let bx: bool = u < 0.06 || u > 0.94;
-                    let by: bool = v < 0.06 || v > 0.94;
-                    let border: bool = bx || by;
-                    let patina: f32 = smoothstep((f1 - 0.62) * 3.5);
-                    let base: [f32; 3] =
-                        lerp3([0.74, 0.42, 0.26], [0.30, 0.66, 0.56], patina * 0.45);
-                    let col: [f32; 3] = if border {
-                        lerp3(base, [0.42, 0.22, 0.14], 0.4)
-                    } else {
-                        base
-                    };
-                    (
-                        col,
-                        255,
-                        0.86 - patina * 0.3,
-                        0.26 + patina * 0.35,
-                        if border { 0.38 } else { 0.62 + f2 * 0.1 },
-                        [0.0; 3],
-                    )
-                }
-                MaterialId::Lantern => {
-                    let bx: bool = u < 0.12 || u > 0.88;
-                    let by: bool = v < 0.12 || v > 0.88;
-                    let edge: bool = bx || by;
-                    let frame: bool = edge || (u - 0.5).abs() < 0.035;
-                    if frame {
-                        ([0.16, 0.15, 0.14], 255, 0.72, 0.42, 0.72, [0.0; 3])
-                    } else {
-                        let glow: f32 = 0.84 + f2 * 0.16;
-                        (
-                            [1.0, 0.86, 0.52],
-                            255,
-                            0.0,
-                            0.18,
-                            0.38,
-                            [glow, glow * 0.72, glow * 0.26],
-                        )
-                    }
-                }
-                MaterialId::Glowstone => {
-                    let crystal: f32 = smoothstep(we * 3.0);
-                    let col: [f32; 3] = lerp3([0.78, 0.54, 0.22], [1.0, 0.92, 0.64], crystal);
-                    (
-                        col,
-                        255,
-                        0.0,
-                        0.34,
-                        0.3 + crystal * 0.55,
-                        [crystal, crystal * 0.84, crystal * 0.42],
-                    )
-                }
-                MaterialId::Lava => {
-                    let crust: f32 = smoothstep((f1 - 0.56) * 3.2);
-                    let col: [f32; 3] = lerp3([1.0, 0.42, 0.06], [0.24, 0.06, 0.04], crust);
-                    let em: [f32; 3] = lerp3([1.0, 0.38, 0.05], [0.12, 0.02, 0.0], crust);
-                    (col, 255, 0.0, 0.42 + crust * 0.45, 0.35 + crust * 0.5, em)
-                }
-                MaterialId::Water => {
-                    let wave: f32 = ((u * TAU * 3.0 + f1 * 2.4).sin()
-                        + (v * TAU * 4.0 + f2 * 2.0).cos())
-                        * 0.25
-                        + 0.5;
-                    let col: [f32; 3] = lerp3([0.05, 0.20, 0.30], [0.10, 0.32, 0.44], wave);
-                    (col, 152, 0.0, 0.03, 0.42 + wave * 0.18, [0.0; 3])
-                }
-                MaterialId::Glass => {
-                    let bx: bool = u < 0.045 || u > 0.955;
-                    let by: bool = v < 0.045 || v > 0.955;
-                    let frame: bool = bx || by;
-                    if frame {
-                        ([0.28, 0.34, 0.40], 235, 0.42, 0.28, 0.72, [0.0; 3])
-                    } else {
-                        let sheen: f32 = smoothstep(1.0 - (u - v).abs() * 2.4) * 0.16;
-                        (
-                            [0.66 + sheen, 0.84 + sheen * 0.6, 0.96],
-                            102,
-                            0.04,
-                            0.04,
-                            0.5,
-                            [0.0; 3],
-                        )
-                    }
-                }
-                MaterialId::Ice => {
-                    let frost: f32 = f1 * 0.6 + we * 0.4;
-                    let col: [f32; 3] = lerp3([0.62, 0.84, 0.96], [0.88, 0.96, 1.0], frost);
-                    (
-                        col,
-                        186,
-                        0.0,
-                        0.08 + frost * 0.12,
-                        0.4 + frost * 0.25,
-                        [0.0; 3],
-                    )
-                }
-                MaterialId::Tnt => {
-                    let band: bool = v > 0.35 && v < 0.65;
-                    let col: [f32; 3] = if band {
-                        [0.92, 0.90, 0.86]
-                    } else {
-                        lerp3([0.74, 0.14, 0.12], [0.86, 0.20, 0.16], f2)
-                    };
-                    (col, 255, 0.0, 0.72, 0.48 + f2 * 0.12, [0.0; 3])
-                }
-            };
+            ) = eval_material_texel(mat, u, v, f1, f2, worley, seed);
             let p_albedo: [u8; 4] = pack_rgba(rgb, alpha);
             let p_mr: [u8; 4] = pack_mr(metallic, rough);
             let p_em: [u8; 4] = pack_rgba(em_rgb, 255);
@@ -745,32 +1163,52 @@ fn synthesize_material(mat: MaterialId) -> RawPbrSet {
 /// Builds the GPU `PrincipledMaterial3D` descriptor for `mat`.
 ///
 /// # Arguments
+///
 /// - `MaterialId` - Target PBR material variant.
 ///
 /// # Returns
+///
 /// - `GpuMaterialData3D` - Packed GPU material descriptor.
 fn build_principled_material(mat: MaterialId) -> GpuMaterialData3D {
     let base: u32 = (mat.index() as u32) * 5;
     let mut m: PrincipledMaterial3D = PrincipledMaterial3D::default();
-    m.set_name(format!("Pbr512_{:?}", mat));
+    m.set_name(format!("Pbr_{:?}", mat));
     m.set_base_color_factor([1.0, 1.0, 1.0, 1.0]);
     m.set_base_color_texture(Some(TextureSlot3D::from_index(base, 0)));
     m.set_metallic_factor(1.0);
     m.set_roughness_factor(1.0);
     m.set_metallic_roughness_texture(Some(TextureSlot3D::from_index(base + 1, 0)));
     m.set_normal_texture(Some(TextureSlot3D::from_index(base + 2, 0)));
-    m.set_normal_scale(if mat.is_translucent() { 0.72 } else { 1.45 });
+    let normal_scale: f32 = if matches!(mat, MaterialId::Water) {
+        0.10
+    } else if mat.is_translucent() {
+        0.48
+    } else if mat.is_alpha_mask() {
+        0.68
+    } else {
+        0.82
+    };
+    m.set_normal_scale(normal_scale);
     m.set_occlusion_texture(Some(TextureSlot3D::from_index(base + 3, 0)));
-    m.set_occlusion_strength(if mat.is_translucent() { 0.35 } else { 0.85 });
-    m.set_specular_factor(1.0);
+    m.set_occlusion_strength(if matches!(mat, MaterialId::Water) {
+        0.0
+    } else if mat.is_translucent() {
+        0.22
+    } else {
+        0.62
+    });
+    m.set_specular_factor(if mat.is_translucent() { 1.0 } else { 0.45 });
     if mat.is_emissive() {
         m.set_emissive_factor([1.0, 1.0, 1.0]);
         m.set_emissive_strength(match mat {
-            MaterialId::Lava => 3.8,
-            MaterialId::Glowstone => 3.6,
-            MaterialId::Lantern => 4.2,
-            MaterialId::Amethyst => 1.8,
-            _ => 2.5,
+            MaterialId::Lava => 3.6,
+            MaterialId::Glowstone => 3.8,
+            MaterialId::Lantern => 5.2,
+            MaterialId::Torch => 5.6,
+            MaterialId::FurnaceLitFront => 3.4,
+            MaterialId::RedstoneOre => 1.4,
+            MaterialId::Amethyst => 1.6,
+            _ => 2.2,
         });
         m.set_emissive_texture(Some(TextureSlot3D::from_index(base + 4, 0)));
     } else {
@@ -786,8 +1224,21 @@ fn build_principled_material(mat: MaterialId) -> GpuMaterialData3D {
             MaterialId::Ice => 1.309,
             _ => 1.52,
         });
-        m.set_clearcoat_factor(0.95);
-        m.set_clearcoat_roughness_factor(0.03);
+        m.set_clearcoat_factor(if matches!(mat, MaterialId::Ice) {
+            0.65
+        } else {
+            0.92
+        });
+        m.set_clearcoat_roughness_factor(if matches!(mat, MaterialId::Ice) {
+            0.14
+        } else {
+            0.03
+        });
+    } else if mat.is_alpha_mask() {
+        m.set_alpha_mode(AlphaMode3D::Mask);
+        m.set_alpha_cutoff(0.45);
+        m.set_double_sided(true);
+        m.set_ior(1.45);
     } else {
         m.set_alpha_mode(AlphaMode3D::Opaque);
         m.set_ior(match mat {
@@ -797,13 +1248,10 @@ fn build_principled_material(mat: MaterialId) -> GpuMaterialData3D {
         });
         if matches!(
             mat,
-            MaterialId::Amethyst
-                | MaterialId::Copper
-                | MaterialId::Obsidian
-                | MaterialId::Cobblestone
+            MaterialId::Amethyst | MaterialId::Copper | MaterialId::Obsidian
         ) {
-            m.set_clearcoat_factor(0.58);
-            m.set_clearcoat_roughness_factor(0.10);
+            m.set_clearcoat_factor(0.48);
+            m.set_clearcoat_roughness_factor(0.14);
         }
     }
     m.to_gpu_data()
@@ -812,6 +1260,7 @@ fn build_principled_material(mat: MaterialId) -> GpuMaterialData3D {
 /// Appends the full PBR mipmap chain for a single material into `uploads`.
 ///
 /// # Arguments
+///
 /// - `&mut Vec<GpuTextureMipUpload>` - Destination mipmap upload buffer.
 /// - `MaterialId` - Material identifier to synthesize.
 fn push_material_uploads(uploads: &mut Vec<GpuTextureMipUpload>, mat: MaterialId) {
@@ -826,12 +1275,14 @@ fn push_material_uploads(uploads: &mut Vec<GpuTextureMipUpload>, mat: MaterialId
     }
 }
 
-/// Synthesizes all 29 dedicated 512x512 seamless PBR materials across CPU cores.
+/// Synthesizes all dedicated seamless PBR materials across CPU cores.
 ///
 /// # Arguments
+///
 /// - `bool` - When `true`, skips CPU texture generation for fast headless tests.
 ///
 /// # Returns
+///
 /// - `(Vec<GpuMaterialData3D>, Vec<GpuTextureMipUpload>)` - Material table and mip uploads.
 pub(crate) fn build_all_pbr_assets(
     skip_textures: bool,
@@ -845,7 +1296,7 @@ pub(crate) fn build_all_pbr_assets(
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let mut uploads: Vec<GpuTextureMipUpload> = Vec::with_capacity(MATERIAL_COUNT * 45);
+        let mut uploads: Vec<GpuTextureMipUpload> = Vec::with_capacity(MATERIAL_COUNT * 40);
         for &mat in &ALL_MATERIALS {
             push_material_uploads(&mut uploads, mat);
         }
@@ -862,7 +1313,7 @@ pub(crate) fn build_all_pbr_assets(
             for group in ALL_MATERIALS.chunks(chunk_len) {
                 handles.push(s.spawn(move || {
                     let mut local_uploads: Vec<GpuTextureMipUpload> =
-                        Vec::with_capacity(group.len() * 45);
+                        Vec::with_capacity(group.len() * 40);
                     for &mat in group {
                         push_material_uploads(&mut local_uploads, mat);
                     }

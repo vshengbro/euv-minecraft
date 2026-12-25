@@ -5,6 +5,7 @@ impl MaterialId {
     /// Returns the numeric material slot index in `0..MATERIAL_COUNT`.
     ///
     /// # Returns
+    ///
     /// - `usize` - Material table index.
     pub const fn index(self) -> usize {
         self as usize
@@ -13,29 +14,58 @@ impl MaterialId {
     /// Returns whether this material requires alpha-blended translucent rendering.
     ///
     /// # Returns
+    ///
     /// - `bool` - `true` for water, glass, and ice.
     pub const fn is_translucent(self) -> bool {
         matches!(self, Self::Water | Self::Glass | Self::Ice)
     }
 
+    /// Returns whether this material uses alpha-tested cutout masking (enabling foliage backlighting).
+    ///
+    /// # Returns
+    ///
+    /// - `bool` - `true` for leaves, flora, and torches.
+    pub const fn is_alpha_mask(self) -> bool {
+        matches!(
+            self,
+            Self::OakLeaves
+                | Self::CherryLeaves
+                | Self::BirchLeaves
+                | Self::SpruceLeaves
+                | Self::TallGrass
+                | Self::Poppy
+                | Self::Dandelion
+                | Self::Torch
+        )
+    }
+
     /// Returns whether this material emits self-illumination radiance.
     ///
     /// # Returns
-    /// - `bool` - `true` for lantern, glowstone, lava, and amethyst.
+    ///
+    /// - `bool` - `true` for glowing light sources and active furnaces.
     pub const fn is_emissive(self) -> bool {
         matches!(
             self,
-            Self::Lantern | Self::Glowstone | Self::Lava | Self::Amethyst
+            Self::Lantern
+                | Self::Glowstone
+                | Self::Lava
+                | Self::Amethyst
+                | Self::Torch
+                | Self::FurnaceLitFront
+                | Self::RedstoneOre
         )
     }
 
     /// Maps a `(BlockId, BlockFace)` pair to its dedicated PBR `MaterialId`.
     ///
     /// # Arguments
+    ///
     /// - `BlockId` - Voxel block type.
     /// - `BlockFace` - Orientation of the block face.
     ///
     /// # Returns
+    ///
     /// - `Self` - Dedicated PBR material identifier.
     pub(crate) const fn from_block_face(block: BlockId, face: BlockFace) -> Self {
         match block {
@@ -53,6 +83,10 @@ impl MaterialId {
             BlockId::Deepslate => Self::Deepslate,
             BlockId::GoldOre => Self::GoldOre,
             BlockId::DiamondOre => Self::DiamondOre,
+            BlockId::CoalOre => Self::CoalOre,
+            BlockId::IronOre => Self::IronOre,
+            BlockId::RedstoneOre => Self::RedstoneOre,
+            BlockId::LapisOre => Self::LapisOre,
             BlockId::Obsidian => Self::Obsidian,
             BlockId::Amethyst => Self::Amethyst,
             BlockId::OakLog => match face {
@@ -67,16 +101,57 @@ impl MaterialId {
             },
             BlockId::CherryPlanks => Self::CherryPlanks,
             BlockId::CherryLeaves => Self::CherryLeaves,
+            BlockId::BirchLog => match face {
+                BlockFace::Top | BlockFace::Bottom => Self::BirchPlanks,
+                _ => Self::BirchBark,
+            },
+            BlockId::BirchPlanks => Self::BirchPlanks,
+            BlockId::BirchLeaves => Self::BirchLeaves,
+            BlockId::SpruceLog => match face {
+                BlockFace::Top | BlockFace::Bottom => Self::SprucePlanks,
+                _ => Self::SpruceBark,
+            },
+            BlockId::SprucePlanks => Self::SprucePlanks,
+            BlockId::SpruceLeaves => Self::SpruceLeaves,
+            BlockId::Gravel => Self::Gravel,
+            BlockId::Sandstone => Self::Sandstone,
+            BlockId::Clay => Self::Clay,
             BlockId::Brick => Self::Brick,
             BlockId::TuffBricks => Self::TuffBricks,
             BlockId::CopperBlock => Self::Copper,
             BlockId::Lantern => Self::Lantern,
+            BlockId::Torch => Self::Torch,
             BlockId::Glowstone => Self::Glowstone,
             BlockId::Lava => Self::Lava,
             BlockId::Water => Self::Water,
             BlockId::Glass => Self::Glass,
             BlockId::Ice => Self::Ice,
             BlockId::Tnt => Self::Tnt,
+            BlockId::CraftingTable => match face {
+                BlockFace::Top => Self::CraftingTop,
+                BlockFace::Bottom => Self::OakPlanks,
+                _ => Self::CraftingSide,
+            },
+            BlockId::Furnace => match face {
+                BlockFace::Top | BlockFace::Bottom => Self::FurnaceSide,
+                _ => Self::FurnaceFront,
+            },
+            BlockId::LitFurnace => match face {
+                BlockFace::Top | BlockFace::Bottom => Self::FurnaceSide,
+                _ => Self::FurnaceLitFront,
+            },
+            BlockId::Chest => match face {
+                BlockFace::Top | BlockFace::Bottom => Self::ChestSide,
+                _ => Self::ChestFront,
+            },
+            BlockId::Bed => match face {
+                BlockFace::Top => Self::BedTop,
+                BlockFace::Bottom => Self::OakPlanks,
+                _ => Self::BedSide,
+            },
+            BlockId::TallGrass => Self::TallGrass,
+            BlockId::Poppy => Self::Poppy,
+            BlockId::Dandelion => Self::Dandelion,
             BlockId::Air => Self::Stone,
         }
     }
@@ -87,6 +162,7 @@ impl RawPbrSet {
     /// Derives tangent normals and micro-cavity AO from a heightfield and packs a 5-map PBR set.
     ///
     /// # Arguments
+    ///
     /// - `Vec<u8>` - sRGB albedo RGBA8 buffer.
     /// - `Vec<u8>` - Metallic-roughness RGBA8 buffer.
     /// - `&[f32]` - Scalar heightfield of length `PBR_TEX_SIZE * PBR_TEX_SIZE`.
@@ -94,6 +170,7 @@ impl RawPbrSet {
     /// - `Vec<u8>` - Emissive RGBA8 buffer.
     ///
     /// # Returns
+    ///
     /// - `Self` - Complete five-map PBR texture bundle.
     pub(crate) fn from_fields(
         albedo: Vec<u8>,
@@ -109,12 +186,14 @@ impl RawPbrSet {
 
 /// Inherent implementation of [`PbrMaterialLibrary`].
 impl PbrMaterialLibrary {
-    /// Synthesizes all 29 dedicated 512x512 seamless PBR materials and mip chains in parallel.
+    /// Synthesizes all dedicated seamless PBR materials and mip chains in parallel.
     ///
     /// # Arguments
+    ///
     /// - `bool` - When `true`, skips CPU texture generation for fast headless unit tests.
     ///
     /// # Returns
+    ///
     /// - `(Vec<GpuMaterialData3D>, Vec<GpuTextureMipUpload>)` - GPU materials and mipmap uploads.
     pub fn build_all(skip_textures: bool) -> (Vec<GpuMaterialData3D>, Vec<GpuTextureMipUpload>) {
         build_all_pbr_assets(skip_textures)

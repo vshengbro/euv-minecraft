@@ -24,6 +24,8 @@ pub struct HeldItemAnim {
     pub(crate) anim_time: f32,
     #[get(type(copy))]
     pub(crate) bow_charge: f32,
+    #[get(type(copy))]
+    pub(crate) equip_t: f32,
 }
 
 /// Per-frame parameters for submitting the hardware Metal PBR scene pass.
@@ -48,7 +50,11 @@ pub struct SceneRenderParams {
     #[get(type(copy))]
     pub(crate) anim_time: f32,
     #[get(type(copy))]
-    pub(crate) raining: bool,
+    pub(crate) weather: WeatherKind,
+    #[get(type(copy))]
+    pub(crate) shader_preset: ShaderPreset,
+    #[get(type(copy))]
+    pub(crate) lightning_flash: f32,
     #[get(type(copy))]
     pub(crate) held_item_3d: Option<(HotbarItem, HeldItemAnim)>,
 }

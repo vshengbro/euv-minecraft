@@ -6,3 +6,4 @@ pub(crate) const MOB_WOLF_ZH: &str = "森林狼";
 pub(crate) const MOB_ZOMBIE_ZH: &str = "僵尸";
 pub(crate) const MOB_SKELETON_ZH: &str = "骷髅";
 pub(crate) const MOB_CREEPER_ZH: &str = "苦力怕";
+pub(crate) const MOB_SPIDER_ZH: &str = "蜘蛛";

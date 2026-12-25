@@ -187,14 +187,17 @@ pub(crate) fn append_first_person_3d_item(
     let r: [f32; 3] = render_normalize3(render_cross3(f, [0.0, 1.0, 0.0]));
     let u: [f32; 3] = render_normalize3(render_cross3(r, f));
     let eye: [f32; 3] = rig.get_eye();
-    let bob_x: f32 = anim.get_walk_phase().cos() * 0.015;
-    let bob_y: f32 = anim.get_walk_phase().sin().abs() * -0.017;
-    let swing_arc: f32 = (anim.get_swing_t() * PI).sin();
+    let bob_x: f32 = anim.get_walk_phase().cos() * 0.014;
+    let bob_y: f32 = anim.get_walk_phase().sin().abs() * -0.016;
+    let idle_breath: f32 = (anim.get_anim_time() * 2.1).sin() * 0.004;
+    let raw_swing: f32 = anim.get_swing_t().clamp(0.0, 1.0);
+    let swing_arc: f32 = (raw_swing * PI).sin().powf(0.85);
+    let equip_drop: f32 = anim.get_equip_t().clamp(0.0, 1.0).powi(2) * 0.24;
     let sprint_tilt: f32 = if anim.get_sprinting() { 0.22 } else { 0.0 };
     let anchor: [f32; 3] = [
-        0.34 + bob_x - swing_arc * 0.14,
-        -0.28 + bob_y - swing_arc * 0.11 - sprint_tilt * 0.11,
-        0.55 - swing_arc * 0.07,
+        0.38 + bob_x - swing_arc * 0.14,
+        -0.23 + bob_y + idle_breath - equip_drop - swing_arc * 0.11 - sprint_tilt * 0.11,
+        0.65 - swing_arc * 0.07,
     ];
     let basis: [[f32; 3]; 4] = [eye, r, u, f];
     let skin_pbr: [u8; 3] = [8, 178, 0];
@@ -206,17 +209,22 @@ pub(crate) fn append_first_person_3d_item(
     let food_pbr: [u8; 3] = [6, 148, 0];
     let glow_pbr: [u8; 3] = [40, 48, 165];
     let arm_rot: [f32; 3] = [
-        -0.52 - swing_arc * 0.65,
-        -0.35 + swing_arc * 0.25,
-        -0.18 - sprint_tilt,
+        -0.48 - swing_arc * 0.65,
+        -0.38 + swing_arc * 0.25,
+        -0.20 - sprint_tilt,
     ];
-    let arm_pos: [f32; 3] = [anchor[0] + 0.13, anchor[1] - 0.15, anchor[2] - 0.11];
+    let fist_pos: [f32; 3] = [anchor[0] - 0.015, anchor[1] - 0.048, anchor[2] + 0.016];
+    let arm_pos: [f32; 3] = [
+        fist_pos[0] + 0.062,
+        fist_pos[1] - 0.068,
+        fist_pos[2] - 0.115,
+    ];
     emit_instanced_cam_box(
         frame,
         basis,
         CamBoxSpec::new(
             arm_pos,
-            [0.096, 0.096, 0.32],
+            [0.092, 0.092, 0.28],
             arm_rot,
             [224, 176, 142, 255],
             skin_pbr,
@@ -228,8 +236,8 @@ pub(crate) fn append_first_person_3d_item(
         frame,
         basis,
         CamBoxSpec::new(
-            [arm_pos[0] - 0.04, arm_pos[1] + 0.05, arm_pos[2] + 0.11],
-            [0.104, 0.098, 0.095],
+            fist_pos,
+            [0.098, 0.094, 0.092],
             arm_rot,
             [230, 184, 150, 255],
             skin_pbr,
@@ -241,8 +249,8 @@ pub(crate) fn append_first_person_3d_item(
         frame,
         basis,
         CamBoxSpec::new(
-            [arm_pos[0] + 0.02, arm_pos[1] - 0.03, arm_pos[2] - 0.04],
-            [0.106, 0.106, 0.036],
+            [arm_pos[0] + 0.025, arm_pos[1] - 0.032, arm_pos[2] - 0.045],
+            [0.102, 0.102, 0.034],
             arm_rot,
             [72, 54, 42, 255],
             leather_pbr,
@@ -254,8 +262,8 @@ pub(crate) fn append_first_person_3d_item(
         frame,
         basis,
         CamBoxSpec::new(
-            [arm_pos[0] + 0.05, arm_pos[1] - 0.08, arm_pos[2] - 0.14],
-            [0.116, 0.116, 0.14],
+            [arm_pos[0] + 0.062, arm_pos[1] - 0.078, arm_pos[2] - 0.135],
+            [0.112, 0.112, 0.14],
             arm_rot,
             [36, 142, 168, 255],
             cloth_pbr,
@@ -267,8 +275,8 @@ pub(crate) fn append_first_person_3d_item(
         frame,
         basis,
         CamBoxSpec::new(
-            [arm_pos[0] + 0.03, arm_pos[1] - 0.05, arm_pos[2] - 0.075],
-            [0.122, 0.122, 0.028],
+            [arm_pos[0] + 0.038, arm_pos[1] - 0.048, arm_pos[2] - 0.072],
+            [0.118, 0.118, 0.028],
             arm_rot,
             [52, 168, 194, 255],
             cloth_pbr,
@@ -277,6 +285,35 @@ pub(crate) fn append_first_person_3d_item(
         ),
     );
     match item {
+        HotbarItem::Block(BlockId::Torch) => {
+            let rot: [f32; 3] = [
+                -0.18 - swing_arc * 0.85,
+                0.22 + swing_arc * 0.25,
+                -0.12 - sprint_tilt * 0.4,
+            ];
+            let flicker: f32 = 1.0 + (anim.get_anim_time() * 14.0).sin() * 0.08;
+            let parts: [HeldVoxelPart; 3] = [
+                (
+                    [0.0, -0.02, 0.0],
+                    [0.044, 0.28, 0.044],
+                    [136, 92, 48, 255],
+                    wood_pbr,
+                ),
+                (
+                    [0.0, 0.14, 0.0],
+                    [0.056 * flicker, 0.068 * flicker, 0.056 * flicker],
+                    [255, 174, 48, 255],
+                    glow_pbr,
+                ),
+                (
+                    [0.0, 0.165, 0.0],
+                    [0.036, 0.042, 0.036],
+                    [255, 244, 172, 255],
+                    glow_pbr,
+                ),
+            ];
+            emit_held_local_parts(frame, basis, anchor, rot, &parts);
+        }
         HotbarItem::Block(block) => {
             let m_top: MaterialId = MaterialId::from_block_face(block, BlockFace::Top);
             let m_bot: MaterialId = MaterialId::from_block_face(block, BlockFace::Bottom);
@@ -832,6 +869,203 @@ pub(crate) fn append_first_person_3d_item(
                 ),
             );
         }
+        other => {
+            let (col, finish): ([u8; 4], [u8; 3]) = held_item_material_style(other);
+            let dark_col: [u8; 4] = [
+                (f32::from(col[0]) * 0.72) as u8,
+                (f32::from(col[1]) * 0.72) as u8,
+                (f32::from(col[2]) * 0.72) as u8,
+                255,
+            ];
+            let hi_col: [u8; 4] = [
+                (f32::from(col[0]) * 1.16).min(255.0) as u8,
+                (f32::from(col[1]) * 1.16).min(255.0) as u8,
+                (f32::from(col[2]) * 1.16).min(255.0) as u8,
+                255,
+            ];
+            let tip_col: [u8; 4] = [
+                (f32::from(col[0]) * 1.28).min(255.0) as u8,
+                (f32::from(col[1]) * 1.28).min(255.0) as u8,
+                (f32::from(col[2]) * 1.28).min(255.0) as u8,
+                255,
+            ];
+            let rot: [f32; 3] = [
+                -0.42 - swing_arc * 1.18,
+                -0.28 + swing_arc * 0.25,
+                -0.34 - sprint_tilt * 0.6,
+            ];
+            match other.tool_kind() {
+                ToolKind::Sword => {
+                    let parts: [HeldVoxelPart; 6] = [
+                        ([0.0, -0.105, 0.0], [0.048, 0.034, 0.048], dark_col, finish),
+                        (
+                            [0.0, -0.04, 0.0],
+                            [0.034, 0.11, 0.034],
+                            [134, 90, 50, 255],
+                            wood_pbr,
+                        ),
+                        (
+                            [0.0, -0.04, 0.0],
+                            [0.038, 0.064, 0.038],
+                            [78, 52, 36, 255],
+                            leather_pbr,
+                        ),
+                        ([0.0, 0.025, 0.0], [0.145, 0.032, 0.048], dark_col, finish),
+                        ([0.0, 0.18, 0.0], [0.056, 0.28, 0.016], col, finish),
+                        ([0.0, 0.34, 0.0], [0.036, 0.055, 0.014], tip_col, finish),
+                    ];
+                    emit_held_local_parts(frame, basis, anchor, rot, &parts);
+                }
+                ToolKind::Pickaxe => {
+                    let parts: [HeldVoxelPart; 10] = [
+                        (
+                            [0.0, -0.155, 0.0],
+                            [0.044, 0.032, 0.044],
+                            [92, 62, 36, 255],
+                            wood_pbr,
+                        ),
+                        (
+                            [0.0, 0.01, 0.0],
+                            [0.032, 0.33, 0.032],
+                            [144, 98, 56, 255],
+                            wood_pbr,
+                        ),
+                        (
+                            [0.0, -0.05, 0.0],
+                            [0.038, 0.085, 0.038],
+                            [82, 54, 36, 255],
+                            leather_pbr,
+                        ),
+                        ([0.0, 0.165, 0.0], [0.054, 0.056, 0.068], dark_col, finish),
+                        ([0.0, 0.172, 0.065], [0.044, 0.048, 0.082], col, finish),
+                        ([0.0, 0.148, 0.132], [0.036, 0.042, 0.068], hi_col, finish),
+                        ([0.0, 0.106, 0.184], [0.024, 0.034, 0.054], tip_col, finish),
+                        ([0.0, 0.172, -0.065], [0.044, 0.048, 0.082], col, finish),
+                        ([0.0, 0.148, -0.132], [0.036, 0.042, 0.068], hi_col, finish),
+                        ([0.0, 0.108, -0.180], [0.024, 0.032, 0.050], tip_col, finish),
+                    ];
+                    emit_held_local_parts(frame, basis, anchor, rot, &parts);
+                }
+                ToolKind::Axe => {
+                    let parts: [HeldVoxelPart; 6] = [
+                        (
+                            [0.0, -0.155, 0.0],
+                            [0.044, 0.032, 0.044],
+                            [96, 64, 38, 255],
+                            wood_pbr,
+                        ),
+                        (
+                            [0.0, 0.01, 0.0],
+                            [0.032, 0.33, 0.032],
+                            [144, 98, 56, 255],
+                            wood_pbr,
+                        ),
+                        (
+                            [0.0, -0.05, 0.0],
+                            [0.038, 0.082, 0.038],
+                            [82, 54, 36, 255],
+                            leather_pbr,
+                        ),
+                        ([0.0, 0.155, 0.0], [0.052, 0.072, 0.064], dark_col, finish),
+                        ([0.0, 0.155, 0.072], [0.036, 0.135, 0.085], col, finish),
+                        ([0.0, 0.152, 0.128], [0.018, 0.165, 0.042], tip_col, finish),
+                    ];
+                    emit_held_local_parts(frame, basis, anchor, rot, &parts);
+                }
+                ToolKind::Shovel => {
+                    let parts: [HeldVoxelPart; 5] = [
+                        (
+                            [0.0, -0.145, 0.0],
+                            [0.042, 0.030, 0.042],
+                            [96, 64, 38, 255],
+                            wood_pbr,
+                        ),
+                        (
+                            [0.0, 0.01, 0.0],
+                            [0.030, 0.31, 0.030],
+                            [144, 98, 56, 255],
+                            wood_pbr,
+                        ),
+                        ([0.0, 0.155, 0.0], [0.044, 0.042, 0.044], dark_col, finish),
+                        ([0.0, 0.215, 0.0], [0.092, 0.095, 0.022], col, finish),
+                        ([0.0, 0.275, 0.0], [0.064, 0.038, 0.018], tip_col, finish),
+                    ];
+                    emit_held_local_parts(frame, basis, anchor, rot, &parts);
+                }
+                _ => {
+                    let parts: [HeldVoxelPart; 1] =
+                        [([0.0, 0.0, 0.0], [0.14, 0.14, 0.06], col, finish)];
+                    emit_held_local_parts(
+                        frame,
+                        basis,
+                        anchor,
+                        [0.22 - swing_arc * 0.6, 0.50, 0.10],
+                        &parts,
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Resolves representative albedo RGBA and PBR finish for tiered tools, armor, food, and crafting resources.
+///
+/// # Arguments
+///
+/// - `HotbarItem` - Item whose visual surface style is requested.
+///
+/// # Returns
+///
+/// - `([u8; 4], [u8; 3])` - Albedo RGBA8 color and `[metallic, roughness, emissive]` finish.
+fn held_item_material_style(item: HotbarItem) -> ([u8; 4], [u8; 3]) {
+    let wood_pbr: [u8; 3] = [6, 188, 0];
+    let stone_pbr: [u8; 3] = [8, 210, 0];
+    let metal_pbr: [u8; 3] = [212, 68, 0];
+    let diamond_pbr: [u8; 3] = [108, 38, 18];
+    let food_pbr: [u8; 3] = [6, 152, 0];
+    match item {
+        HotbarItem::WoodSword
+        | HotbarItem::WoodPickaxe
+        | HotbarItem::WoodAxe
+        | HotbarItem::WoodShovel
+        | HotbarItem::Stick => ([158, 118, 66, 255], wood_pbr),
+        HotbarItem::StoneSword
+        | HotbarItem::StonePickaxe
+        | HotbarItem::StoneAxe
+        | HotbarItem::StoneShovel
+        | HotbarItem::Flint => ([136, 140, 148, 255], stone_pbr),
+        HotbarItem::IronSword
+        | HotbarItem::IronPickaxe
+        | HotbarItem::IronAxe
+        | HotbarItem::IronShovel
+        | HotbarItem::IronHelmet
+        | HotbarItem::IronChestplate
+        | HotbarItem::IronLeggings
+        | HotbarItem::IronBoots
+        | HotbarItem::IronIngot => ([214, 218, 224, 255], metal_pbr),
+        HotbarItem::DiamondHelmet
+        | HotbarItem::DiamondChestplate
+        | HotbarItem::DiamondLeggings
+        | HotbarItem::DiamondBoots
+        | HotbarItem::Diamond => ([72, 232, 238, 255], diamond_pbr),
+        HotbarItem::LeatherHelmet
+        | HotbarItem::LeatherChestplate
+        | HotbarItem::LeatherLeggings
+        | HotbarItem::LeatherBoots
+        | HotbarItem::Leather => ([152, 92, 54, 255], wood_pbr),
+        HotbarItem::GoldIngot => ([244, 198, 68, 255], metal_pbr),
+        HotbarItem::Coal => ([44, 44, 50, 255], stone_pbr),
+        HotbarItem::RawIron => ([188, 152, 120, 255], stone_pbr),
+        HotbarItem::Redstone => ([226, 44, 38, 255], [20, 80, 96]),
+        HotbarItem::LapisLazuli => ([46, 92, 214, 255], diamond_pbr),
+        HotbarItem::Bread => ([212, 156, 76, 255], food_pbr),
+        HotbarItem::RawBeef => ([198, 64, 62, 255], food_pbr),
+        HotbarItem::CookedPorkchop => ([208, 134, 96, 255], food_pbr),
+        HotbarItem::Wool | HotbarItem::Bone | HotbarItem::StringItem => {
+            ([234, 232, 226, 255], food_pbr)
+        }
+        HotbarItem::Gunpowder => ([98, 102, 108, 255], stone_pbr),
+        _ => ([196, 174, 134, 255], wood_pbr),
     }
 }
 
@@ -897,6 +1131,25 @@ pub(crate) fn append_ballistics_3d_meshes(
         let basis: [[f32; 3]; 4] = [center, world_basis[0], world_basis[1], world_basis[2]];
         let spin: f32 = age * 2.2;
         match dropped.get_item() {
+            HotbarItem::Block(BlockId::Torch) => {
+                let rot: [f32; 3] = [0.0, spin, 0.0];
+                let flicker: f32 = 1.0 + (age * 14.0).sin() * 0.08;
+                let parts: [HeldVoxelPart; 2] = [
+                    (
+                        [0.0, -0.02, 0.0],
+                        [0.055, 0.24, 0.055],
+                        [136, 92, 48, 255],
+                        wood_pbr,
+                    ),
+                    (
+                        [0.0, 0.12, 0.0],
+                        [0.072 * flicker, 0.08 * flicker, 0.072 * flicker],
+                        [255, 198, 72, 255],
+                        glow_pbr,
+                    ),
+                ];
+                emit_held_local_parts(frame, basis, [0.0; 3], rot, &parts);
+            }
             HotbarItem::Block(block) => {
                 let m_top: MaterialId = MaterialId::from_block_face(block, BlockFace::Top);
                 let m_bot: MaterialId = MaterialId::from_block_face(block, BlockFace::Bottom);
@@ -1041,6 +1294,22 @@ pub(crate) fn append_ballistics_3d_meshes(
                         [spin * 0.7, spin, 0.2],
                         [214, 246, 255, 255],
                         glow_pbr,
+                        false,
+                        None,
+                    ),
+                );
+            }
+            other => {
+                let (col, finish): ([u8; 4], [u8; 3]) = held_item_material_style(other);
+                emit_instanced_cam_box(
+                    frame,
+                    basis,
+                    CamBoxSpec::new(
+                        [0.0, 0.0, 0.0],
+                        [0.20, 0.20, 0.10],
+                        [0.0, spin, 0.15],
+                        col,
+                        finish,
                         false,
                         None,
                     ),
@@ -1289,15 +1558,86 @@ pub(crate) fn draw_target_block_wireframe(
     for (i, p) in world_corners.iter().enumerate() {
         screen[i] = project_to_viewport(*p, view_proj, vp_w, vp_h);
     }
-    let color: Color = if mining_progress > 0.02 {
-        Color::rgba(255, 224, 102, 238)
+    let outer_color: Color = Color::rgba(14, 18, 22, 198);
+    let inner_color: Color = if mining_progress > 0.02 {
+        Color::rgba(255, 224, 118, 232)
     } else {
-        Color::rgba(18, 22, 28, 215)
+        Color::rgba(236, 244, 248, 128)
     };
-    let width: f32 = if mining_progress > 0.02 { 2.0 } else { 1.5 };
+    let width: f32 = if mining_progress > 0.02 { 2.0 } else { 1.4 };
     for &(a, b) in &WIREFRAME_CUBE_EDGES {
         if let (Some(pa), Some(pb)) = (screen[a], screen[b]) {
-            ctx.draw_line(pa, pb, width, color);
+            ctx.draw_line(pa, pb, width + 1.0, outer_color);
+            ctx.draw_line(pa, pb, width, inner_color);
+        }
+    }
+    let stage: usize = ((mining_progress.clamp(0.0, 0.999)) * 10.0) as usize;
+    if mining_progress > 0.04 {
+        draw_mining_crack_stage(ctx, vp_w, vp_h, view_proj, hit, stage);
+    }
+}
+
+/// Draws progressive 10-stage mining fracture lines across the hit voxel face.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+/// - `&[f32; 16]` - Current view-projection matrix.
+/// - `RaycastHit` - Targeted block raycast hit with face normal.
+/// - `usize` - Fracture stage in `0..=9`.
+fn draw_mining_crack_stage(
+    ctx: &mut GameRenderContext<'_>,
+    vp_w: f32,
+    vp_h: f32,
+    view_proj: &[f32; 16],
+    hit: RaycastHit,
+    stage: usize,
+) {
+    let blk: [i32; 3] = hit.get_block();
+    let nrm: [i32; 3] = hit.get_normal();
+    let cx: f32 = blk[0] as f32 + 0.5 + nrm[0] as f32 * 0.506;
+    let cy: f32 = blk[1] as f32 + 0.5 + nrm[1] as f32 * 0.506;
+    let cz: f32 = blk[2] as f32 + 0.5 + nrm[2] as f32 * 0.506;
+    let (tu, tv): ([f32; 3], [f32; 3]) = if nrm[1] != 0 {
+        ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+    } else if nrm[0] != 0 {
+        ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0])
+    } else {
+        ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0])
+    };
+    let rays: [([f32; 2], [f32; 2]); 10] = [
+        ([0.0, 0.0], [0.18, 0.14]),
+        ([0.0, 0.0], [-0.20, -0.12]),
+        ([0.18, 0.14], [0.36, 0.06]),
+        ([-0.20, -0.12], [-0.34, -0.30]),
+        ([0.0, 0.0], [-0.14, 0.24]),
+        ([0.0, 0.0], [0.22, -0.26]),
+        ([0.36, 0.06], [0.46, 0.34]),
+        ([-0.14, 0.24], [-0.42, 0.38]),
+        ([0.22, -0.26], [0.44, -0.40]),
+        ([-0.34, -0.30], [0.08, -0.44]),
+    ];
+    let count: usize = (stage + 1).min(rays.len());
+    let crack_col: Color = Color::rgba(16, 18, 22, (130 + stage * 12).min(242) as u8);
+    let crack_w: f32 = 1.4 + (stage as f32) * 0.16;
+    for &(a_uv, b_uv) in &rays[..count] {
+        let pa_w: [f32; 3] = [
+            cx + tu[0] * a_uv[0] + tv[0] * a_uv[1],
+            cy + tu[1] * a_uv[0] + tv[1] * a_uv[1],
+            cz + tu[2] * a_uv[0] + tv[2] * a_uv[1],
+        ];
+        let pb_w: [f32; 3] = [
+            cx + tu[0] * b_uv[0] + tv[0] * b_uv[1],
+            cy + tu[1] * b_uv[0] + tv[1] * b_uv[1],
+            cz + tu[2] * b_uv[0] + tv[2] * b_uv[1],
+        ];
+        if let (Some(sa), Some(sb)) = (
+            project_to_viewport(pa_w, view_proj, vp_w, vp_h),
+            project_to_viewport(pb_w, view_proj, vp_w, vp_h),
+        ) {
+            ctx.draw_line(sa, sb, crack_w, crack_col);
         }
     }
 }

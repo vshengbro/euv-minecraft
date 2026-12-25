@@ -25,6 +25,9 @@ fn web_map_dom_key(key: &str, code_str: &str) -> KeyCode {
         "KeyT" => return KeyCode::Character('t'),
         "KeyG" => return KeyCode::Character('g'),
         "KeyN" => return KeyCode::Character('n'),
+        "KeyP" => return KeyCode::Character('p'),
+        "KeyU" => return KeyCode::Character('u'),
+        "KeyV" => return KeyCode::Character('v'),
         "KeyC" => return KeyCode::Character('c'),
         "Space" => return KeyCode::Space,
         _ => {}

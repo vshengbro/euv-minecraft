@@ -1,18 +1,54 @@
 use super::*;
 
-/// Computes photorealistic cerulean daytime, fiery rose-gold sunset, sapphire blue-hour twilight, and moonlit night lighting.
+/// Computes physically grounded natural sky, golden-hour sunset, serene moonlight, fog, exposure, and L2 SH9 IBL.
 ///
 /// # Arguments
+///
 /// - `f32` - Normalized time of day in `[0.0, 1.0]`.
 /// - `bool` - Whether rain weather is active.
 /// - `bool` - Whether the camera eye is submerged underwater.
 ///
 /// # Returns
+///
 /// - `AtmosphereParams` - Computed atmospheric lighting and SH9 IBL parameters.
 pub(crate) fn compute_atmosphere(
     time_of_day: f32,
     raining: bool,
     underwater: bool,
+) -> AtmosphereParams {
+    let weather: WeatherKind = if raining {
+        WeatherKind::Rain
+    } else {
+        WeatherKind::Clear
+    };
+    compute_atmosphere_for_preset(
+        time_of_day,
+        weather,
+        underwater,
+        ShaderPreset::NaturalAgx,
+        0.0,
+    )
+}
+
+/// Computes calibrated Rayleigh/Mie sky radiance, directional light, distance haze, and L2 SH9 irradiance.
+///
+/// # Arguments
+///
+/// - `f32` - Normalized time of day in `[0.0, 1.0]`.
+/// - `WeatherKind` - Active weather condition (`Clear`, `Rain`, or `Thunder`).
+/// - `bool` - Whether the camera eye is submerged underwater.
+/// - `ShaderPreset` - Active color-grading and tone-mapping preset.
+/// - `f32` - Instantaneous thunderstorm lightning flash pulse in `[0.0, 1.0]`.
+///
+/// # Returns
+///
+/// - `AtmosphereParams` - Calibrated atmospheric parameters for `GpuPbrScenePass`.
+pub(crate) fn compute_atmosphere_for_preset(
+    time_of_day: f32,
+    weather: WeatherKind,
+    underwater: bool,
+    preset: ShaderPreset,
+    lightning_flash: f32,
 ) -> AtmosphereParams {
     let sun_angle: f32 = time_of_day * TAU;
     let raw_sun: [f32; 3] = [sun_angle.cos() * 0.72, sun_angle.sin(), 0.42];
@@ -20,90 +56,152 @@ pub(crate) fn compute_atmosphere(
         (raw_sun[0] * raw_sun[0] + raw_sun[1] * raw_sun[1] + raw_sun[2] * raw_sun[2]).sqrt();
     let true_sun: [f32; 3] = [raw_sun[0] / len, raw_sun[1] / len, raw_sun[2] / len];
     let moon_dir: [f32; 3] = [-true_sun[0], -true_sun[1], -true_sun[2]];
-    let day_factor: f32 = ((true_sun[1] + 0.14) * 2.55).clamp(0.0, 1.0);
+    let sun_elev: f32 = true_sun[1];
+    let day_factor: f32 = ((sun_elev + 0.12) * 2.65).clamp(0.0, 1.0);
     let night_factor: f32 = 1.0 - day_factor;
-    let sunset: f32 = (1.0 - (true_sun[1].abs() * 4.2).clamp(0.0, 1.0)) * 0.96;
-    let blue_hour: f32 = (1.0 - ((true_sun[1] + 0.16).abs() * 5.0).clamp(0.0, 1.0)) * 0.95;
-    let rain_dim: f32 = if raining { 0.68 } else { 1.0 };
-    let light_dir: [f32; 3] = if true_sun[1] >= -0.02 {
+    let golden_raw: f32 = (-((sun_elev - 0.05) / 0.16).powi(2)).exp();
+    let sunset: f32 = (golden_raw * ((sun_elev + 0.22) * 3.2).clamp(0.0, 1.0)).clamp(0.0, 1.0);
+    let blue_hour: f32 = (-((sun_elev + 0.09) / 0.12).powi(2)).exp().clamp(0.0, 1.0);
+    let flash: f32 = lightning_flash.clamp(0.0, 1.0);
+    let (weather_sun_mul, weather_sky_mul, weather_desat): (f32, f32, f32) = match weather {
+        WeatherKind::Clear => (1.0, 1.0, 0.0),
+        WeatherKind::Rain => (0.56, 0.72, 0.48),
+        WeatherKind::Thunder => (0.34 + flash * 0.85, 0.48 + flash * 0.52, 0.68),
+    };
+    let light_dir: [f32; 3] = if sun_elev >= -0.02 {
         true_sun
     } else {
         moon_dir
     };
+    let noon_sun: [f32; 3] = match preset {
+        ShaderPreset::NaturalAgx => [3.15, 2.94, 2.58],
+        ShaderPreset::FilmicAces => [2.92, 2.74, 2.40],
+        ShaderPreset::CrispDaylight => [3.28, 3.16, 2.92],
+    };
+    let golden_sun: [f32; 3] = [3.42, 1.96, 0.90];
     let day_sun_col: [f32; 3] = [
-        (2.85 + sunset * 1.25) * rain_dim,
-        (2.68 + sunset * 0.42) * rain_dim,
-        (2.42 - sunset * 0.48) * rain_dim,
+        (noon_sun[0] * (1.0 - sunset * 0.72) + golden_sun[0] * (sunset * 0.72)) * weather_sun_mul,
+        (noon_sun[1] * (1.0 - sunset * 0.72) + golden_sun[1] * (sunset * 0.72)) * weather_sun_mul,
+        (noon_sun[2] * (1.0 - sunset * 0.72) + golden_sun[2] * (sunset * 0.72)) * weather_sun_mul,
     ];
     let night_moon_col: [f32; 3] = [
-        (0.56 + blue_hour * 0.22) * rain_dim,
-        (0.68 + blue_hour * 0.16) * rain_dim,
-        (0.98 + blue_hour * 0.12) * rain_dim,
+        (0.50 + blue_hour * 0.18 + flash * 0.90) * weather_sky_mul,
+        (0.60 + blue_hour * 0.16 + flash * 0.94) * weather_sky_mul,
+        (0.86 + blue_hour * 0.14 + flash * 1.05) * weather_sky_mul,
     ];
     let sun_color: [f32; 3] = [
         night_moon_col[0] * night_factor + day_sun_col[0] * day_factor,
         night_moon_col[1] * night_factor + day_sun_col[1] * day_factor,
         night_moon_col[2] * night_factor + day_sun_col[2] * day_factor,
     ];
-    let ambient_strength: f32 = if underwater {
-        0.40
-    } else {
-        (0.36 + day_factor * 0.14 + blue_hour * 0.04) * if raining { 0.88 } else { 1.0 }
+    let raw_zenith: [f32; 3] = [
+        (0.024 + day_factor * 0.145 + sunset * 0.140 + blue_hour * 0.032 + flash * 0.18)
+            * weather_sky_mul,
+        (0.048 + day_factor * 0.405 + sunset * 0.088 + blue_hour * 0.068 + flash * 0.22)
+            * weather_sky_mul,
+        (0.135 + day_factor * 0.755 + sunset * 0.055 + blue_hour * 0.155 + flash * 0.28)
+            * weather_sky_mul,
+    ];
+    let raw_horizon: [f32; 3] = [
+        (0.062 + day_factor * 0.610 + sunset * 0.560 + blue_hour * 0.145 + flash * 0.24)
+            * weather_sky_mul,
+        (0.090 + day_factor * 0.745 + sunset * 0.265 + blue_hour * 0.115 + flash * 0.28)
+            * weather_sky_mul,
+        (0.195 + day_factor * 0.785 - sunset * 0.085 + blue_hour * 0.170 + flash * 0.34)
+            * weather_sky_mul,
+    ];
+    let mut sky_zenith: [f32; 3] = desaturate_rgb(raw_zenith, weather_desat);
+    let mut sky_horizon: [f32; 3] = desaturate_rgb(raw_horizon, weather_desat * 0.85);
+    let ambient_base: f32 = match preset {
+        ShaderPreset::NaturalAgx => 0.43 + day_factor * 0.10 + blue_hour * 0.02,
+        ShaderPreset::FilmicAces => 0.40 + day_factor * 0.08 + blue_hour * 0.02,
+        ShaderPreset::CrispDaylight => 0.45 + day_factor * 0.12 + blue_hour * 0.02,
     };
-    let mut sky_zenith: [f32; 3] = [
-        (0.036 + day_factor * 0.038 + sunset * 0.16 + blue_hour * 0.04) * rain_dim,
-        (0.072 + day_factor * 0.28 + sunset * 0.07 + blue_hour * 0.08) * rain_dim,
-        (0.215 + day_factor * 0.72 + sunset * 0.06 + blue_hour * 0.22) * rain_dim,
-    ];
-    let mut sky_horizon: [f32; 3] = [
-        (0.095 + day_factor * 0.36 + sunset * 0.86 + blue_hour * 0.26) * rain_dim,
-        (0.135 + day_factor * 0.58 + sunset * 0.38 + blue_hour * 0.16) * rain_dim,
-        (0.295 + day_factor * 0.74 + sunset * 0.12 + blue_hour * 0.26) * rain_dim,
-    ];
-    let mut fog_density: f32 = if raining { 0.0036 } else { 0.0012 };
-    let exposure: f32 = if underwater {
-        0.94
-    } else if raining {
-        1.06
+    let ambient_strength: f32 = if underwater {
+        0.38
     } else {
-        0.98 + sunset * 0.08 + night_factor * 0.20
+        (ambient_base
+            * if weather.is_precipitating() {
+                0.94
+            } else {
+                1.0
+            })
+        .max(0.34)
+    };
+    let mut fog_density: f32 = match weather {
+        WeatherKind::Clear => match preset {
+            ShaderPreset::CrispDaylight => 0.0008,
+            _ => 0.00105,
+        },
+        WeatherKind::Rain => 0.0036,
+        WeatherKind::Thunder => 0.0050,
+    };
+    let preset_exp: f32 = match preset {
+        ShaderPreset::NaturalAgx => 1.18,
+        ShaderPreset::FilmicAces => 1.05,
+        ShaderPreset::CrispDaylight => 1.15,
+    };
+    let exposure: f32 = if underwater {
+        0.92
+    } else {
+        (preset_exp + sunset * 0.06 + night_factor * 0.14 + flash * 0.16)
+            * if weather.is_precipitating() {
+                1.04
+            } else {
+                1.0
+            }
     };
     if underwater {
-        sky_zenith = [0.02, 0.18, 0.36];
-        sky_horizon = [0.06, 0.32, 0.54];
-        fog_density = 0.034;
+        sky_zenith = [0.025, 0.175, 0.310];
+        sky_horizon = [0.065, 0.310, 0.455];
+        fog_density = 0.032;
     }
-    let ground: [f32; 3] = [
-        0.12 + day_factor * 0.11 + sunset * 0.06,
-        0.15 + day_factor * 0.12 + sunset * 0.02,
-        0.20 + day_factor * 0.07,
+    let ground_bounce: [f32; 3] = [
+        (0.18 + day_factor * 0.24 + sunset * 0.10) * weather_sky_mul,
+        (0.20 + day_factor * 0.25 + sunset * 0.06) * weather_sky_mul,
+        (0.19 + day_factor * 0.18 + blue_hour * 0.04) * weather_sky_mul,
     ];
     let l0: [f32; 4] = [
-        sky_zenith[0] * 0.34 + sky_horizon[0] * 0.46 + ground[0] * 0.20 + sun_color[0] * 0.05,
-        sky_zenith[1] * 0.34 + sky_horizon[1] * 0.46 + ground[1] * 0.20 + sun_color[1] * 0.05,
-        sky_zenith[2] * 0.34 + sky_horizon[2] * 0.46 + ground[2] * 0.20 + sun_color[2] * 0.05,
+        sky_zenith[0] * 0.28
+            + sky_horizon[0] * 0.42
+            + ground_bounce[0] * 0.30
+            + sun_color[0] * 0.04,
+        sky_zenith[1] * 0.28
+            + sky_horizon[1] * 0.42
+            + ground_bounce[1] * 0.30
+            + sun_color[1] * 0.04,
+        sky_zenith[2] * 0.28
+            + sky_horizon[2] * 0.42
+            + ground_bounce[2] * 0.30
+            + sun_color[2] * 0.04,
         0.0,
     ];
     let l1_y: [f32; 4] = [
-        (sky_zenith[0] - ground[0]) * 0.56,
-        (sky_zenith[1] - ground[1]) * 0.56,
-        (sky_zenith[2] - ground[2]) * 0.56,
+        (sky_zenith[0] - ground_bounce[0]) * 0.48,
+        (sky_zenith[1] - ground_bounce[1]) * 0.48,
+        (sky_zenith[2] - ground_bounce[2]) * 0.48,
         0.0,
     ];
     let l1_x: [f32; 4] = [
-        light_dir[0] * sun_color[0] * 0.18,
-        light_dir[0] * sun_color[1] * 0.18,
-        light_dir[0] * sun_color[2] * 0.18,
+        light_dir[0] * sun_color[0] * 0.15,
+        light_dir[0] * sun_color[1] * 0.15,
+        light_dir[0] * sun_color[2] * 0.15,
         0.0,
     ];
     let l1_z: [f32; 4] = [
-        light_dir[2] * sun_color[0] * 0.18,
-        light_dir[2] * sun_color[1] * 0.18,
-        light_dir[2] * sun_color[2] * 0.18,
+        light_dir[2] * sun_color[0] * 0.15,
+        light_dir[2] * sun_color[1] * 0.15,
+        light_dir[2] * sun_color[2] * 0.15,
+        0.0,
+    ];
+    let l2_z2: [f32; 4] = [
+        (sky_zenith[0] - sky_horizon[0]) * 0.10,
+        (sky_zenith[1] - sky_horizon[1]) * 0.10,
+        (sky_zenith[2] - sky_horizon[2]) * 0.10,
         0.0,
     ];
     let ibl_sh: [[f32; 4]; 9] = [
-        l0, l1_y, l1_z, l1_x, [0.0; 4], [0.0; 4], [0.0; 4], [0.0; 4], [0.0; 4],
+        l0, l1_y, l1_z, l1_x, [0.0; 4], [0.0; 4], l2_z2, [0.0; 4], [0.0; 4],
     ];
     AtmosphereParams {
         sun_dir: light_dir,
@@ -113,18 +211,41 @@ pub(crate) fn compute_atmosphere(
         sky_horizon,
         fog_density,
         exposure,
+        use_agx: preset.uses_agx(),
         ibl_sh,
     }
+}
+
+/// Blends an RGB triplet toward its Rec.709 luminance by `amount` for natural overcast skies.
+///
+/// # Arguments
+///
+/// - `[f32; 3]` - Linear RGB color.
+/// - `f32` - Desaturation factor in `[0.0, 1.0]`.
+///
+/// # Returns
+///
+/// - `[f32; 3]` - Desaturated linear RGB color.
+fn desaturate_rgb(rgb: [f32; 3], amount: f32) -> [f32; 3] {
+    let t: f32 = amount.clamp(0.0, 1.0);
+    let luma: f32 = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+    [
+        (rgb[0] * (1.0 - t) + luma * t).max(0.0),
+        (rgb[1] * (1.0 - t) + luma * t).max(0.0),
+        (rgb[2] * (1.0 - t) + luma * t).max(0.0),
+    ]
 }
 
 /// Collects up to 32 nearest dynamic point lights around the camera eye for PBR shading and water reflections.
 ///
 /// # Arguments
+///
 /// - `&InfiniteWorld` - Active infinite world reference.
 /// - `[f32; 3]` - Camera eye world position.
 /// - `f32` - Continuous animation clock in seconds.
 ///
 /// # Returns
+///
 /// - `Vec<GpuPackedLocalLight>` - Nearest active local lights sorted by distance.
 pub(crate) fn collect_dynamic_lights(
     world: &InfiniteWorld,
@@ -137,12 +258,18 @@ pub(crate) fn collect_dynamic_lights(
         let cy: f32 = by as f32 + 0.5;
         let cz: f32 = bz as f32 + 0.5;
         let d2: f32 = (cx - eye[0]).powi(2) + (cy - eye[1]).powi(2) + (cz - eye[2]).powi(2);
-        let flicker: f32 = 1.0 + (anim_time * 4.6 + (bx * 7 + bz * 13) as f32).sin() * 0.05;
+        let phase: f32 = (bx * 7 + bz * 13 + by * 3) as f32;
+        let flicker: f32 = 1.0
+            + (anim_time * 5.2 + phase).sin() * 0.045
+            + (anim_time * 11.7 + phase * 1.7).cos() * 0.025;
         let (col, range, intensity): ([f32; 3], f32, f32) = match block {
-            BlockId::Lantern => ([1.0, 0.72, 0.28], 22.0, 12.5 * flicker),
-            BlockId::Glowstone => ([1.0, 0.88, 0.54], 24.0, 13.5),
-            BlockId::Lava => ([1.0, 0.34, 0.08], 16.0, 8.5 * flicker),
-            BlockId::Amethyst => ([0.62, 0.28, 0.96], 10.0, 3.8),
+            BlockId::Lantern => ([1.0, 0.76, 0.36], 24.0, 18.5 * flicker),
+            BlockId::Torch => ([1.0, 0.72, 0.30], 20.0, 14.5 * flicker),
+            BlockId::LitFurnace => ([1.0, 0.58, 0.20], 17.0, 11.5 * flicker),
+            BlockId::Glowstone => ([1.0, 0.90, 0.58], 24.0, 16.0),
+            BlockId::Lava => ([1.0, 0.36, 0.08], 16.0, 9.0 * flicker),
+            BlockId::Amethyst => ([0.62, 0.30, 0.94], 10.0, 3.6),
+            BlockId::RedstoneOre => ([0.92, 0.18, 0.16], 7.0, 2.2),
             _ => continue,
         };
         candidates.push((d2, [cx, cy, cz], col, range, intensity));
@@ -175,9 +302,11 @@ pub(crate) fn collect_dynamic_lights(
 /// Extracts six normalized Gribb-Hartmann frustum planes from a column-major view-projection matrix.
 ///
 /// # Arguments
+///
 /// - `&[f32; 16]` - Column-major view-projection matrix.
 ///
 /// # Returns
+///
 /// - `[[f32; 4]; 6]` - Normalized frustum planes (Left, Right, Bottom, Top, Near, Far).
 pub(crate) fn extract_frustum_planes(vp: &[f32; 16]) -> [[f32; 4]; 6] {
     let r0: [f32; 4] = [vp[0], vp[4], vp[8], vp[12]];
@@ -197,9 +326,11 @@ pub(crate) fn extract_frustum_planes(vp: &[f32; 16]) -> [[f32; 4]; 6] {
 /// Normalizes a frustum plane equation `ax + by + cz + d = 0`.
 ///
 /// # Arguments
+///
 /// - `[f32; 4]` - Unnormalized plane coefficients.
 ///
 /// # Returns
+///
 /// - `[f32; 4]` - Unit-normal plane coefficients.
 fn normalize_plane4(p: [f32; 4]) -> [f32; 4] {
     let len: f32 = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
@@ -210,35 +341,50 @@ fn normalize_plane4(p: [f32; 4]) -> [f32; 4] {
     }
 }
 
-/// Tests whether a square `span_chunks x span_chunks` super-region AABB intersects the view frustum.
+/// Tests whether an axis-aligned bounding box intersects or lies inside all six frustum planes.
 ///
 /// # Arguments
-/// - `ChunkCoord` - Minimum chunk coordinate of the region.
-/// - `i32` - Number of chunks per horizontal side of the region.
+///
+/// - `[f32; 3]` - Box minimum corner `(min_x, min_y, min_z)`.
+/// - `[f32; 3]` - Box maximum corner `(max_x, max_y, max_z)`.
 /// - `&[[f32; 4]; 6]` - Six normalized frustum planes.
 ///
 /// # Returns
-/// - `bool` - `true` when the region intersects or lies inside the view frustum.
+///
+/// - `bool` - `true` if the AABB is potentially visible.
+pub(crate) fn aabb_in_frustum(min: [f32; 3], max: [f32; 3], planes: &[[f32; 4]; 6]) -> bool {
+    for p in planes {
+        let px: f32 = if p[0] >= 0.0 { max[0] } else { min[0] };
+        let py: f32 = if p[1] >= 0.0 { max[1] } else { min[1] };
+        let pz: f32 = if p[2] >= 0.0 { max[2] } else { min[2] };
+        if p[0] * px + p[1] * py + p[2] * pz + p[3] < -0.5 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Tests whether a super-region of `span_chunks x span_chunks` chunks intersects the camera frustum.
+///
+/// # Arguments
+///
+/// - `ChunkCoord` - Origin chunk grid coordinate of the super-region.
+/// - `i32` - Number of chunks per horizontal axis in the super-region.
+/// - `&[[f32; 4]; 6]` - Six normalized frustum planes.
+///
+/// # Returns
+///
+/// - `bool` - `true` if the super-region is potentially visible.
 pub(crate) fn region_in_frustum(
     coord: ChunkCoord,
     span_chunks: i32,
     planes: &[[f32; 4]; 6],
 ) -> bool {
     let (ox, oz): (i32, i32) = coord.world_origin();
-    let span_blocks: i32 = CHUNK_SIZE as i32 * span_chunks.max(1);
-    let min_x: f32 = ox as f32;
-    let max_x: f32 = (ox + span_blocks) as f32;
-    let min_y: f32 = 0.0;
-    let max_y: f32 = CHUNK_HEIGHT as f32;
-    let min_z: f32 = oz as f32;
-    let max_z: f32 = (oz + span_blocks) as f32;
-    for p in planes {
-        let px: f32 = if p[0] >= 0.0 { max_x } else { min_x };
-        let py: f32 = if p[1] >= 0.0 { max_y } else { min_y };
-        let pz: f32 = if p[2] >= 0.0 { max_z } else { min_z };
-        if p[0] * px + p[1] * py + p[2] * pz + p[3] < 0.0 {
-            return false;
-        }
-    }
-    true
+    let span: f32 = (CHUNK_SIZE as i32 * span_chunks) as f32;
+    aabb_in_frustum(
+        [ox as f32, 0.0, oz as f32],
+        [ox as f32 + span, CHUNK_HEIGHT as f32, oz as f32 + span],
+        planes,
+    )
 }

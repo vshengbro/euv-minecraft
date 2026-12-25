@@ -735,7 +735,7 @@ impl WorldPhysics {
         let mut cy: i32 = start_y;
         while cy < 126 {
             let b: BlockId = world.get_block(x, cy, z);
-            if b == BlockId::Sand && !world.is_solid(x, cy - 1, z) {
+            if b.is_gravity() && !world.is_solid(x, cy - 1, z) {
                 world.set_block(x, cy, z, BlockId::Air);
                 self.get_mut_falling_blocks()
                     .push(FallingBlock::new(b, x, cy as f32, z, 0.0));

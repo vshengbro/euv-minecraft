@@ -1,11 +1,11 @@
 use super::*;
 
-/// Seamless per-material texture resolution (`512x512` per block face).
-pub const PBR_TEX_SIZE: usize = 512;
+/// Seamless per-material texture resolution (`256x256` per block face).
+pub const PBR_TEX_SIZE: usize = 256;
 /// Total number of dedicated PBR block materials.
-pub const MATERIAL_COUNT: usize = 29;
+pub const MATERIAL_COUNT: usize = 55;
 
-/// Ordered list of all 29 dedicated PBR materials.
+/// Ordered list of all dedicated PBR materials.
 pub(crate) const ALL_MATERIALS: [MaterialId; MATERIAL_COUNT] = [
     MaterialId::GrassTop,
     MaterialId::GrassSide,
@@ -36,4 +36,30 @@ pub(crate) const ALL_MATERIALS: [MaterialId; MATERIAL_COUNT] = [
     MaterialId::Glass,
     MaterialId::Ice,
     MaterialId::Tnt,
+    MaterialId::CoalOre,
+    MaterialId::IronOre,
+    MaterialId::RedstoneOre,
+    MaterialId::LapisOre,
+    MaterialId::BirchBark,
+    MaterialId::BirchPlanks,
+    MaterialId::BirchLeaves,
+    MaterialId::SpruceBark,
+    MaterialId::SprucePlanks,
+    MaterialId::SpruceLeaves,
+    MaterialId::Gravel,
+    MaterialId::Sandstone,
+    MaterialId::Clay,
+    MaterialId::Torch,
+    MaterialId::CraftingTop,
+    MaterialId::CraftingSide,
+    MaterialId::FurnaceFront,
+    MaterialId::FurnaceLitFront,
+    MaterialId::FurnaceSide,
+    MaterialId::ChestFront,
+    MaterialId::ChestSide,
+    MaterialId::BedTop,
+    MaterialId::BedSide,
+    MaterialId::TallGrass,
+    MaterialId::Poppy,
+    MaterialId::Dandelion,
 ];

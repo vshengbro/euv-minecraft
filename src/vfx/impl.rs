@@ -260,29 +260,67 @@ impl VfxSystem {
         list.push(p);
     }
 
-    /// Advances all active particles and spawns ambient rain or drifting cherry blossom petals.
+    /// Spawns warm drifting ember sparks above torches, lanterns, or active furnaces.
+    ///
+    /// # Arguments
+    ///
+    /// - `[f32; 3]` - World-space emitter origin.
+    pub fn spawn_torch_ember(&mut self, pos: [f32; 3]) {
+        let vx: f32 = (self.rand01() - 0.5) * 0.45;
+        let vy: f32 = 0.55 + self.rand01() * 0.65;
+        let vz: f32 = (self.rand01() - 0.5) * 0.45;
+        let life: f32 = 0.55 + self.rand01() * 0.45;
+        self.push(Particle::new(
+            pos,
+            [vx, vy, vz],
+            [255, 188, 72],
+            0.055,
+            0.0,
+            life,
+            -0.3,
+        ));
+    }
+
+    /// Advances all active particles and spawns ambient rain, snowflakes, or drifting cherry petals.
     ///
     /// # Arguments
     ///
     /// - `f32` - Frame delta time in seconds.
     /// - `[f32; 3]` - Current player position for ambient spawn radius.
-    /// - `bool` - Whether rain streaks should be emitted.
+    /// - `bool` - Whether precipitation (rain or snow) is active.
     /// - `BiomeId` - Active biome around the player.
     pub fn update(&mut self, dt: f32, player_pos: [f32; 3], raining: bool, biome: BiomeId) {
         if raining {
-            for _ in 0..5 {
+            let cold_snow: bool = matches!(biome, BiomeId::SnowyPeaks | BiomeId::Taiga);
+            let count: usize = if cold_snow { 4 } else { 5 };
+            for _ in 0..count {
                 let rx: f32 = player_pos[0] + (self.rand01() - 0.5) * 26.0;
                 let ry: f32 = player_pos[1] + 9.0 + self.rand01() * 6.0;
                 let rz: f32 = player_pos[2] + (self.rand01() - 0.5) * 26.0;
-                self.push(Particle::new(
-                    [rx, ry, rz],
-                    [-0.8, -18.0, -0.4],
-                    [176, 206, 238],
-                    0.05,
-                    0.0,
-                    0.85,
-                    0.0,
-                ));
+                if cold_snow {
+                    let wx: f32 = (self.rand01() - 0.5) * 1.4;
+                    let wy: f32 = -2.2 - self.rand01() * 1.1;
+                    let wz: f32 = (self.rand01() - 0.5) * 1.4;
+                    self.push(Particle::new(
+                        [rx, ry, rz],
+                        [wx, wy, wz],
+                        [242, 248, 255],
+                        0.075,
+                        0.0,
+                        3.2,
+                        0.0,
+                    ));
+                } else {
+                    self.push(Particle::new(
+                        [rx, ry, rz],
+                        [-0.8, -18.0, -0.4],
+                        [176, 206, 238],
+                        0.05,
+                        0.0,
+                        0.85,
+                        0.0,
+                    ));
+                }
             }
         } else if (biome == BiomeId::CherryGrove || biome == BiomeId::Plains)
             && self.rand01() < 0.45

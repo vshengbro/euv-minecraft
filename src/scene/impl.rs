@@ -36,28 +36,37 @@ impl MinecraftScene {
         } else {
             10
         };
-        let mut world: InfiniteWorld = InfiniteWorld::new(WORLD_SEED, preload_r);
+        let storage: PersistentWorldStore = if headless {
+            PersistentWorldStore::in_memory()
+        } else {
+            PersistentWorldStore::platform_default()
+        };
+        let saved_settings: GameSettings = storage.load_settings();
+        let cached_worlds: Vec<WorldMeta> = storage.list_worlds();
+        let active_world: WorldMeta = cached_worlds.first().cloned().unwrap_or_else(|| WorldMeta {
+            id: DEFAULT_WORLD_ID.to_string(),
+            name: DEFAULT_WORLD_NAME_ZH.to_string(),
+            seed: WORLD_SEED,
+            mode: GameMode::Survival,
+            gen_type: WorldGenType::Normal,
+            playtime_secs: 0,
+            hardcore_dead: false,
+            modified_blocks: 0,
+        });
+        let mut world: InfiniteWorld = InfiniteWorld::new_with_gen(
+            active_world.get_seed(),
+            active_world.get_gen_type(),
+            preload_r,
+        );
         if !headless && (mobile_preview || is_mobile_os) {
             world.set_render_radius(5);
+        } else if !headless {
+            world.set_render_radius(saved_settings.get_render_radius().clamp(4, 28));
         }
         let spawn: [f32; 3] = world.spawn_position();
-        let mut mobs: MobSystem = MobSystem::new(WORLD_SEED);
+        let mut mobs: MobSystem = MobSystem::new(active_world.get_seed());
         mobs.populate_initial(&world, spawn);
-        let hotbar_pages: [[HotbarItem; 9]; 3] = HOTBAR_PAGES;
-        let mut hotbar_counts: [[u16; 9]; 3] = [[0; 9]; 3];
-        for (pi, page) in hotbar_pages.iter().enumerate() {
-            for (si, &item) in page.iter().enumerate() {
-                hotbar_counts[pi][si] = if item.max_stack() == 1 { 1 } else { 32 };
-            }
-        }
-        let hotbar_icons: Vec<Vec<ImageBuffer>> = hotbar_pages
-            .iter()
-            .map(|page: &[HotbarItem; 9]| {
-                page.iter()
-                    .map(|&item: &HotbarItem| build_item_icon(item))
-                    .collect()
-            })
-            .collect();
+        let inventory: PlayerInventory = PlayerInventory::starter_creative();
         let inventory_ui: InventoryUi = InventoryUi::new(build_item_icon);
         let gpu_renderer: GpuVoxelRenderer = GpuVoxelRenderer::new(headless);
         let headless_pool: Option<RenderBufferPool> = if headless {
@@ -70,16 +79,23 @@ impl MinecraftScene {
         let touch_mode: TouchControlMode = if mobile_preview {
             TouchControlMode::Enabled
         } else {
-            TouchControlMode::Auto
+            TouchControlMode::decode_u8(saved_settings.get_touch_mode_raw())
         };
         let (init_w, init_h): (f32, f32) = if mobile_preview {
             (844.0, 390.0)
         } else {
             (1280.0, 720.0)
         };
+        let base_fov: f32 = saved_settings.get_fov_deg().clamp(55.0, 105.0);
+        let audio: SpatialAudio = SpatialAudio::create(headless);
+        let audio_muted: bool = saved_settings.get_audio_muted();
+        if audio_muted {
+            let _: bool = audio.toggle_mute();
+        }
         Self {
             world,
             headless_pool,
+            headless,
             headless_fence: 0,
             pos: spawn,
             vel: [0.0; 3],
@@ -92,8 +108,10 @@ impl MinecraftScene {
             is_sprinting: false,
             fly_mode: false,
             mode: GameMode::Creative,
+            hardcore_dead: false,
             health: 20.0,
             hunger: 20.0,
+            saturation: 5.0,
             oxygen: 10.0,
             xp_progress: 0.0,
             xp_level: 0,
@@ -107,17 +125,22 @@ impl MinecraftScene {
             landing_dip: 0.0,
             camera_punch: 0.0,
             swing_t: 0.0,
+            equip_t: 0.0,
             coyote_timer: 0.0,
             jump_buffer_timer: 0.0,
-            current_fov: 70.0,
+            base_fov_deg: base_fov,
+            current_fov: base_fov,
             sprint_dust_timer: 0.0,
             mining_chip_timer: 0.0,
-            hotbar_pages,
-            hotbar_counts,
-            hotbar_icons,
-            hotbar_page: 0,
-            selected_slot: 0,
-            offhand_item: None,
+            inventory,
+            block_entities: BlockEntityStore::default(),
+            storage,
+            active_world,
+            cached_worlds,
+            selected_world_idx: 0,
+            world_draft: WorldCreateDraft::new_default(WORLD_SEED),
+            autosave_timer: AUTOSAVE_INTERVAL_SECS,
+            playtime_accum: 0.0,
             target_hit: None,
             mining_block: None,
             mining_progress: 0.0,
@@ -140,17 +163,21 @@ impl MinecraftScene {
             inventory_ui,
             command_bar: CommandBar::new(),
             mouse_lock: MouseLock::create(headless),
-            audio: SpatialAudio::create(headless),
-            time_of_day: 0.06,
+            audio,
+            time_of_day: 0.185,
             anim_time: 0.0,
             ambient_timer: 5.0,
-            raining: false,
+            weather: WeatherKind::Clear,
+            lightning_flash: 0.0,
+            thunder_timer: 11.0,
+            shader_preset: saved_settings.get_shader_preset(),
+            minimap_enabled: saved_settings.get_minimap_enabled(),
             show_hud: true,
             show_f3: false,
             ui_screen: UiScreen::MainMenu,
             menu_return_screen: UiScreen::MainMenu,
-            mouse_sens_scale: 1.0,
-            audio_muted: false,
+            mouse_sens_scale: saved_settings.get_mouse_sens_scale().clamp(0.4, 2.5),
+            audio_muted,
             bow_charge: 0.0,
             bow_drawing: false,
             last_pointer: Point::new(0.0, 0.0),
@@ -191,66 +218,279 @@ impl MinecraftScene {
     /// - `f32` - Sanitized top inset clamped to avoid compressing playable space.
     pub fn effective_safe_top(&self, vp_w: f32, vp_h: f32) -> f32 {
         let live: f32 = self
-            .safe_area_signal
-            .as_ref()
-            .map(|sig: &Signal<SafeAreaInsets>| sig.get_untracked().get_top())
+            .try_get_safe_area_signal()
+            .map(|sig: Signal<SafeAreaInsets>| sig.get_untracked().get_top())
             .filter(|v: &f32| v.is_finite() && *v > 0.0)
             .unwrap_or(0.0);
         resolve_safe_top_inset(live, vp_w, vp_h, self.is_touch_active())
     }
 
-    /// Returns the currently selected hotbar item.
+    /// Persists the current graphics, FOV, sensitivity, audio, shader, and touch settings.
+    fn persist_settings(&self) {
+        let gs: GameSettings = GameSettings {
+            render_radius: self.get_world().get_render_radius(),
+            fov_deg: self.get_base_fov_deg(),
+            mouse_sens_scale: self.get_mouse_sens_scale(),
+            audio_muted: self.get_audio_muted(),
+            shader_preset: self.get_shader_preset(),
+            minimap_enabled: self.get_minimap_enabled(),
+            touch_mode_raw: self.get_touch_mode().encode_u8(),
+        };
+        let _: Result<(), StorageError> = self.get_storage().save_settings(&gs);
+    }
+
+    /// Captures the full active world state into a serializable [`WorldSaveSnapshot`].
     ///
     /// # Returns
     ///
-    /// - `HotbarItem` - Active hotbar item.
-    fn selected_item(&self) -> HotbarItem {
-        self.get_hotbar_pages()[self.get_hotbar_page() % 3][self.get_selected_slot() % 9]
+    /// - `WorldSaveSnapshot` - Complete atomic snapshot ready for persistence.
+    fn build_world_snapshot(&self) -> WorldSaveSnapshot {
+        let raw_deltas: Vec<([i32; 3], BlockId, u8)> = self.get_world().export_deltas();
+        let deltas: Vec<BlockDelta> = raw_deltas
+            .into_iter()
+            .map(|(p, b, lvl): ([i32; 3], BlockId, u8)| BlockDelta::new(p[0], p[1], p[2], b, lvl))
+            .collect();
+        let mut meta: WorldMeta = self.get_active_world().clone();
+        meta.set_mode(self.get_mode());
+        meta.set_hardcore_dead(self.get_hardcore_dead());
+        meta.set_modified_blocks(deltas.len() as u32);
+        meta.set_playtime_secs(
+            meta.get_playtime_secs()
+                .saturating_add(self.get_playtime_accum().floor() as u64),
+        );
+        WorldSaveSnapshot {
+            meta,
+            player_pos: self.get_pos(),
+            yaw: self.get_yaw(),
+            pitch: self.get_pitch(),
+            health: self.get_health(),
+            hunger: self.get_hunger(),
+            saturation: self.get_saturation(),
+            oxygen: self.get_oxygen(),
+            xp_level: self.get_xp_level(),
+            xp_progress: self.get_xp_progress(),
+            fly_mode: self.get_fly_mode(),
+            time_of_day: self.get_time_of_day(),
+            weather: self.get_weather(),
+            custom_spawn: self.get_custom_spawn(),
+            inventory: self.get_inventory().clone(),
+            entities: self.get_block_entities().clone(),
+            deltas,
+            blocks_broken: self.get_blocks_broken(),
+            blocks_placed: self.get_blocks_placed(),
+            items_crafted: self.get_items_crafted(),
+            mobs_slain: self.get_mobs_slain(),
+            treasures_found: self.get_treasures_found(),
+            quests_completed: self.get_quests_completed(),
+        }
     }
 
-    /// Returns a cloned icon for the currently selected hotbar item.
-    ///
-    /// # Returns
-    ///
-    /// - `ImageBuffer` - Selected item icon buffer.
-    fn selected_icon(&self) -> ImageBuffer {
-        self.get_hotbar_icons()[self.get_hotbar_page() % 3][self.get_selected_slot() % 9].clone()
-    }
-
-    /// Replaces the currently selected hotbar slot with a new item and regenerates its icon.
+    /// Saves the active world snapshot atomically and refreshes the cached world catalog.
     ///
     /// # Arguments
     ///
-    /// - `HotbarItem` - New item to equip in the active slot.
-    fn set_selected_item(&mut self, item: HotbarItem) {
-        let p: usize = self.get_hotbar_page() % 3;
-        let s: usize = self.get_selected_slot() % 9;
-        let mut pages: [[HotbarItem; 9]; 3] = self.get_hotbar_pages();
-        pages[p][s] = item;
-        self.set_hotbar_pages(pages);
-        self.get_mut_hotbar_icons()[p][s] = build_item_icon(item);
+    /// - `bool` - Whether to display a confirmation toast banner.
+    fn save_active_world(&mut self, show_toast: bool) {
+        self.get_mut_inventory().return_cursor_to_inventory();
+        let snap: WorldSaveSnapshot = self.build_world_snapshot();
+        let res: Result<(), StorageError> = self.get_storage().save_world(&snap);
+        self.set_playtime_accum(0.0);
+        self.set_autosave_timer(AUTOSAVE_INTERVAL_SECS);
+        if res.is_ok() {
+            self.set_active_world(snap.get_meta().clone());
+            self.set_cached_worlds(self.get_storage().list_worlds());
+            if show_toast {
+                self.get_mut_command_bar().show_toast(TOAST_WORLD_SAVED_ZH);
+            }
+        } else if show_toast {
+            self.get_mut_command_bar()
+                .show_toast(TOAST_WORLD_SAVE_ERR_ZH);
+        }
     }
 
-    /// Returns the item stack count stored in the currently selected hotbar slot.
-    ///
-    /// # Returns
-    ///
-    /// - `u16` - Stack count for the active slot.
-    fn selected_count(&self) -> u16 {
-        self.get_hotbar_counts()[self.get_hotbar_page() % 3][self.get_selected_slot() % 9]
-    }
-
-    /// Sets the item stack count stored in the currently selected hotbar slot.
+    /// Loads an existing persisted world snapshot or starts a fresh world from `meta`.
     ///
     /// # Arguments
     ///
-    /// - `u16` - New stack count.
-    fn set_selected_count(&mut self, count: u16) {
-        let p: usize = self.get_hotbar_page() % 3;
-        let s: usize = self.get_selected_slot() % 9;
-        let mut counts: [[u16; 9]; 3] = self.get_hotbar_counts();
-        counts[p][s] = count;
-        self.set_hotbar_counts(counts);
+    /// - `WorldMeta` - Metadata of the world to open.
+    /// - `Option<GameMode>` - Optional quick-play mode override.
+    fn load_or_start_world(&mut self, meta: WorldMeta, force_mode: Option<GameMode>) {
+        let preload_r: i32 = if self.get_headless() {
+            1
+        } else if self.is_touch_active() {
+            2
+        } else if cfg!(target_arch = "wasm32") {
+            5
+        } else {
+            8
+        };
+        let keep_radius: i32 = self.get_world().get_render_radius();
+        let mut world: InfiniteWorld =
+            InfiniteWorld::new_with_gen(meta.get_seed(), meta.get_gen_type(), preload_r);
+        world.set_render_radius(keep_radius);
+        let loaded_opt: Option<WorldSaveSnapshot> =
+            self.get_storage().load_world(meta.get_id()).ok();
+        let effective_mode: GameMode = force_mode.unwrap_or(meta.get_mode());
+        let mut mobs: MobSystem = MobSystem::new(meta.get_seed());
+        self.get_mut_gpu_renderer().clear_world_meshes();
+        self.set_ballistics(BallisticsSystem::new());
+        self.set_world_physics(WorldPhysics::new());
+        self.set_fluid_sim(FluidSimulator::new());
+        self.set_vfx(VfxSystem::new());
+        self.get_mut_inventory_ui().close();
+        self.set_mining_block(None);
+        self.set_mining_progress(0.0);
+        if let Some(snap) = loaded_opt {
+            let delta_tuples: Vec<([i32; 3], BlockId, u8)> = snap
+                .get_deltas()
+                .iter()
+                .map(|d: &BlockDelta| {
+                    (
+                        [d.get_x(), d.get_y(), d.get_z()],
+                        d.get_block(),
+                        d.get_fluid_level(),
+                    )
+                })
+                .collect();
+            world.apply_deltas(&delta_tuples);
+            let ppos: [f32; 3] = snap.get_player_pos();
+            mobs.populate_initial(&world, ppos);
+            let dead_hc: bool = snap.get_meta().get_hardcore_dead();
+            let final_mode: GameMode = if dead_hc {
+                GameMode::Spectator
+            } else {
+                force_mode.unwrap_or(snap.get_meta().get_mode())
+            };
+            self.set_world(world);
+            self.set_mobs(mobs);
+            self.set_active_world(snap.get_meta().clone());
+            self.set_pos(ppos);
+            self.set_vel([0.0; 3]);
+            self.set_yaw(snap.get_yaw());
+            self.set_pitch(snap.get_pitch());
+            self.set_mode(final_mode);
+            self.set_hardcore_dead(dead_hc);
+            self.set_health(snap.get_health().clamp(1.0, 20.0));
+            self.set_hunger(snap.get_hunger().clamp(0.0, 20.0));
+            self.set_saturation(snap.get_saturation().clamp(0.0, 20.0));
+            self.set_oxygen(snap.get_oxygen().clamp(0.0, 10.0));
+            self.set_xp_level(snap.get_xp_level());
+            self.set_xp_progress(snap.get_xp_progress().clamp(0.0, 1.0));
+            self.set_fly_mode(dead_hc || final_mode.can_fly_free() && snap.get_fly_mode());
+            self.set_time_of_day(snap.get_time_of_day().rem_euclid(1.0));
+            self.set_weather(snap.get_weather());
+            self.set_custom_spawn(snap.get_custom_spawn());
+            self.set_inventory(snap.get_inventory().clone());
+            self.set_block_entities(snap.get_entities().clone());
+            self.set_blocks_broken(snap.get_blocks_broken());
+            self.set_blocks_placed(snap.get_blocks_placed());
+            self.set_items_crafted(snap.get_items_crafted());
+            self.set_mobs_slain(snap.get_mobs_slain());
+            self.set_treasures_found(snap.get_treasures_found());
+            self.set_quests_completed(snap.get_quests_completed());
+            if dead_hc {
+                self.get_mut_command_bar()
+                    .show_toast(TOAST_HARDCORE_LOCKED_ZH);
+            } else {
+                self.get_mut_command_bar()
+                    .show_toast(format!("已载入存档: {}", meta.get_name()));
+            }
+        } else {
+            let spawn: [f32; 3] = world.spawn_position();
+            mobs.populate_initial(&world, spawn);
+            let starter_inv: PlayerInventory = match effective_mode {
+                GameMode::Creative | GameMode::Spectator => PlayerInventory::starter_creative(),
+                GameMode::Survival | GameMode::Hardcore => PlayerInventory::starter_survival(),
+            };
+            self.set_world(world);
+            self.set_mobs(mobs);
+            self.set_active_world(meta.clone());
+            self.set_pos(spawn);
+            self.set_vel([0.0; 3]);
+            self.set_yaw(PI);
+            self.set_pitch(-0.05);
+            self.set_mode(effective_mode);
+            self.set_hardcore_dead(false);
+            self.set_health(20.0);
+            self.set_hunger(20.0);
+            self.set_saturation(5.0);
+            self.set_oxygen(10.0);
+            self.set_xp_level(0);
+            self.set_xp_progress(0.0);
+            self.set_fly_mode(effective_mode == GameMode::Spectator);
+            self.set_time_of_day(0.185);
+            self.set_weather(WeatherKind::Clear);
+            self.set_custom_spawn(None);
+            self.set_inventory(starter_inv);
+            self.set_block_entities(BlockEntityStore::default());
+            self.set_blocks_broken(0);
+            self.set_blocks_placed(0);
+            self.set_items_crafted(0);
+            self.set_mobs_slain(0);
+            self.set_treasures_found(0);
+            self.set_quests_completed(0);
+            let toast_msg: &str = match effective_mode {
+                GameMode::Creative => TOAST_CREATIVE_ZH,
+                GameMode::Survival => TOAST_SURVIVAL_ZH,
+                GameMode::Hardcore => TOAST_HARDCORE_ZH,
+                GameMode::Spectator => TOAST_SPECTATOR_ZH,
+            };
+            self.get_mut_command_bar().show_toast(toast_msg);
+        }
+        self.set_playtime_accum(0.0);
+        self.set_autosave_timer(AUTOSAVE_INTERVAL_SECS);
+        self.set_ui_screen(UiScreen::Playing);
+        self.get_mut_touch_ctrl().reset();
+        if !self.is_touch_active() {
+            self.get_mut_mouse_lock().lock();
+        }
+    }
+
+    /// Returns the currently selected hotbar stack if non-empty.
+    ///
+    /// # Returns
+    ///
+    /// - `Option<ItemStack>` - Active hotbar stack.
+    fn selected_stack(&self) -> Option<ItemStack> {
+        self.get_inventory().selected_stack()
+    }
+
+    /// Returns the currently held item or a bare-hand stick fallback for speed/damage queries.
+    ///
+    /// # Returns
+    ///
+    /// - `HotbarItem` - Active held item or bare-hand equivalent.
+    fn held_item_or_hand(&self) -> HotbarItem {
+        self.selected_stack()
+            .map_or(HotbarItem::Stick, |s: ItemStack| s.get_item())
+    }
+
+    /// Replaces the currently selected hotbar slot with a full-durability stack of `item`.
+    ///
+    /// # Arguments
+    ///
+    /// - `HotbarItem` - Item to equip into the selected hotbar slot.
+    /// - `u16` - Stack count to assign.
+    fn set_selected_slot_item(&mut self, item: HotbarItem, count: u16) {
+        let idx: usize = self.get_inventory().get_selected_hotbar() % HOTBAR_SLOTS;
+        self.get_mut_inventory().get_mut_slots()[idx] = Some(ItemStack::new_full(item, count));
+        self.set_equip_t(1.0);
+    }
+
+    /// Consumes one item from the currently selected hotbar slot in resource-consuming modes.
+    fn consume_selected_one(&mut self) {
+        if !self.get_mode().is_survival_like() {
+            return;
+        }
+        let idx: usize = self.get_inventory().get_selected_hotbar() % HOTBAR_SLOTS;
+        if let Some(mut stack) = self.get_inventory().get_slots()[idx] {
+            if stack.get_count() <= 1 {
+                self.get_mut_inventory().get_mut_slots()[idx] = None;
+            } else {
+                stack.set_count(stack.get_count() - 1);
+                self.get_mut_inventory().get_mut_slots()[idx] = Some(stack);
+            }
+        }
     }
 
     /// Adds experience progress and advances the player XP level when crossing 1.0.
@@ -269,7 +509,7 @@ impl MinecraftScene {
         }
     }
 
-    /// Collects items into matching or empty hotbar slots up to stack limits.
+    /// Collects `amount` units of `item` into the 36-slot inventory and returns how many were added.
     ///
     /// # Arguments
     ///
@@ -278,131 +518,80 @@ impl MinecraftScene {
     ///
     /// # Returns
     ///
-    /// - `u16` - Total quantity actually added to the hotbar.
+    /// - `u16` - Total quantity actually inserted.
     fn collect_item(&mut self, item: HotbarItem, amount: u16) -> u16 {
-        let max_s: u16 = item.max_stack();
-        let mut pages: [[HotbarItem; 9]; 3] = self.get_hotbar_pages();
-        let mut counts: [[u16; 9]; 3] = self.get_hotbar_counts();
-        let mut remaining: u16 = amount;
-        for (pi, page) in pages.iter().enumerate() {
-            for (si, &slot_item) in page.iter().enumerate() {
-                if slot_item == item && counts[pi][si] < max_s && remaining > 0 {
-                    let add: u16 = (max_s - counts[pi][si]).min(remaining);
-                    counts[pi][si] += add;
-                    remaining -= add;
-                }
-            }
-        }
-        if remaining > 0 {
-            'outer: for (pi, page) in pages.iter_mut().enumerate() {
-                for (si, slot_item) in page.iter_mut().enumerate() {
-                    if counts[pi][si] == 0 {
-                        let add: u16 = max_s.min(remaining);
-                        *slot_item = item;
-                        counts[pi][si] = add;
-                        self.get_mut_hotbar_icons()[pi][si] = build_item_icon(item);
-                        remaining -= add;
-                        if remaining == 0 {
-                            break 'outer;
-                        }
-                    }
-                }
-            }
-        }
-        self.set_hotbar_pages(pages);
-        self.set_hotbar_counts(counts);
-        amount.saturating_sub(remaining)
+        let leftover: u16 = self.get_mut_inventory().add_item(item, amount);
+        amount.saturating_sub(leftover)
     }
 
-    /// Counts the total quantity of an item across all three hotbar pages.
+    /// Applies player damage with armor reduction, armor durability wear, and Hardcore permadeath handling.
     ///
     /// # Arguments
     ///
-    /// - `HotbarItem` - Item kind to count.
-    ///
-    /// # Returns
-    ///
-    /// - `u16` - Total count available.
-    fn count_item(&self, item: HotbarItem) -> u16 {
-        let pages: [[HotbarItem; 9]; 3] = self.get_hotbar_pages();
-        let counts: [[u16; 9]; 3] = self.get_hotbar_counts();
-        let mut total: u16 = 0;
-        for (pi, page) in pages.iter().enumerate() {
-            for (si, &slot_item) in page.iter().enumerate() {
-                if slot_item == item {
-                    total = total.saturating_add(counts[pi][si]);
-                }
+    /// - `f32` - Incoming raw damage points.
+    /// - `&str` - Localized death/respawn toast message.
+    /// - `bool` - Whether this damage source bypasses armor (e.g. drowning/starvation).
+    fn apply_player_damage(&mut self, raw_dmg: f32, death_toast: &str, ignore_armor: bool) {
+        if !self.get_mode().is_survival_like() || raw_dmg <= 0.0 {
+            return;
+        }
+        let mult: f32 = if ignore_armor {
+            1.0
+        } else {
+            self.get_inventory().armor_damage_multiplier()
+        };
+        let final_dmg: f32 = (raw_dmg * mult).max(0.5);
+        if !ignore_armor && self.get_inventory().total_armor_points() > 0.1 {
+            self.get_mut_inventory().damage_armor(1);
+        }
+        let hp: f32 = (self.get_health() - final_dmg).max(0.0);
+        self.set_health(hp);
+        self.set_hurt_flash(1.0);
+        self.get_mut_audio().play(SoundEvent::Hurt);
+        if hp <= 0.0 {
+            if self.get_mode().is_hardcore() {
+                self.set_hardcore_dead(true);
+                self.set_mode(GameMode::Spectator);
+                self.set_fly_mode(true);
+                self.set_health(20.0);
+                self.set_burn_timer(0.0);
+                self.set_drown_timer(0.0);
+                self.set_starve_timer(0.0);
+                self.save_active_world(false);
+                self.get_mut_command_bar()
+                    .show_toast(TOAST_HARDCORE_DEATH_ZH);
+            } else {
+                self.respawn_player(death_toast);
             }
         }
-        total
     }
 
-    /// Consumes a required quantity of an item across all hotbar slots.
+    /// Executes a quick recipe book craft from the open inventory or crafting table modal.
     ///
     /// # Arguments
     ///
-    /// - `HotbarItem` - Item kind to consume.
-    /// - `u16` - Required quantity.
-    ///
-    /// # Returns
-    ///
-    /// - `bool` - `true` when enough items existed and were deducted.
-    fn consume_item(&mut self, item: HotbarItem, need: u16) -> bool {
-        if self.count_item(item) < need {
-            return false;
-        }
-        let pages: [[HotbarItem; 9]; 3] = self.get_hotbar_pages();
-        let mut counts: [[u16; 9]; 3] = self.get_hotbar_counts();
-        let mut rem: u16 = need;
-        for (pi, page) in pages.iter().enumerate() {
-            for (si, &slot_item) in page.iter().enumerate() {
-                if slot_item == item && counts[pi][si] > 0 && rem > 0 {
-                    let take_n: u16 = counts[pi][si].min(rem);
-                    counts[pi][si] -= take_n;
-                    rem -= take_n;
-                }
-            }
-        }
-        self.set_hotbar_counts(counts);
-        true
-    }
-
-    /// Executes a quick crafting recipe from the inventory crafting strip.
-    ///
-    /// # Arguments
-    ///
-    /// - `usize` - Index into [`CRAFTING_RECIPES`].
+    /// - `usize` - Index into [`CraftRecipe::all`].
     fn try_craft_recipe(&mut self, recipe_idx: usize) {
-        let Some(recipe) = CRAFTING_RECIPES.get(recipe_idx) else {
+        let Some(recipe) = CraftRecipe::all().get(recipe_idx) else {
             return;
         };
-        let (in_a, cnt_a): (HotbarItem, u16) = recipe.get_input_a();
-        if self.get_mode() == GameMode::Survival {
-            if self.count_item(in_a) < cnt_a {
-                self.get_mut_command_bar()
-                    .show_toast(TOAST_CRAFT_MISSING_ZH);
-                return;
-            }
-            if let Some((in_b, cnt_b)) = recipe.get_input_b()
-                && self.count_item(in_b) < cnt_b
-            {
-                self.get_mut_command_bar()
-                    .show_toast(TOAST_CRAFT_MISSING_ZH);
-                return;
-            }
-            let _: bool = self.consume_item(in_a, cnt_a);
-            if let Some((in_b, cnt_b)) = recipe.get_input_b() {
-                let _: bool = self.consume_item(in_b, cnt_b);
-            }
+        let table_open: bool = matches!(
+            self.get_inventory_ui().get_container(),
+            ContainerScreen::CraftingTable3x3
+        );
+        let creative: bool = !self.get_mode().is_survival_like();
+        if !self
+            .get_mut_inventory()
+            .craft_recipe(recipe_idx, table_open, creative)
+        {
+            self.get_mut_command_bar()
+                .show_toast(TOAST_CRAFT_MISSING_ZH);
+            return;
         }
-        let (out_item, out_cnt): (HotbarItem, u16) = recipe.get_output();
-        let added: u16 = self.collect_item(out_item, out_cnt);
-        if added == 0 {
-            self.set_selected_item(out_item);
-            self.set_selected_count(out_cnt.min(out_item.max_stack()));
-        }
+        let out_item: HotbarItem = recipe.get_output_item();
+        let out_cnt: u16 = recipe.get_output_count();
         self.set_items_crafted(self.get_items_crafted().saturating_add(1));
-        if self.get_mode() == GameMode::Survival {
+        if self.get_mode().is_survival_like() {
             self.add_xp(0.08);
         }
         self.get_mut_command_bar().show_toast(format!(
@@ -412,6 +601,96 @@ impl MinecraftScene {
         ));
         self.get_mut_audio().play(SoundEvent::HotbarClick);
         self.check_quests();
+    }
+
+    /// Applies an interactive slot click (`Left`, `Right`, or `Shift`) against player inventory, chest, or furnace.
+    ///
+    /// # Arguments
+    ///
+    /// - `InventoryAction` - Dispatched container UI click action.
+    fn apply_inventory_action(&mut self, action: InventoryAction) {
+        let container: ContainerScreen = self.get_inventory_ui().get_container();
+        match action {
+            InventoryAction::Equip(chosen) => {
+                let qty: u16 = if !self.get_mode().is_survival_like() {
+                    chosen.max_stack()
+                } else {
+                    1
+                };
+                self.set_selected_slot_item(chosen, qty);
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+            }
+            InventoryAction::Craft(idx) => {
+                self.try_craft_recipe(idx);
+            }
+            InventoryAction::SelectCategory(cat) => {
+                self.get_mut_inventory_ui().set_recipe_category(cat);
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+            }
+            InventoryAction::SlotLeft(slot_ref) => {
+                let mut inv: PlayerInventory = take(self.get_mut_inventory());
+                match container {
+                    ContainerScreen::Chest(pos) => {
+                        let chest: &mut ChestState =
+                            self.get_mut_block_entities().get_or_create_chest(pos);
+                        inv.click_slot_left(slot_ref, Some(chest), None);
+                    }
+                    ContainerScreen::Furnace(pos) => {
+                        let furn: &mut FurnaceState =
+                            self.get_mut_block_entities().get_or_create_furnace(pos);
+                        inv.click_slot_left(slot_ref, None, Some(furn));
+                    }
+                    _ => inv.click_slot_left(slot_ref, None, None),
+                }
+                self.set_inventory(inv);
+                if matches!(slot_ref, ContainerSlotRef::CraftOutput) {
+                    self.set_items_crafted(self.get_items_crafted().saturating_add(1));
+                    self.check_quests();
+                }
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+            }
+            InventoryAction::SlotRight(slot_ref) => {
+                let mut inv: PlayerInventory = take(self.get_mut_inventory());
+                match container {
+                    ContainerScreen::Chest(pos) => {
+                        let chest: &mut ChestState =
+                            self.get_mut_block_entities().get_or_create_chest(pos);
+                        inv.click_slot_right(slot_ref, Some(chest), None);
+                    }
+                    ContainerScreen::Furnace(pos) => {
+                        let furn: &mut FurnaceState =
+                            self.get_mut_block_entities().get_or_create_furnace(pos);
+                        inv.click_slot_right(slot_ref, None, Some(furn));
+                    }
+                    _ => inv.click_slot_right(slot_ref, None, None),
+                }
+                self.set_inventory(inv);
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+            }
+            InventoryAction::SlotShift(slot_ref) => {
+                let mut inv: PlayerInventory = take(self.get_mut_inventory());
+                match container {
+                    ContainerScreen::Chest(pos) => {
+                        let chest: &mut ChestState =
+                            self.get_mut_block_entities().get_or_create_chest(pos);
+                        inv.shift_click_slot(slot_ref, Some(chest), None);
+                    }
+                    ContainerScreen::Furnace(pos) => {
+                        let furn: &mut FurnaceState =
+                            self.get_mut_block_entities().get_or_create_furnace(pos);
+                        inv.shift_click_slot(slot_ref, None, Some(furn));
+                    }
+                    _ => inv.shift_click_slot(slot_ref, None, None),
+                }
+                self.set_inventory(inv);
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+            }
+            InventoryAction::Close => {
+                self.get_mut_inventory().return_cursor_to_inventory();
+                self.get_mut_inventory_ui().close();
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+            }
+        }
     }
 
     /// Returns the active advancement quest label and whether all 6 quests are completed.
@@ -430,7 +709,7 @@ impl MinecraftScene {
             ),
             1 => (
                 format!(
-                    "{QUEST_HEADER_ZH} 2/6: 按E工作台合成 1 次 ({}/1)",
+                    "{QUEST_HEADER_ZH} 2/6: 按E或工作台合成 1 次 ({}/1)",
                     self.get_items_crafted().min(1)
                 ),
                 false,
@@ -488,30 +767,32 @@ impl MinecraftScene {
         let reward_msg: &str = match stage {
             0 => {
                 let _: u16 = self.collect_item(HotbarItem::Apple, 4);
-                "★ 成就达成[初露锋芒]: 奖励 红苹果 x4 + 1级经验"
+                QUEST_REWARD_0_ZH
             }
             1 => {
                 let _: u16 = self.collect_item(HotbarItem::CookedSteak, 4);
-                "★ 成就达成[合成工匠]: 奖励 熟牛排 x4 + 1级经验"
+                QUEST_REWARD_1_ZH
             }
             2 => {
+                let _: u16 = self.collect_item(HotbarItem::Block(BlockId::Torch), 16);
                 let _: u16 = self.collect_item(HotbarItem::WindCharge, 8);
-                "★ 成就达成[遗迹行者]: 奖励 风弹 x8 + 1级经验"
+                QUEST_REWARD_2_ZH
             }
             3 => {
                 let _: u16 = self.collect_item(HotbarItem::Block(BlockId::Lantern), 8);
-                "★ 成就达成[荒野猎手]: 奖励 灯笼 x8 + 1级经验"
+                QUEST_REWARD_3_ZH
             }
             4 => {
-                let _: u16 = self.collect_item(HotbarItem::Block(BlockId::DiamondOre), 4);
+                let _: u16 = self.collect_item(HotbarItem::Diamond, 4);
                 self.add_xp(1.0);
-                "★ 成就达成[秘宝猎人]: 奖励 钻石矿 x4 + 2级经验"
+                QUEST_REWARD_4_ZH
             }
             _ => {
                 self.set_health(20.0);
                 self.set_hunger(20.0);
+                self.set_saturation(10.0);
                 self.add_xp(2.0);
-                "★ 成就达成[建筑大师]: 全状态回复 + 3级经验"
+                QUEST_REWARD_5_ZH
             }
         };
         self.get_mut_command_bar().show_toast(reward_msg);
@@ -600,14 +881,19 @@ impl MinecraftScene {
             return_screen: self.get_menu_return_screen(),
             mode: self.get_mode(),
             render_radius: self.get_world().get_render_radius(),
+            fov_deg: self.get_base_fov_deg(),
+            shader_preset: self.get_shader_preset(),
             mouse_sens_scale: self.get_mouse_sens_scale(),
             muted: self.get_audio_muted(),
-            raining: self.get_raining(),
+            weather: self.get_weather(),
             time_label: self.time_label_zh(),
+            minimap_enabled: self.get_minimap_enabled(),
             touch_mode: self.get_touch_mode(),
             touch_active: self.is_touch_active(),
             fps: self.get_fps(),
             loaded_chunks: self.get_world().loaded_chunk_count(),
+            selected_world_idx: self.get_selected_world_idx(),
+            world_count: self.get_cached_worlds().len(),
         }
     }
 
@@ -620,7 +906,10 @@ impl MinecraftScene {
         let screen: UiScreen = self.get_ui_screen();
         let on_sub_from_main: bool =
             screen != UiScreen::Playing && self.get_menu_return_screen() == UiScreen::MainMenu;
-        screen == UiScreen::MainMenu || on_sub_from_main
+        matches!(
+            screen,
+            UiScreen::MainMenu | UiScreen::WorldSelect | UiScreen::CreateWorld
+        ) || on_sub_from_main
     }
 
     /// Computes the cinematic orbital camera rig circling the Cherry Blossom Mirror Lake.
@@ -648,31 +937,108 @@ impl MinecraftScene {
         )
     }
 
-    /// Executes an interactive button action emitted by the title, pause, or settings menu.
+    /// Executes an interactive button action emitted by the title, world select, pause, or settings menus.
     ///
     /// # Arguments
     ///
     /// - `MenuAction` - Clicked menu action.
     fn apply_menu_action(&mut self, action: MenuAction) {
         match action {
-            MenuAction::StartSurvival => {
-                self.set_mode(GameMode::Survival);
-                self.set_fly_mode(false);
-                self.set_ui_screen(UiScreen::Playing);
-                self.get_mut_touch_ctrl().reset();
-                if !self.is_touch_active() {
-                    self.get_mut_mouse_lock().lock();
+            MenuAction::OpenWorldSelect => {
+                let worlds: Vec<WorldMeta> = self.get_storage().list_worlds();
+                let count: usize = worlds.len();
+                self.set_cached_worlds(worlds);
+                if self.get_selected_world_idx() >= count {
+                    self.set_selected_world_idx(0);
                 }
-                self.get_mut_command_bar().show_toast(TOAST_SURVIVAL_ZH);
+                self.set_menu_return_screen(UiScreen::MainMenu);
+                self.set_ui_screen(UiScreen::WorldSelect);
+            }
+            MenuAction::OpenCreateWorld => {
+                let salt: u32 = (self.get_anim_time() * 1000.0) as u32 ^ WORLD_SEED;
+                let mut draft: WorldCreateDraft = WorldCreateDraft::new_default(WORLD_SEED);
+                draft.randomize_seed(salt);
+                self.set_world_draft(draft);
+                self.set_menu_return_screen(UiScreen::WorldSelect);
+                self.set_ui_screen(UiScreen::CreateWorld);
+            }
+            MenuAction::SelectWorldRow(idx) => {
+                let count: usize = self.get_cached_worlds().len();
+                if idx < count {
+                    self.set_selected_world_idx(idx);
+                }
+            }
+            MenuAction::PlaySelectedWorld => {
+                let idx: usize = self.get_selected_world_idx();
+                if let Some(meta) = self.get_cached_worlds().get(idx).cloned() {
+                    self.load_or_start_world(meta, None);
+                } else {
+                    self.apply_menu_action(MenuAction::OpenCreateWorld);
+                    return;
+                }
+            }
+            MenuAction::RenameSelectedWorld => {
+                let idx: usize = self.get_selected_world_idx();
+                if let Some(meta) = self.get_cached_worlds().get(idx).cloned() {
+                    self.set_world_draft(WorldCreateDraft::new_rename(&meta));
+                    self.set_menu_return_screen(UiScreen::WorldSelect);
+                    self.set_ui_screen(UiScreen::CreateWorld);
+                }
+            }
+            MenuAction::DeleteSelectedWorld => {
+                let idx: usize = self.get_selected_world_idx();
+                if let Some(meta) = self.get_cached_worlds().get(idx).cloned() {
+                    let _: Result<(), StorageError> =
+                        self.get_storage().delete_world(meta.get_id());
+                    let worlds: Vec<WorldMeta> = self.get_storage().list_worlds();
+                    let new_len: usize = worlds.len();
+                    self.set_cached_worlds(worlds);
+                    self.set_selected_world_idx(if new_len == 0 {
+                        0
+                    } else {
+                        idx.min(new_len - 1)
+                    });
+                    self.get_mut_command_bar()
+                        .show_toast(TOAST_WORLD_DELETED_ZH);
+                }
+            }
+            MenuAction::CreateWorldCycleMode => {
+                self.get_mut_world_draft().cycle_mode();
+            }
+            MenuAction::CreateWorldCycleGen => {
+                self.get_mut_world_draft().cycle_gen_type();
+            }
+            MenuAction::CreateWorldRandomSeed => {
+                let salt: u32 = (self.get_anim_time() * 4096.0) as u32 ^ 0x9E37_79B9;
+                self.get_mut_world_draft().randomize_seed(salt);
+            }
+            MenuAction::CreateWorldConfirm => {
+                let draft: WorldCreateDraft = self.get_world_draft().clone();
+                if let Some(rename_id) = draft.try_get_renaming_world_id().as_deref() {
+                    let _: Result<(), StorageError> =
+                        self.get_storage().rename_world(rename_id, draft.get_name());
+                    self.set_cached_worlds(self.get_storage().list_worlds());
+                    self.set_ui_screen(UiScreen::WorldSelect);
+                    self.get_mut_command_bar()
+                        .show_toast(TOAST_WORLD_RENAMED_ZH);
+                } else if let Ok(meta) = self.get_storage().create_world(
+                    draft.get_name(),
+                    draft.get_seed(),
+                    draft.get_mode(),
+                    draft.get_gen_type(),
+                ) {
+                    self.set_cached_worlds(self.get_storage().list_worlds());
+                    self.load_or_start_world(meta, None);
+                    self.save_active_world(false);
+                }
+            }
+            MenuAction::StartSurvival => {
+                let meta: WorldMeta = self.get_active_world().clone();
+                self.load_or_start_world(meta, Some(GameMode::Survival));
             }
             MenuAction::StartCreative => {
-                self.set_mode(GameMode::Creative);
-                self.set_ui_screen(UiScreen::Playing);
-                self.get_mut_touch_ctrl().reset();
-                if !self.is_touch_active() {
-                    self.get_mut_mouse_lock().lock();
-                }
-                self.get_mut_command_bar().show_toast(TOAST_CREATIVE_ZH);
+                let meta: WorldMeta = self.get_active_world().clone();
+                self.load_or_start_world(meta, Some(GameMode::Creative));
             }
             MenuAction::ResumeGame => {
                 self.set_ui_screen(UiScreen::Playing);
@@ -681,15 +1047,17 @@ impl MinecraftScene {
                     self.get_mut_mouse_lock().lock();
                 }
             }
+            MenuAction::SaveWorldNow => {
+                self.save_active_world(true);
+            }
             MenuAction::ToggleGameMode => {
-                let next_mode: GameMode = match self.get_mode() {
-                    GameMode::Creative => {
-                        self.set_fly_mode(false);
-                        GameMode::Survival
-                    }
-                    GameMode::Survival => GameMode::Creative,
-                };
+                let next_mode: GameMode = self.get_mode().next();
                 self.set_mode(next_mode);
+                if !next_mode.can_fly_free() {
+                    self.set_fly_mode(false);
+                } else if next_mode == GameMode::Spectator {
+                    self.set_fly_mode(true);
+                }
                 self.get_mut_command_bar()
                     .show_toast(format!("模式: {}", next_mode.name_zh()));
             }
@@ -710,6 +1078,7 @@ impl MinecraftScene {
                 }
             }
             MenuAction::ReturnToMainMenu => {
+                self.save_active_world(false);
                 self.set_ui_screen(UiScreen::MainMenu);
                 self.set_menu_return_screen(UiScreen::MainMenu);
                 self.set_bow_drawing(false);
@@ -720,28 +1089,56 @@ impl MinecraftScene {
             MenuAction::RadiusDown => {
                 let r: i32 = (self.get_world().get_render_radius() - 2).max(4);
                 self.get_mut_world().set_render_radius(r);
+                self.persist_settings();
             }
             MenuAction::RadiusUp => {
                 let r: i32 = (self.get_world().get_render_radius() + 2).min(28);
                 self.get_mut_world().set_render_radius(r);
+                self.persist_settings();
+            }
+            MenuAction::FovDown => {
+                let next: f32 = (self.get_base_fov_deg() - 5.0).clamp(55.0, 105.0);
+                self.set_base_fov_deg(next);
+                self.set_current_fov(next);
+                self.persist_settings();
+            }
+            MenuAction::FovUp => {
+                let next: f32 = (self.get_base_fov_deg() + 5.0).clamp(55.0, 105.0);
+                self.set_base_fov_deg(next);
+                self.set_current_fov(next);
+                self.persist_settings();
+            }
+            MenuAction::CycleShaderPreset => {
+                let next: ShaderPreset = self.get_shader_preset().next();
+                self.set_shader_preset(next);
+                self.persist_settings();
+                self.get_mut_command_bar()
+                    .show_toast(format!("光影预设: {}", next.name_zh()));
             }
             MenuAction::SensDown => {
                 let next: f32 = ((self.get_mouse_sens_scale() - 0.1) * 10.0).round() / 10.0;
                 self.set_mouse_sens_scale(next.clamp(0.4, 2.5));
+                self.persist_settings();
             }
             MenuAction::SensUp => {
                 let next: f32 = ((self.get_mouse_sens_scale() + 0.1) * 10.0).round() / 10.0;
                 self.set_mouse_sens_scale(next.clamp(0.4, 2.5));
+                self.persist_settings();
             }
             MenuAction::ToggleMute => {
                 let muted: bool = self.get_mut_audio().toggle_mute();
                 self.set_audio_muted(muted);
+                self.persist_settings();
             }
             MenuAction::ToggleWeather => {
-                self.set_raining(!self.get_raining());
+                self.set_weather(self.get_weather().next());
             }
             MenuAction::CycleTime => {
                 self.set_time_of_day((self.get_time_of_day() + 0.25).rem_euclid(1.0));
+            }
+            MenuAction::ToggleMinimap => {
+                self.set_minimap_enabled(!self.get_minimap_enabled());
+                self.persist_settings();
             }
             MenuAction::CycleTouchMode => {
                 let next: TouchControlMode = self.get_touch_mode().next();
@@ -750,8 +1147,11 @@ impl MinecraftScene {
                 if self.is_touch_active() && self.get_mouse_lock().is_locked() {
                     self.get_mut_mouse_lock().unlock();
                 }
+                self.persist_settings();
             }
             MenuAction::QuitGame => {
+                self.save_active_world(false);
+                self.persist_settings();
                 #[cfg(not(target_arch = "wasm32"))]
                 exit(0);
                 #[cfg(target_arch = "wasm32")]
@@ -773,12 +1173,25 @@ impl MinecraftScene {
         match cmd {
             SlashCommand::GamemodeCreative => {
                 self.set_mode(GameMode::Creative);
+                self.set_hardcore_dead(false);
                 self.get_mut_command_bar().show_toast(TOAST_CREATIVE_ZH);
             }
             SlashCommand::GamemodeSurvival => {
                 self.set_mode(GameMode::Survival);
                 self.set_fly_mode(false);
+                self.set_hardcore_dead(false);
                 self.get_mut_command_bar().show_toast(TOAST_SURVIVAL_ZH);
+            }
+            SlashCommand::GamemodeHardcore => {
+                self.set_mode(GameMode::Hardcore);
+                self.set_fly_mode(false);
+                self.set_hardcore_dead(false);
+                self.get_mut_command_bar().show_toast(TOAST_HARDCORE_ZH);
+            }
+            SlashCommand::GamemodeSpectator => {
+                self.set_mode(GameMode::Spectator);
+                self.set_fly_mode(true);
+                self.get_mut_command_bar().show_toast(TOAST_SPECTATOR_ZH);
             }
             SlashCommand::TimeSet(t) => {
                 self.set_time_of_day(t);
@@ -787,13 +1200,18 @@ impl MinecraftScene {
                     .show_toast(format!("时间已设为 {label}"));
             }
             SlashCommand::WeatherClear => {
-                self.set_raining(false);
+                self.set_weather(WeatherKind::Clear);
                 self.get_mut_command_bar()
                     .show_toast(TOAST_WEATHER_CLEAR_ZH);
             }
             SlashCommand::WeatherRain => {
-                self.set_raining(true);
+                self.set_weather(WeatherKind::Rain);
                 self.get_mut_command_bar().show_toast(TOAST_WEATHER_RAIN_ZH);
+            }
+            SlashCommand::WeatherThunder => {
+                self.set_weather(WeatherKind::Thunder);
+                self.get_mut_command_bar()
+                    .show_toast(TOAST_WEATHER_THUNDER_ZH);
             }
             SlashCommand::Teleport(x, y, z) => {
                 self.set_pos([x, y.clamp(2.0, 124.0), z]);
@@ -820,6 +1238,7 @@ impl MinecraftScene {
             }
             SlashCommand::SetRadius(r) => {
                 self.get_mut_world().set_render_radius(r);
+                self.persist_settings();
                 self.get_mut_command_bar().show_toast(format!(
                     "视距区块半径: {r} ({}x{} 区块)",
                     r * 2 + 1,
@@ -830,8 +1249,7 @@ impl MinecraftScene {
                 let qty: u16 = u16::from(count).clamp(1, item.max_stack());
                 let added: u16 = self.collect_item(item, qty);
                 if added == 0 {
-                    self.set_selected_item(item);
-                    self.set_selected_count(qty);
+                    self.set_selected_slot_item(item, qty);
                 }
                 self.get_mut_command_bar()
                     .show_toast(format!("已获得 {} x{qty}", item.name_zh()));
@@ -839,6 +1257,7 @@ impl MinecraftScene {
             SlashCommand::Heal => {
                 self.set_health(20.0);
                 self.set_hunger(20.0);
+                self.set_saturation(10.0);
                 self.set_oxygen(10.0);
                 self.set_burn_timer(0.0);
                 self.set_starve_timer(0.0);
@@ -860,17 +1279,17 @@ impl MinecraftScene {
                 self.get_mut_command_bar()
                     .show_toast(format!("已召唤 {}", kind.name_zh()));
             }
+            SlashCommand::SaveWorld => {
+                self.save_active_world(true);
+            }
             SlashCommand::ClearInventory => {
-                let pages: [[HotbarItem; 9]; 3] = self.get_hotbar_pages();
-                let mut counts: [[u16; 9]; 3] = self.get_hotbar_counts();
-                for (pi, page) in pages.iter().enumerate() {
-                    for (si, &item) in page.iter().enumerate() {
-                        if item.max_stack() > 1 {
-                            counts[pi][si] = 0;
-                        }
+                for slot in self.get_mut_inventory().get_mut_slots().iter_mut() {
+                    if let Some(st) = slot
+                        && st.get_item().max_stack() > 1
+                    {
+                        *slot = None;
                     }
                 }
-                self.set_hotbar_counts(counts);
                 self.get_mut_command_bar().show_toast(TOAST_CLEARED_ZH);
             }
             SlashCommand::KillSelf => {
@@ -896,6 +1315,7 @@ impl MinecraftScene {
         self.set_vel([0.0; 3]);
         self.set_health(20.0);
         self.set_hunger(20.0);
+        self.set_saturation(5.0);
         self.set_oxygen(10.0);
         self.set_drown_timer(0.0);
         self.set_burn_timer(0.0);
@@ -958,9 +1378,9 @@ impl MinecraftScene {
                 [hp[0], hp[1] + 0.35, hp[2]],
                 drop_seed,
             );
-            self.add_xp(0.18);
+            self.add_xp(0.22);
             let feed: f32 = hit.get_kind().hunger_reward();
-            if self.get_mode() == GameMode::Survival && feed > 0.0 {
+            if self.get_mode().is_survival_like() && feed > 0.0 {
                 self.set_hunger((self.get_hunger() + feed).min(20.0));
             }
             self.get_mut_command_bar().show_toast(format!(
@@ -972,7 +1392,72 @@ impl MinecraftScene {
         }
     }
 
-    /// Processes primary melee/mining and secondary placement/tool interactions.
+    /// Handles right-clicking interactive world stations (Crafting Table, Furnace, Chest, Bed).
+    ///
+    /// # Arguments
+    ///
+    /// - `RaycastHit` - Targeted block raycast hit.
+    ///
+    /// # Returns
+    ///
+    /// - `bool` - `true` when the right-click was consumed by an interactive block.
+    fn try_interact_station(&mut self, hit: RaycastHit) -> bool {
+        let blk: [i32; 3] = hit.get_block();
+        match hit.get_block_id() {
+            BlockId::CraftingTable => {
+                self.get_mut_inventory_ui()
+                    .open_container(ContainerScreen::CraftingTable3x3);
+                if self.get_mouse_lock().is_locked() {
+                    self.get_mut_mouse_lock().unlock();
+                }
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+                true
+            }
+            BlockId::Furnace | BlockId::LitFurnace => {
+                let _: &mut FurnaceState = self.get_mut_block_entities().get_or_create_furnace(blk);
+                self.get_mut_inventory_ui()
+                    .open_container(ContainerScreen::Furnace(blk));
+                if self.get_mouse_lock().is_locked() {
+                    self.get_mut_mouse_lock().unlock();
+                }
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+                true
+            }
+            BlockId::Chest => {
+                let _: &mut ChestState = self.get_mut_block_entities().get_or_create_chest(blk);
+                self.get_mut_inventory_ui()
+                    .open_container(ContainerScreen::Chest(blk));
+                if self.get_mouse_lock().is_locked() {
+                    self.get_mut_mouse_lock().unlock();
+                }
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+                true
+            }
+            BlockId::Bed => {
+                self.set_custom_spawn(Some([
+                    blk[0] as f32 + 0.5,
+                    blk[1] as f32 + 1.0,
+                    blk[2] as f32 + 0.5,
+                ]));
+                let tod: f32 = self.get_time_of_day();
+                let is_night: bool = !(0.10..0.48).contains(&tod);
+                if is_night || self.get_weather() != WeatherKind::Clear {
+                    self.set_time_of_day(0.185);
+                    self.set_weather(WeatherKind::Clear);
+                    self.set_health(20.0);
+                    self.get_mut_command_bar().show_toast(TOAST_BED_SLEEP_ZH);
+                } else {
+                    self.get_mut_command_bar().show_toast(TOAST_BED_SPAWN_ZH);
+                }
+                self.save_active_world(false);
+                self.get_mut_audio().play(SoundEvent::AmbientNote);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Processes primary melee/mining and secondary placement/station/tool interactions.
     ///
     /// # Arguments
     ///
@@ -996,13 +1481,24 @@ impl MinecraftScene {
         if self.get_place_cooldown() > 0.0 {
             self.set_place_cooldown((self.get_place_cooldown() - dt).max(0.0));
         }
+        if !self.get_mode().can_edit_blocks() {
+            self.set_mining_block(None);
+            self.set_mining_progress(0.0);
+            return;
+        }
+        let held_tool: HotbarItem = self.held_item_or_hand();
         if primary_just {
-            let dmg: f32 = self.selected_item().melee_damage();
+            let dmg: f32 = held_tool.melee_damage();
             let is_crit: bool = !self.get_on_ground() && self.get_vel()[1] < -0.5;
             let final_dmg: f32 = if is_crit { dmg * 1.5 } else { dmg };
             if let Some(hit) = self.get_mut_mobs().try_melee_hit(eye, dir, 4.4, final_dmg) {
                 self.set_swing_t(1.0);
                 self.set_camera_punch(0.075);
+                if self.get_mode().is_survival_like()
+                    && self.get_mut_inventory().damage_selected_tool()
+                {
+                    self.get_mut_command_bar().show_toast(TOAST_TOOL_BROKE_ZH);
+                }
                 self.handle_mob_hit_reward(hit, is_crit);
                 self.set_place_cooldown(0.20);
                 return;
@@ -1011,7 +1507,7 @@ impl MinecraftScene {
         if primary_down {
             if let Some(hit) = self.get_target_hit() {
                 if hit.get_block_id().is_breakable() {
-                    if self.get_mode() == GameMode::Creative {
+                    if !self.get_mode().is_survival_like() {
                         if primary_just || self.get_place_cooldown() <= 0.0 {
                             self.break_block(hit.get_block(), hit.get_block_id());
                             self.set_place_cooldown(0.16);
@@ -1021,10 +1517,8 @@ impl MinecraftScene {
                             self.set_mining_block(Some(hit.get_block()));
                             self.set_mining_progress(0.0);
                         }
-                        let duration: f32 = hit
-                            .get_block_id()
-                            .mining_time_secs(self.selected_item())
-                            .max(0.08);
+                        let duration: f32 =
+                            hit.get_block_id().mining_time_secs(held_tool).max(0.08);
                         let prog: f32 = self.get_mining_progress() + dt / duration;
                         self.set_mining_progress(prog);
                         if self.get_swing_t() <= 0.01 {
@@ -1056,7 +1550,9 @@ impl MinecraftScene {
             self.set_mining_block(None);
             self.set_mining_progress(0.0);
         }
-        if self.selected_item() == HotbarItem::Bow {
+        let selected_opt: Option<ItemStack> = self.selected_stack();
+        let is_bow: bool = selected_opt.is_some_and(|s: ItemStack| s.get_item() == HotbarItem::Bow);
+        if is_bow {
             if secondary_down {
                 self.set_bow_drawing(true);
                 let next_charge: f32 = (self.get_bow_charge() + dt * BOW_CHARGE_RATE).min(1.0);
@@ -1066,15 +1562,26 @@ impl MinecraftScene {
                 self.set_bow_drawing(false);
                 self.set_bow_charge(0.0);
                 if charge >= 0.08 {
-                    let speed: f32 = 16.0 + 36.0 * charge;
-                    let dmg: f32 = 3.0 + 9.0 * charge;
-                    let is_crit: bool = charge >= 0.85;
-                    self.get_mut_ballistics()
-                        .spawn_charged_arrow(eye, dir, speed, true, dmg, is_crit);
-                    self.set_swing_t(1.0);
-                    self.set_camera_punch(0.025 + charge * 0.045);
-                    self.get_mut_audio().play(SoundEvent::WindCharge);
-                    self.set_place_cooldown(0.18);
+                    let has_arrow: bool = !self.get_mode().is_survival_like()
+                        || self.get_mut_inventory().consume_item(HotbarItem::Arrow, 1);
+                    if !has_arrow {
+                        self.get_mut_command_bar().show_toast(TOAST_NO_ARROWS_ZH);
+                    } else {
+                        let speed: f32 = 16.0 + 36.0 * charge;
+                        let dmg: f32 = 3.0 + 9.0 * charge;
+                        let is_crit: bool = charge >= 0.85;
+                        self.get_mut_ballistics()
+                            .spawn_charged_arrow(eye, dir, speed, true, dmg, is_crit);
+                        if self.get_mode().is_survival_like()
+                            && self.get_mut_inventory().damage_selected_tool()
+                        {
+                            self.get_mut_command_bar().show_toast(TOAST_TOOL_BROKE_ZH);
+                        }
+                        self.set_swing_t(1.0);
+                        self.set_camera_punch(0.025 + charge * 0.045);
+                        self.get_mut_audio().play(SoundEvent::WindCharge);
+                        self.set_place_cooldown(0.18);
+                    }
                 }
             }
         } else if self.get_bow_drawing() || self.get_bow_charge() > 0.0 {
@@ -1082,19 +1589,58 @@ impl MinecraftScene {
             self.set_bow_charge(0.0);
         }
         if secondary_just && self.get_place_cooldown() <= 0.0 {
-            if self.selected_item() != HotbarItem::Bow {
+            if !self.get_sneaking()
+                && let Some(hit) = self.get_target_hit()
+                && hit.get_block_id().is_interactive()
+                && self.try_interact_station(hit)
+            {
+                self.set_place_cooldown(0.22);
+                return;
+            }
+            let Some(sel_stack) = selected_opt else {
+                return;
+            };
+            let sel_item: HotbarItem = sel_stack.get_item();
+            if sel_item != HotbarItem::Bow {
                 self.set_swing_t(1.0);
             }
-            match self.selected_item() {
+            if let Some(armor_slot) = sel_item.armor_slot() {
+                let a_idx: usize = match armor_slot {
+                    ArmorSlot::Helmet => 0,
+                    ArmorSlot::Chestplate => 1,
+                    ArmorSlot::Leggings => 2,
+                    ArmorSlot::Boots => 3,
+                };
+                let h_idx: usize = self.get_inventory().get_selected_hotbar() % HOTBAR_SLOTS;
+                let prev_armor: Option<ItemStack> = self.get_inventory().get_armor()[a_idx];
+                self.get_mut_inventory().get_mut_armor()[a_idx] = Some(sel_stack);
+                self.get_mut_inventory().get_mut_slots()[h_idx] = prev_armor;
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+                self.set_place_cooldown(0.20);
+                return;
+            }
+            if let Some((feed, heal)) = sel_item.food_stats() {
+                self.consume_selected_one();
+                let next_hunger: f32 = (self.get_hunger() + feed).min(20.0);
+                self.set_hunger(next_hunger);
+                let next_sat: f32 =
+                    (self.get_saturation() + sel_item.food_saturation()).min(next_hunger);
+                self.set_saturation(next_sat);
+                self.set_health((self.get_health() + heal).min(20.0));
+                self.get_mut_command_bar().show_toast(format!(
+                    "食用了 {} (饥饿+{:.0} 生命+{:.0})",
+                    sel_item.name_zh(),
+                    feed,
+                    heal
+                ));
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+                self.set_place_cooldown(0.30);
+                return;
+            }
+            match sel_item {
                 HotbarItem::WindCharge => {
-                    if self.get_mode() == GameMode::Survival && self.selected_count() == 0 {
-                        self.get_mut_command_bar().show_toast(TOAST_NO_BLOCKS_ZH);
-                        return;
-                    }
                     self.get_mut_ballistics().spawn_wind_charge(eye, dir);
-                    if self.get_mode() == GameMode::Survival {
-                        self.set_selected_count(self.selected_count().saturating_sub(1));
-                    }
+                    self.consume_selected_one();
                     self.set_camera_punch(0.06);
                     self.get_mut_audio().play(SoundEvent::WindCharge);
                     self.set_place_cooldown(0.28);
@@ -1108,23 +1654,24 @@ impl MinecraftScene {
                                 self.set_place_cooldown(0.22);
                             }
                         } else {
-                            if self.get_mode() == GameMode::Survival && self.selected_count() == 0 {
-                                self.get_mut_command_bar().show_toast(TOAST_NO_BLOCKS_ZH);
-                                return;
-                            }
                             let nrm: [i32; 3] = hit.get_normal();
                             let px: i32 = blk[0] + nrm[0];
                             let py: i32 = blk[1] + nrm[1];
                             let pz: i32 = blk[2] + nrm[2];
-                            let allow_overlap: bool = block_to_place.is_liquid()
+                            let allow_overlap: bool = !block_to_place.is_solid()
                                 || !block_intersects_player(px, py, pz, self.get_pos());
                             if allow_overlap
                                 && self.get_mut_world().set_block(px, py, pz, block_to_place)
                             {
-                                if self.get_mode() == GameMode::Survival {
-                                    self.set_selected_count(
-                                        self.selected_count().saturating_sub(1),
-                                    );
+                                self.consume_selected_one();
+                                if block_to_place == BlockId::Chest {
+                                    let _: &mut ChestState = self
+                                        .get_mut_block_entities()
+                                        .get_or_create_chest([px, py, pz]);
+                                } else if block_to_place == BlockId::Furnace {
+                                    let _: &mut FurnaceState = self
+                                        .get_mut_block_entities()
+                                        .get_or_create_furnace([px, py, pz]);
                                 }
                                 self.set_blocks_placed(self.get_blocks_placed().saturating_add(1));
                                 self.check_quests();
@@ -1134,7 +1681,7 @@ impl MinecraftScene {
                                 let mut sim: FluidSimulator = take(self.get_mut_fluid_sim());
                                 sim.notify_around(self.get_world(), px, py, pz);
                                 self.set_fluid_sim(sim);
-                                if block_to_place == BlockId::Sand {
+                                if block_to_place.is_gravity() {
                                     let mut wp: WorldPhysics = take(self.get_mut_world_physics());
                                     wp.check_gravity_column(self.get_mut_world(), px, py, pz);
                                     self.set_world_physics(wp);
@@ -1142,29 +1689,6 @@ impl MinecraftScene {
                                 self.set_place_cooldown(0.16);
                             }
                         }
-                    }
-                }
-                HotbarItem::Bow => {}
-                HotbarItem::Apple | HotbarItem::CookedSteak => {
-                    let held: HotbarItem = self.selected_item();
-                    if self.get_mode() == GameMode::Survival && self.selected_count() == 0 {
-                        self.get_mut_command_bar().show_toast(TOAST_NO_BLOCKS_ZH);
-                        return;
-                    }
-                    if let Some((feed, heal)) = held.food_stats() {
-                        if self.get_mode() == GameMode::Survival {
-                            self.set_selected_count(self.selected_count().saturating_sub(1));
-                        }
-                        self.set_hunger((self.get_hunger() + feed).min(20.0));
-                        self.set_health((self.get_health() + heal).min(20.0));
-                        self.get_mut_command_bar().show_toast(format!(
-                            "食用了 {} (饥饿+{:.0} 生命+{:.0})",
-                            held.name_zh(),
-                            feed,
-                            heal
-                        ));
-                        self.get_mut_audio().play(SoundEvent::HotbarClick);
-                        self.set_place_cooldown(0.30);
                     }
                 }
                 HotbarItem::EmptyBucket => {
@@ -1181,13 +1705,13 @@ impl MinecraftScene {
                         } else {
                             HotbarItem::LavaBucket
                         };
-                        self.set_selected_item(filled);
+                        self.set_selected_slot_item(filled, 1);
                         self.get_mut_audio().play(SoundEvent::Splash);
                         self.set_place_cooldown(0.25);
                     }
                 }
                 HotbarItem::WaterBucket | HotbarItem::LavaBucket => {
-                    let fluid: BlockId = if self.selected_item() == HotbarItem::WaterBucket {
+                    let fluid: BlockId = if sel_item == HotbarItem::WaterBucket {
                         BlockId::Water
                     } else {
                         BlockId::Lava
@@ -1202,18 +1726,15 @@ impl MinecraftScene {
                             let mut sim: FluidSimulator = take(self.get_mut_fluid_sim());
                             sim.notify_around(self.get_world(), px, py, pz);
                             self.set_fluid_sim(sim);
-                            if self.get_mode() == GameMode::Survival {
-                                self.set_selected_item(HotbarItem::EmptyBucket);
+                            if self.get_mode().is_survival_like() {
+                                self.set_selected_slot_item(HotbarItem::EmptyBucket, 1);
                             }
                             self.get_mut_audio().play(SoundEvent::Splash);
                             self.set_place_cooldown(0.25);
                         }
                     }
                 }
-                HotbarItem::DiamondSword
-                | HotbarItem::DiamondPickaxe
-                | HotbarItem::DiamondAxe
-                | HotbarItem::DiamondShovel => {
+                _ => {
                     if let Some(hit) = self.get_target_hit() {
                         let blk: [i32; 3] = hit.get_block();
                         if hit.get_block_id() == BlockId::Tnt
@@ -1228,7 +1749,7 @@ impl MinecraftScene {
         }
     }
 
-    /// Breaks a block at world coordinates and spawns 3D dropped items, debris, and physics updates.
+    /// Breaks a block at world coordinates and spawns 3D dropped items, container contents, debris, and physics updates.
     ///
     /// # Arguments
     ///
@@ -1252,32 +1773,41 @@ impl MinecraftScene {
                 pos[1] as f32 + 0.5,
                 pos[2] as f32 + 0.5,
             ];
-            if let Some(drop_item) = block.drop_item_with_seed(seed) {
+            let held: HotbarItem = self.held_item_or_hand();
+            let can_harvest: bool =
+                !self.get_mode().is_survival_like() || block.can_harvest_with(held);
+            if can_harvest && let Some(drop_item) = block.drop_item_with_seed(seed) {
                 self.get_mut_ballistics()
                     .spawn_block_drop(drop_item, drop_center, seed);
             }
+            if matches!(
+                block,
+                BlockId::Chest | BlockId::Furnace | BlockId::LitFurnace
+            ) {
+                let stored: Vec<ItemStack> = self.get_mut_block_entities().remove_at(pos);
+                for (i, st) in stored.into_iter().enumerate() {
+                    for k in 0..st.get_count().min(8) {
+                        self.get_mut_ballistics().spawn_block_drop(
+                            st.get_item(),
+                            drop_center,
+                            seed.wrapping_add((i as u32) * 31 + u32::from(k)),
+                        );
+                    }
+                }
+            }
+            if self.get_mode().is_survival_like() && self.get_mut_inventory().damage_selected_tool()
+            {
+                self.get_mut_command_bar().show_toast(TOAST_TOOL_BROKE_ZH);
+            }
             let is_treasure: bool = matches!(
                 block,
-                BlockId::DiamondOre | BlockId::GoldOre | BlockId::Amethyst
+                BlockId::DiamondOre | BlockId::GoldOre | BlockId::Amethyst | BlockId::LapisOre
             );
-            if is_treasure {
+            if is_treasure && can_harvest {
                 self.set_treasures_found(self.get_treasures_found().saturating_add(1));
-                let bonus: HotbarItem = match block {
-                    BlockId::DiamondOre => HotbarItem::CookedSteak,
-                    BlockId::GoldOre => HotbarItem::Apple,
-                    _ => HotbarItem::WindCharge,
-                };
-                self.get_mut_ballistics().spawn_block_drop(
-                    bonus,
-                    drop_center,
-                    seed.wrapping_add(17),
-                );
                 self.add_xp(0.35);
-                self.get_mut_command_bar().show_toast(format!(
-                    "发现宝藏矿脉 {} · 额外掉落 {} + 大量经验",
-                    block.name_zh(),
-                    bonus.name_zh()
-                ));
+                self.get_mut_command_bar()
+                    .show_toast(format!("发现稀有矿脉 {} · 获得大量经验", block.name_zh()));
             }
             self.get_mut_audio()
                 .play(SoundEvent::Break(block.sound_material()));
@@ -1287,14 +1817,14 @@ impl MinecraftScene {
             let mut wp: WorldPhysics = take(self.get_mut_world_physics());
             wp.check_gravity_column(self.get_mut_world(), pos[0], pos[1] + 1, pos[2]);
             self.set_world_physics(wp);
-            if self.get_mode() == GameMode::Survival {
+            if self.get_mode().is_survival_like() {
                 self.add_xp(0.06);
             }
             self.check_quests();
         }
     }
 
-    /// Draws the crosshair, status panel, hotbar, survival vitals, F3 overlay, and help modal.
+    /// Draws the crosshair, compass strip, minimap, status panel, hotbar, armor/survival vitals, and F3 overlay.
     ///
     /// # Arguments
     ///
@@ -1304,7 +1834,7 @@ impl MinecraftScene {
     fn draw_hud(&self, ctx: &mut GameRenderContext<'_>, vp_w: f32, vp_h: f32) {
         let touch_active: bool = resolve_touch_active(self.get_touch_mode(), vp_w, vp_h);
         let locked: bool = self.get_mouse_lock().is_locked() || touch_active;
-        let hud_body: Color = Color::rgba(38, 42, 48, 206);
+        let hud_body: Color = Color::rgba(36, 40, 46, 206);
         let hud_hl: Color = Color::rgba(104, 112, 122, 184);
         let hud_sh: Color = Color::rgba(20, 22, 26, 224);
         let hud_out: Color = Color::rgba(14, 16, 18, 244);
@@ -1367,16 +1897,16 @@ impl MinecraftScene {
         } else {
             ""
         };
-        let weather_tag: &str = if self.get_raining() {
-            TAG_RAIN_ZH
-        } else {
-            TAG_CLEAR_ZH
-        };
         let pos: [f32; 3] = self.get_pos();
-        let biome: BiomeId = self
-            .get_world()
-            .biome_at(pos[0].floor() as i32, pos[2].floor() as i32);
-        let safe_top: f32 = self.get_safe_top();
+        let bx: i32 = pos[0].floor() as i32;
+        let by: i32 = (pos[1] + 1.0).floor() as i32;
+        let bz: i32 = pos[2].floor() as i32;
+        let biome: BiomeId = self.get_world().biome_at(bx, bz);
+        let safe_top: f32 = if cfg!(target_os = "macos") && !touch_active {
+            self.get_safe_top().max(26.0)
+        } else {
+            self.get_safe_top()
+        };
         let compact_hud: bool = touch_active || vp_w < 820.0;
         let status_rect: Rect = if compact_hud {
             let line: String = format!(
@@ -1410,15 +1940,17 @@ impl MinecraftScene {
             r
         } else {
             let line1: String = format!(
-                "EuvCraft 1.21+ | {:.0} FPS | 29×512 PBR 无限世界 | {}{} | {} | {}",
+                "{} | {:.0} FPS | {}{} | {} | {} | {}",
+                self.get_active_world().get_name(),
                 self.get_fps(),
                 self.get_mode().name_zh(),
                 fly_tag,
                 self.time_label_zh(),
-                weather_tag
+                self.get_weather().name_zh(),
+                self.get_shader_preset().name_zh()
             );
             let line2: String = format!(
-                "X:{:.1} Y:{:.1} Z:{:.1} | {} | {} | 生物:{} | 区块:{}/{} | Shift疾跑 H帮助",
+                "X:{:.1} Y:{:.1} Z:{:.1} | {} | {} | 生物:{} | 区块:{}/{} | E背包 P存档",
                 pos[0],
                 pos[1],
                 pos[2],
@@ -1428,16 +1960,16 @@ impl MinecraftScene {
                 self.get_last_render_stats().get_visible_chunks(),
                 self.get_world().loaded_chunk_count()
             );
-            let f1: f32 = 13.0;
-            let f2: f32 = 12.0;
-            let pad_x: f32 = 14.0;
-            let pad_y: f32 = 9.0;
+            let f1: f32 = 12.5;
+            let f2: f32 = 11.5;
+            let pad_x: f32 = 12.0;
+            let pad_y: f32 = 8.0;
             let panel_w: f32 = estimate_scene_text_width(&line1, f1)
                 .max(estimate_scene_text_width(&line2, f2))
                 + pad_x * 2.0;
-            let panel_h: f32 = pad_y * 2.0 + f1 * 1.25 + 6.0 + f2 * 1.25;
+            let panel_h: f32 = pad_y * 2.0 + f1 * 1.25 + 5.0 + f2 * 1.25;
             let sy: f32 = safe_top + 14.0;
-            let r: Rect = Rect::new(14.0, sy, panel_w.min(vp_w - 28.0), panel_h);
+            let r: Rect = Rect::new(14.0, sy, panel_w.min(vp_w * 0.44), panel_h);
             draw_voxel_panel(ctx, r, hud_body, hud_hl, hud_sh, hud_out);
             ctx.draw_text(
                 Point::new(14.0 + pad_x, sy + pad_y),
@@ -1446,7 +1978,7 @@ impl MinecraftScene {
                 Color::rgba(246, 250, 246, 248),
             );
             ctx.draw_text(
-                Point::new(14.0 + pad_x, sy + pad_y + f1 * 1.25 + 6.0),
+                Point::new(14.0 + pad_x, sy + pad_y + f1 * 1.25 + 5.0),
                 line2,
                 f2,
                 Color::rgba(202, 214, 208, 240),
@@ -1454,6 +1986,10 @@ impl MinecraftScene {
             r
         };
         if !touch_active {
+            if self.get_minimap_enabled() {
+                draw_compass_strip(ctx, vp_w, safe_top, self.get_yaw());
+                draw_minimap(ctx, vp_w, safe_top, self.get_world(), pos, self.get_yaw());
+            }
             if let Some(hit) = self.get_target_hit() {
                 let label: String = if self.get_mining_progress() > 0.02 {
                     format!(
@@ -1464,16 +2000,16 @@ impl MinecraftScene {
                 } else {
                     format!("瞄准: {}", hit.get_block_id().name_zh())
                 };
-                let tf: f32 = 13.0;
-                let pw: f32 = estimate_scene_text_width(&label, tf) + 28.0;
-                let ph: f32 = 32.0;
+                let tf: f32 = 12.5;
+                let pw: f32 = estimate_scene_text_width(&label, tf) + 26.0;
+                let ph: f32 = 30.0;
                 let px: f32 = vp_w - pw - 14.0;
                 let py: f32 = safe_top + 14.0;
                 if px > status_rect.get_x() + status_rect.get_width() + 12.0 {
                     let pill: Rect = Rect::new(px, py, pw, ph);
                     draw_voxel_panel(ctx, pill, hud_body, hud_hl, hud_sh, hud_out);
                     ctx.draw_text(
-                        Point::new(px + 14.0, py + (ph - tf * 1.25) * 0.5),
+                        Point::new(px + 13.0, py + (ph - tf * 1.25) * 0.5),
                         label,
                         tf,
                         Color::rgba(255, 242, 186, 250),
@@ -1481,11 +2017,11 @@ impl MinecraftScene {
                 }
             }
             let (quest_label, all_done): (String, bool) = self.current_quest_label();
-            let qf: f32 = 12.0;
-            let qw: f32 = estimate_scene_text_width(&quest_label, qf) + 26.0;
-            let qh: f32 = 28.0;
+            let qf: f32 = 11.5;
+            let qw: f32 = estimate_scene_text_width(&quest_label, qf) + 24.0;
+            let qh: f32 = 26.0;
             let qx: f32 = vp_w - qw - 14.0;
-            let qy: f32 = safe_top + 54.0;
+            let qy: f32 = safe_top + 52.0;
             if qx > status_rect.get_x() + status_rect.get_width() + 12.0 {
                 let qrect: Rect = Rect::new(qx, qy, qw, qh);
                 let (q_body, q_hl, q_sh): (Color, Color, Color) = if all_done {
@@ -1503,7 +2039,7 @@ impl MinecraftScene {
                 };
                 draw_voxel_panel(ctx, qrect, q_body, q_hl, q_sh, hud_out);
                 ctx.draw_text(
-                    Point::new(qx + 13.0, qy + (qh - qf * 1.25) * 0.5),
+                    Point::new(qx + 12.0, qy + (qh - qf * 1.25) * 0.5),
                     quest_label,
                     qf,
                     if all_done {
@@ -1516,6 +2052,7 @@ impl MinecraftScene {
         }
         if self.get_show_f3() {
             let stats: RenderStats = self.get_last_render_stats();
+            let (sky_light, block_light): (u8, u8) = self.get_world().light_at(bx, by, bz);
             let t: F3Telemetry<'_> = F3Telemetry {
                 fps: self.get_fps(),
                 pos,
@@ -1524,12 +2061,16 @@ impl MinecraftScene {
                 pitch_deg: self.get_pitch().to_degrees(),
                 facing_zh: self.facing_label_zh(),
                 biome,
+                sky_light,
+                block_light,
                 loaded_chunks: self.get_world().loaded_chunk_count(),
                 visible_chunks: stats.get_visible_chunks(),
                 total_triangles: stats.get_total_triangles(),
                 draw_batches: stats.get_draw_batches(),
                 render_radius: self.get_world().get_render_radius(),
                 seed: self.get_world().get_seed(),
+                mode: self.get_mode(),
+                shader_preset: self.get_shader_preset(),
                 perspective: self.get_perspective(),
                 target_name: self
                     .try_get_target_hit()
@@ -1541,7 +2082,7 @@ impl MinecraftScene {
             compute_hotbar_layout(vp_w, vp_h);
         let pad_in: f32 = (bar_h - slot_size) * 0.5;
         let mut vitals_top_y: f32 = bar_y - 8.0;
-        if self.get_mode() == GameMode::Survival {
+        if self.get_mode().is_survival_like() {
             let xp_y: f32 = bar_y - 12.0;
             ctx.fill_rect(
                 Rect::new(bar_x, xp_y, bar_w, 6.0),
@@ -1560,12 +2101,21 @@ impl MinecraftScene {
             let lvl_text: String = format!("Lv.{}", self.get_xp_level());
             draw_scene_centered_text(
                 ctx,
+                bar_x + 1.0,
+                bar_w,
+                xp_y - 16.5,
+                &lvl_text,
+                11.5,
+                Color::rgba(10, 14, 12, 240),
+            );
+            draw_scene_centered_text(
+                ctx,
                 bar_x,
                 bar_w,
-                xp_y - 14.0,
+                xp_y - 17.5,
                 &lvl_text,
-                11.0,
-                Color::rgba(142, 244, 90, 250),
+                11.5,
+                Color::rgba(154, 252, 102, 255),
             );
             let icon_step: f32 = if bar_w < 380.0 {
                 (bar_w * 0.44 / 10.0).clamp(9.0, 14.0)
@@ -1575,27 +2125,45 @@ impl MinecraftScene {
             let icon_box: f32 = (icon_step - 3.0).clamp(7.0, 12.0);
             let stat_y: f32 = xp_y - icon_box - 5.0;
             let hearts: usize = (self.get_health() / 2.0).ceil() as usize;
-            for i in 0..10 {
+            let is_hc: bool = self.get_mode().is_hardcore();
+            for i in 0..10_usize {
                 let hx: f32 = bar_x + i as f32 * icon_step;
                 let r: Rect = Rect::new(hx, stat_y, icon_box, icon_box);
-                ctx.fill_rect(
-                    r,
-                    if i < hearts {
-                        Color::rgba(220, 44, 52, 248)
+                let h_fill: Color = if i < hearts {
+                    if is_hc {
+                        Color::rgba(186, 18, 36, 252)
                     } else {
-                        Color::rgba(42, 46, 52, 208)
-                    },
-                );
+                        Color::rgba(220, 44, 52, 248)
+                    }
+                } else {
+                    Color::rgba(42, 46, 52, 208)
+                };
+                ctx.fill_rect(r, h_fill);
                 if i < hearts {
                     ctx.fill_rect(
                         Rect::new(hx + 1.5, stat_y + 1.5, (icon_box * 0.35).max(2.0), 2.0),
-                        Color::rgba(255, 168, 172, 235),
+                        if is_hc {
+                            Color::rgba(255, 208, 92, 240)
+                        } else {
+                            Color::rgba(255, 168, 172, 235)
+                        },
                     );
                 }
                 ctx.stroke_rect(r, 1.0, hud_out);
             }
+            let armor_pts: f32 = self.get_inventory().total_armor_points();
+            if armor_pts > 0.1 {
+                draw_armor_bar(
+                    ctx,
+                    bar_x,
+                    stat_y - icon_box - 3.0,
+                    icon_step,
+                    icon_box,
+                    armor_pts,
+                );
+            }
             let hungers: usize = (self.get_hunger() / 2.0).ceil() as usize;
-            for i in 0..10 {
+            for i in 0..10_usize {
                 let fx: f32 = bar_x + bar_w - icon_box - i as f32 * icon_step;
                 let r: Rect = Rect::new(fx, stat_y, icon_box, icon_box);
                 ctx.fill_rect(
@@ -1617,7 +2185,7 @@ impl MinecraftScene {
             if self.get_oxygen() < 9.95 {
                 let oxy_y: f32 = stat_y - 14.0;
                 let bubbles: usize = self.get_oxygen().ceil() as usize;
-                for i in 0..10 {
+                for i in 0..10_usize {
                     let ox: f32 = bar_x + bar_w - icon_box - i as f32 * (icon_step - 1.0);
                     if i < bubbles {
                         ctx.fill_circle(
@@ -1628,26 +2196,19 @@ impl MinecraftScene {
                     }
                 }
                 vitals_top_y = oxy_y - 8.0;
+            } else if armor_pts > 0.1 {
+                vitals_top_y = stat_y - icon_box - 11.0;
             } else {
                 vitals_top_y = stat_y - 10.0;
             }
         }
-        let sel_item: HotbarItem = self.selected_item();
-        let item_title: String =
-            if self.get_mode() == GameMode::Survival && sel_item.max_stack() > 1 {
-                format!(
-                    "{} x{}  [{}]",
-                    sel_item.name_zh(),
-                    self.selected_count(),
-                    HOTBAR_PAGE_NAMES[self.get_hotbar_page() % 3]
-                )
-            } else {
-                format!(
-                    "{}  [{}]",
-                    sel_item.name_zh(),
-                    HOTBAR_PAGE_NAMES[self.get_hotbar_page() % 3]
-                )
-            };
+        let item_title: String = match self.selected_stack() {
+            Some(st) if self.get_mode().is_survival_like() && st.get_count() > 1 => {
+                format!("{} x{}", st.get_item().name_zh(), st.get_count())
+            }
+            Some(st) => st.get_item().name_zh().to_string(),
+            None => EMPTY_HAND_ZH.to_string(),
+        };
         let it_font: f32 = if compact_hud { 11.5 } else { 12.5 };
         let it_w: f32 = estimate_scene_text_width(&item_title, it_font) + 24.0;
         let it_h: f32 = if compact_hud { 22.0 } else { 26.0 };
@@ -1676,16 +2237,12 @@ impl MinecraftScene {
             Color::rgba(26, 28, 34, 238),
             hud_out,
         );
-        let page_idx: usize = self.get_hotbar_page() % 3;
-        let page_icons: &Vec<ImageBuffer> = &self.get_hotbar_icons()[page_idx];
-        let page_counts: [u16; 9] = self.get_hotbar_counts()[page_idx];
-        let page_items: [HotbarItem; 9] = self.get_hotbar_pages()[page_idx];
-        let icon_pad: f32 = (slot_size * 0.16).max(4.0);
-        let icon_sz: f32 = (slot_size - icon_pad * 2.0).max(16.0);
-        for (idx, icon) in page_icons.iter().enumerate() {
+        let show_counts: bool = self.get_mode().is_survival_like();
+        let sel_hotbar: usize = self.get_inventory().get_selected_hotbar() % HOTBAR_SLOTS;
+        for idx in 0..HOTBAR_SLOTS {
             let sx: f32 = bar_x + pad_in + idx as f32 * (slot_size + slot_gap);
             let sy: f32 = bar_y + pad_in;
-            let is_selected: bool = idx == self.get_selected_slot();
+            let is_selected: bool = idx == sel_hotbar;
             let slot_rect: Rect = Rect::new(sx, sy, slot_size, slot_size);
             draw_voxel_slot(
                 ctx,
@@ -1697,10 +2254,10 @@ impl MinecraftScene {
                     Color::rgba(30, 34, 40, 228)
                 },
             );
-            ctx.draw_image(
-                Rect::new(sx + icon_pad, sy + icon_pad, icon_sz, icon_sz),
-                icon.clone(),
-            );
+            if let Some(stack) = self.get_inventory().get_slots()[idx] {
+                let icon: ImageBuffer = self.get_inventory_ui().icon_for(stack.get_item());
+                draw_item_stack_overlay(ctx, slot_rect, stack, &icon, show_counts);
+            }
             if slot_size >= 38.0 {
                 ctx.draw_text(
                     Point::new(sx + 3.0, sy + 2.0),
@@ -1709,23 +2266,8 @@ impl MinecraftScene {
                     Color::rgba(232, 238, 240, 232),
                 );
             }
-            if self.get_mode() == GameMode::Survival && page_items[idx].max_stack() > 1 {
-                let cnt: u16 = page_counts[idx];
-                let cnt_str: String = format!("{cnt}");
-                let cnt_w: f32 = estimate_scene_text_width(&cnt_str, 10.0);
-                ctx.draw_text(
-                    Point::new(sx + slot_size - cnt_w - 3.0, sy + slot_size - 13.0),
-                    cnt_str,
-                    10.0,
-                    if cnt == 0 {
-                        Color::rgba(255, 110, 110, 235)
-                    } else {
-                        Color::rgba(255, 246, 210, 248)
-                    },
-                );
-            }
         }
-        if let Some((_, off_icon)) = self.try_get_offhand_item() {
+        if let Some(off_stack) = self.get_inventory().get_offhand() {
             let ox: f32 = bar_x - slot_size - 12.0;
             if ox >= 8.0 {
                 let oy: f32 = bar_y + pad_in;
@@ -1739,10 +2281,8 @@ impl MinecraftScene {
                     hud_out,
                 );
                 draw_voxel_slot(ctx, r, false, Color::rgba(30, 34, 40, 232));
-                ctx.draw_image(
-                    Rect::new(ox + icon_pad, oy + icon_pad, icon_sz, icon_sz),
-                    off_icon.clone(),
-                );
+                let off_icon: ImageBuffer = self.get_inventory_ui().icon_for(off_stack.get_item());
+                draw_item_stack_overlay(ctx, r, off_stack, &off_icon, show_counts);
                 ctx.draw_text(
                     Point::new(ox + 4.0, oy + 2.0),
                     "F".to_string(),
@@ -1772,6 +2312,9 @@ impl MinecraftScene {
         }
         if touch_active && !self.get_inventory_ui().get_open() && !self.get_command_bar().get_open()
         {
+            let holding_bow: bool = self
+                .selected_stack()
+                .is_some_and(|s: ItemStack| s.get_item() == HotbarItem::Bow);
             draw_touch_hud(
                 ctx,
                 vp_w,
@@ -1779,7 +2322,7 @@ impl MinecraftScene {
                 safe_top,
                 self.get_touch_ctrl(),
                 self.get_fly_mode(),
-                self.selected_item() == HotbarItem::Bow,
+                holding_bow,
             );
         }
     }
@@ -1787,7 +2330,7 @@ impl MinecraftScene {
 
 /// Implements [`GameScene`] for [`MinecraftScene`].
 impl GameScene for MinecraftScene {
-    /// Advances simulation, fluid physics, infinite chunk streaming, mobs, VFX, and controls.
+    /// Advances simulation, fluid physics, furnaces, infinite chunk streaming, mobs, VFX, and controls.
     ///
     /// # Arguments
     ///
@@ -1805,6 +2348,19 @@ impl GameScene for MinecraftScene {
             (self.get_time_of_day() + safe_dt / DAY_CYCLE_SECONDS).rem_euclid(1.0),
         );
         self.get_mut_command_bar().tick_toast(safe_dt);
+        if self.get_lightning_flash() > 0.0 {
+            self.set_lightning_flash((self.get_lightning_flash() - safe_dt * 2.4).max(0.0));
+        }
+        if self.get_weather().is_thunder() {
+            let tt: f32 = self.get_thunder_timer() - safe_dt;
+            if tt <= 0.0 {
+                self.set_thunder_timer(9.5 + (self.get_anim_time() * 3.7).sin().abs() * 6.5);
+                self.set_lightning_flash(1.0);
+                self.get_mut_audio().play(SoundEvent::Explosion);
+            } else {
+                self.set_thunder_timer(tt);
+            }
+        }
         if self.get_ui_screen() != UiScreen::Playing {
             self.set_bow_drawing(false);
             self.set_bow_charge(0.0);
@@ -1817,13 +2373,23 @@ impl GameScene for MinecraftScene {
                 stream_anchor[0].floor() as i32,
                 stream_anchor[2].floor() as i32,
             );
-            let raining_now: bool = self.get_raining();
+            let precip_now: bool = self.get_weather().is_precipitating();
             self.get_mut_vfx()
-                .update(safe_dt, stream_anchor, raining_now, biome_now);
+                .update(safe_dt, stream_anchor, precip_now, biome_now);
+            if self.get_ui_screen() == UiScreen::CreateWorld {
+                self.get_mut_world_draft().update_typing(input);
+                if input.is_key_just_pressed(KeyCode::Enter) {
+                    self.apply_menu_action(MenuAction::CreateWorldConfirm);
+                    return;
+                }
+            }
             if input.is_key_just_pressed(KeyCode::Escape) {
                 match self.get_ui_screen() {
                     UiScreen::PauseMenu => self.apply_menu_action(MenuAction::ResumeGame),
-                    UiScreen::Settings | UiScreen::Controls => {
+                    UiScreen::WorldSelect
+                    | UiScreen::CreateWorld
+                    | UiScreen::Settings
+                    | UiScreen::Controls => {
                         self.apply_menu_action(MenuAction::BackFromSubmenu);
                     }
                     UiScreen::MainMenu | UiScreen::Playing => {}
@@ -1844,20 +2410,45 @@ impl GameScene for MinecraftScene {
             }
             return;
         }
+        self.set_playtime_accum(self.get_playtime_accum() + safe_dt);
+        let auto_t: f32 = self.get_autosave_timer() - safe_dt;
+        if auto_t <= 0.0 {
+            self.save_active_world(false);
+        } else {
+            self.set_autosave_timer(auto_t);
+        }
+        let toggled_furnaces: Vec<([i32; 3], bool)> =
+            self.get_mut_block_entities().tick_all_furnaces(safe_dt);
+        for (fpos, lit) in toggled_furnaces {
+            let cur_b: BlockId = self.get_world().get_block(fpos[0], fpos[1], fpos[2]);
+            if matches!(cur_b, BlockId::Furnace | BlockId::LitFurnace) {
+                let target_b: BlockId = if lit {
+                    BlockId::LitFurnace
+                } else {
+                    BlockId::Furnace
+                };
+                if cur_b != target_b {
+                    let _: bool = self
+                        .get_mut_world()
+                        .set_block(fpos[0], fpos[1], fpos[2], target_b);
+                }
+            }
+        }
         self.set_hurt_flash((self.get_hurt_flash() - safe_dt * 2.5).max(0.0));
         self.set_landing_dip((self.get_landing_dip() - safe_dt * 1.6).max(0.0));
         self.set_camera_punch((self.get_camera_punch() - safe_dt * 0.85).max(0.0));
         self.set_swing_t((self.get_swing_t() - safe_dt * 4.5).max(0.0));
+        self.set_equip_t((self.get_equip_t() - safe_dt * 4.2).max(0.0));
         self.set_coyote_timer((self.get_coyote_timer() - safe_dt).max(0.0));
         self.set_jump_buffer_timer((self.get_jump_buffer_timer() - safe_dt).max(0.0));
         let base_fov: f32 = if self.get_eyes_in_water() {
-            64.0
+            (self.get_base_fov_deg() - 6.0).max(52.0)
         } else if self.get_is_sprinting() {
-            78.0
+            (self.get_base_fov_deg() + 8.0).min(110.0)
         } else {
-            70.0
+            self.get_base_fov_deg()
         };
-        let target_fov: f32 = (base_fov - self.get_bow_charge() * 12.0).clamp(52.0, 82.0);
+        let target_fov: f32 = (base_fov - self.get_bow_charge() * 12.0).clamp(48.0, 110.0);
         let fov: f32 = self.get_current_fov();
         self.set_current_fov(fov + (target_fov - fov) * (safe_dt * 10.0).clamp(0.0, 1.0));
         let mut sim: FluidSimulator = take(self.get_mut_fluid_sim());
@@ -1878,7 +2469,7 @@ impl GameScene for MinecraftScene {
             self.get_world(),
             pos_now,
             self.get_time_of_day(),
-            self.get_mode() == GameMode::Survival,
+            self.get_mode().is_survival_like(),
         );
         self.set_mobs(mobs);
         for &(origin, dir) in mob_outcome.get_skeleton_shots() {
@@ -1903,36 +2494,29 @@ impl GameScene for MinecraftScene {
             self.get_mut_vfx().spawn_explosion(c3);
             self.get_mut_audio()
                 .play_at(SoundEvent::Explosion, c3, pos_now, 48.0);
-            if self.get_mode() == GameMode::Survival {
+            if self.get_mode().is_survival_like() {
                 let dx: f32 = pos_now[0] - c3[0];
                 let dy: f32 = (pos_now[1] + 0.9) - c3[1];
                 let dz: f32 = pos_now[2] - c3[2];
                 let dist: f32 = (dx * dx + dy * dy + dz * dz).sqrt();
                 if dist < 6.0 {
                     let dmg: f32 = ((1.0 - dist / 6.0) * 14.0).max(2.0);
-                    let hp: f32 = (self.get_health() - dmg).max(0.0);
-                    self.set_health(hp);
-                    self.set_hurt_flash(1.0);
-                    if hp <= 0.0 {
-                        self.respawn_player(TOAST_CREEPER_DEATH_ZH);
-                    }
+                    self.apply_player_damage(dmg, TOAST_CREEPER_DEATH_ZH, false);
                 }
             }
         }
         if mob_outcome.get_player_damage() > 0.0 {
-            let hp: f32 = (self.get_health() - mob_outcome.get_player_damage()).max(0.0);
-            self.set_health(hp);
             let mut vel: [f32; 3] = self.get_vel();
             let kb: [f32; 3] = mob_outcome.get_player_knockback();
             vel[0] += kb[0];
             vel[1] += kb[1];
             vel[2] += kb[2];
             self.set_vel(vel);
-            self.set_hurt_flash(1.0);
-            self.get_mut_audio().play(SoundEvent::Hurt);
-            if hp <= 0.0 {
-                self.respawn_player(TOAST_KILLED_MOB_DEATH_ZH);
-            }
+            self.apply_player_damage(
+                mob_outcome.get_player_damage(),
+                TOAST_KILLED_MOB_DEATH_ZH,
+                false,
+            );
         }
         let amb: f32 = self.get_ambient_timer() - safe_dt;
         if amb <= 0.0 {
@@ -1992,14 +2576,12 @@ impl GameScene for MinecraftScene {
         for (ahit, is_crit) in arrow_hits {
             self.handle_mob_hit_reward(ahit, is_crit);
         }
-        if step.get_arrow_player_damage() > 0.0 && self.get_mode() == GameMode::Survival {
-            let hp: f32 = (self.get_health() - step.get_arrow_player_damage()).max(0.0);
-            self.set_health(hp);
-            self.set_hurt_flash(1.0);
-            self.get_mut_audio().play(SoundEvent::Hurt);
-            if hp <= 0.0 {
-                self.respawn_player(TOAST_KILLED_MOB_DEATH_ZH);
-            }
+        if step.get_arrow_player_damage() > 0.0 {
+            self.apply_player_damage(
+                step.get_arrow_player_damage(),
+                TOAST_KILLED_MOB_DEATH_ZH,
+                false,
+            );
         }
         for &b in step.get_bursts() {
             self.get_mut_vfx().spawn_wind_burst(b);
@@ -2009,7 +2591,7 @@ impl GameScene for MinecraftScene {
         for &picked in step.get_picked_up() {
             let added: u16 = self.collect_item(picked, 1);
             self.get_mut_audio().play(SoundEvent::HotbarClick);
-            if added > 0 || self.get_mode() == GameMode::Creative {
+            if added > 0 || !self.get_mode().is_survival_like() {
                 self.get_mut_command_bar()
                     .show_toast(format!("拾取 {} (+1)", picked.name_zh()));
             }
@@ -2023,15 +2605,16 @@ impl GameScene for MinecraftScene {
         let biome: BiomeId = self
             .get_world()
             .biome_at(cur_p[0].floor() as i32, cur_p[2].floor() as i32);
-        let raining: bool = self.get_raining();
-        self.get_mut_vfx().update(safe_dt, cur_p, raining, biome);
+        let precip: bool = self.get_weather().is_precipitating();
+        self.get_mut_vfx().update(safe_dt, cur_p, precip, biome);
         if input.is_key_just_pressed(KeyCode::Escape) {
             if self.get_command_bar().get_open() {
                 self.get_mut_command_bar().set_open(false);
                 return;
             }
             if self.get_inventory_ui().get_open() {
-                self.get_mut_inventory_ui().set_open(false);
+                self.get_mut_inventory().return_cursor_to_inventory();
+                self.get_mut_inventory_ui().close();
                 return;
             }
             self.set_bow_drawing(false);
@@ -2039,6 +2622,7 @@ impl GameScene for MinecraftScene {
             if self.get_mouse_lock().is_locked() {
                 self.get_mut_mouse_lock().unlock();
             }
+            self.save_active_world(false);
             self.set_ui_screen(UiScreen::PauseMenu);
             self.get_mut_audio().play(SoundEvent::HotbarClick);
             return;
@@ -2051,30 +2635,19 @@ impl GameScene for MinecraftScene {
         }
         if self.get_inventory_ui().get_open() {
             if key_just_ch(input, 'e') {
-                self.get_mut_inventory_ui().set_open(false);
+                self.get_mut_inventory().return_cursor_to_inventory();
+                self.get_mut_inventory_ui().close();
                 self.get_mut_audio().play(SoundEvent::HotbarClick);
                 return;
             }
             let vp_w: f32 = self.get_last_vp_w();
             let vp_h: f32 = self.get_last_vp_h();
-            if let Some(action) = self.get_inventory_ui().handle_click(input, vp_w, vp_h) {
-                match action {
-                    InventoryAction::Equip(chosen) => {
-                        self.set_selected_item(chosen);
-                        if self.get_mode() == GameMode::Creative {
-                            self.set_selected_count(chosen.max_stack());
-                        }
-                        self.get_mut_inventory_ui().set_open(false);
-                        self.get_mut_audio().play(SoundEvent::HotbarClick);
-                    }
-                    InventoryAction::Craft(idx) => {
-                        self.try_craft_recipe(idx);
-                    }
-                    InventoryAction::Close => {
-                        self.get_mut_inventory_ui().set_open(false);
-                        self.get_mut_audio().play(SoundEvent::HotbarClick);
-                    }
-                }
+            let mode_now: GameMode = self.get_mode();
+            if let Some(action) = self
+                .get_inventory_ui()
+                .handle_click(input, vp_w, vp_h, mode_now)
+            {
+                self.apply_inventory_action(action);
             }
             return;
         }
@@ -2084,6 +2657,15 @@ impl GameScene for MinecraftScene {
         }
         if act.get_toggle_f3() {
             self.set_show_f3(!self.get_show_f3());
+        }
+        if act.get_toggle_minimap() {
+            self.set_minimap_enabled(!self.get_minimap_enabled());
+            self.persist_settings();
+            self.get_mut_audio().play(SoundEvent::HotbarClick);
+        }
+        if act.get_quick_save() {
+            self.save_active_world(true);
+            self.get_mut_audio().play(SoundEvent::HotbarClick);
         }
         if act.get_cycle_f5() {
             self.set_perspective(self.get_perspective().next());
@@ -2103,9 +2685,13 @@ impl GameScene for MinecraftScene {
         if act.get_toggle_mute() {
             let muted: bool = self.get_mut_audio().toggle_mute();
             self.set_audio_muted(muted);
+            self.persist_settings();
         }
         if act.get_toggle_weather() {
-            self.set_raining(!self.get_raining());
+            let next_w: WeatherKind = self.get_weather().next();
+            self.set_weather(next_w);
+            self.get_mut_command_bar()
+                .show_toast(format!("天气: {}", next_w.name_zh()));
             self.get_mut_audio().play(SoundEvent::HotbarClick);
         }
         if act.get_cycle_time() {
@@ -2115,19 +2701,22 @@ impl GameScene for MinecraftScene {
         if act.get_increase_radius() {
             let r: i32 = (self.get_world().get_render_radius() + 1).min(28);
             self.get_mut_world().set_render_radius(r);
+            self.persist_settings();
             self.get_mut_command_bar()
                 .show_toast(format!("视距半径: {r} 区块"));
         }
         if act.get_decrease_radius() {
             let r: i32 = (self.get_world().get_render_radius() - 1).max(4);
             self.get_mut_world().set_render_radius(r);
+            self.persist_settings();
             self.get_mut_command_bar()
                 .show_toast(format!("视距半径: {r} 区块"));
         }
         if act.get_toggle_inventory() {
             self.set_bow_drawing(false);
             self.set_bow_charge(0.0);
-            self.get_mut_inventory_ui().set_open(true);
+            self.get_mut_inventory_ui()
+                .open_container(ContainerScreen::Inventory2x2);
             if self.get_mouse_lock().is_locked() {
                 self.get_mut_mouse_lock().unlock();
             }
@@ -2179,6 +2768,7 @@ impl GameScene for MinecraftScene {
             self.set_bow_drawing(false);
             self.set_bow_charge(0.0);
             self.get_mut_touch_ctrl().reset();
+            self.save_active_world(false);
             self.set_ui_screen(UiScreen::PauseMenu);
             self.get_mut_audio().play(SoundEvent::HotbarClick);
             return;
@@ -2187,7 +2777,8 @@ impl GameScene for MinecraftScene {
             self.set_bow_drawing(false);
             self.set_bow_charge(0.0);
             self.get_mut_touch_ctrl().reset();
-            self.get_mut_inventory_ui().set_open(true);
+            self.get_mut_inventory_ui()
+                .open_container(ContainerScreen::Inventory2x2);
             self.get_mut_audio().play(SoundEvent::HotbarClick);
             return;
         }
@@ -2196,28 +2787,33 @@ impl GameScene for MinecraftScene {
             self.get_mut_audio().play(SoundEvent::HotbarClick);
         }
         if touch_act.get_cycle_page() {
-            self.set_hotbar_page((self.get_hotbar_page() + 1) % 3);
+            let next_preset: ShaderPreset = self.get_shader_preset().next();
+            self.set_shader_preset(next_preset);
+            self.persist_settings();
+            self.get_mut_command_bar()
+                .show_toast(format!("光影预设: {}", next_preset.name_zh()));
             self.get_mut_audio().play(SoundEvent::HotbarClick);
         }
         if let Some(slot) = touch_act.get_hotbar_slot() {
-            self.set_selected_slot(slot);
+            self.get_mut_inventory()
+                .set_selected_hotbar(slot % HOTBAR_SLOTS);
+            self.set_equip_t(1.0);
             self.get_mut_audio().play(SoundEvent::HotbarClick);
         }
         if act.get_toggle_gamemode() {
-            let next_mode: GameMode = match self.get_mode() {
-                GameMode::Creative => {
-                    self.set_fly_mode(false);
-                    GameMode::Survival
-                }
-                GameMode::Survival => GameMode::Creative,
-            };
+            let next_mode: GameMode = self.get_mode().next();
             self.set_mode(next_mode);
+            if !next_mode.can_fly_free() {
+                self.set_fly_mode(false);
+            } else if next_mode == GameMode::Spectator {
+                self.set_fly_mode(true);
+            }
             self.get_mut_command_bar()
                 .show_toast(format!("模式: {}", next_mode.name_zh()));
             self.get_mut_audio().play(SoundEvent::HotbarClick);
         }
         if (act.get_double_tap_space() || touch_act.get_double_tap_jump())
-            && self.get_mode() == GameMode::Creative
+            && self.get_mode().can_fly_free()
         {
             self.set_fly_mode(!self.get_fly_mode());
             let mut v: [f32; 3] = self.get_vel();
@@ -2226,53 +2822,69 @@ impl GameScene for MinecraftScene {
             self.get_mut_audio().play(SoundEvent::HotbarClick);
         }
         if act.get_cycle_hotbar_page() {
-            self.set_hotbar_page((self.get_hotbar_page() + 1) % 3);
+            let next_preset: ShaderPreset = self.get_shader_preset().next();
+            self.set_shader_preset(next_preset);
+            self.persist_settings();
+            self.get_mut_command_bar()
+                .show_toast(format!("光影预设: {}", next_preset.name_zh()));
             self.get_mut_audio().play(SoundEvent::HotbarClick);
         }
         if let Some(slot) = act.get_hotbar_slot() {
-            self.set_selected_slot(slot);
+            self.get_mut_inventory()
+                .set_selected_hotbar(slot % HOTBAR_SLOTS);
+            self.set_equip_t(1.0);
             self.get_mut_audio().play(SoundEvent::HotbarClick);
         }
         if act.get_scroll_delta() != 0 {
-            let next_slot: usize =
-                (self.get_selected_slot() as i32 + act.get_scroll_delta()).rem_euclid(9) as usize;
-            self.set_selected_slot(next_slot);
+            let cur: i32 = self.get_inventory().get_selected_hotbar() as i32;
+            let next_slot: usize = (cur + act.get_scroll_delta()).rem_euclid(9) as usize;
+            self.get_mut_inventory().set_selected_hotbar(next_slot);
+            self.set_equip_t(1.0);
             self.get_mut_audio().play(SoundEvent::HotbarClick);
         }
         if act.get_swap_offhand() {
-            let cur_item: HotbarItem = self.selected_item();
-            let cur_icon: ImageBuffer = self.selected_icon();
-            let prev_off: Option<(HotbarItem, ImageBuffer)> = self.get_mut_offhand_item().take();
-            if let Some((off_item, _)) = prev_off {
-                self.set_selected_item(off_item);
-            }
-            self.set_offhand_item(Some((cur_item, cur_icon)));
+            self.get_mut_inventory().swap_offhand();
+            self.set_equip_t(1.0);
             self.get_mut_audio().play(SoundEvent::HotbarClick);
         }
         if act.get_drop_item() {
-            if self.get_mode() == GameMode::Survival && self.selected_count() == 0 {
-                self.get_mut_command_bar().show_toast(TOAST_NO_BLOCKS_ZH);
-            } else {
-                let item: HotbarItem = self.selected_item();
-                if self.get_mode() == GameMode::Survival {
-                    self.set_selected_count(self.selected_count().saturating_sub(1));
-                }
+            if let Some(st) = self.selected_stack() {
+                let item: HotbarItem = st.get_item();
+                self.consume_selected_one();
                 let eye_p: [f32; 3] = self.eye_position();
                 let look_d: [f32; 3] = self.look_dir();
                 self.get_mut_ballistics()
                     .spawn_dropped_item(item, eye_p, look_d);
                 self.set_swing_t(1.0);
                 self.get_mut_audio().play(SoundEvent::HotbarClick);
+            } else {
+                self.get_mut_command_bar().show_toast(TOAST_NO_BLOCKS_ZH);
             }
         }
         if act.get_pick_block()
             && let Some(hit) = self.get_target_hit()
             && hit.get_block_id().is_breakable()
         {
-            self.set_selected_item(HotbarItem::Block(hit.get_block_id()));
+            let picked: HotbarItem = HotbarItem::Block(hit.get_block_id());
+            if !self.get_mode().is_survival_like() {
+                self.set_selected_slot_item(picked, picked.max_stack());
+            } else {
+                let found_idx: Option<usize> = self
+                    .get_inventory()
+                    .get_slots()
+                    .iter()
+                    .take(HOTBAR_SLOTS)
+                    .position(|s: &Option<ItemStack>| {
+                        s.is_some_and(|st: ItemStack| st.get_item() == picked)
+                    });
+                if let Some(i) = found_idx {
+                    self.get_mut_inventory().set_selected_hotbar(i);
+                    self.set_equip_t(1.0);
+                }
+            }
             self.get_mut_audio().play(SoundEvent::HotbarClick);
         }
-        if act.get_respawn() {
+        if act.get_respawn() && !self.get_hardcore_dead() {
             self.respawn_player(TOAST_RESPAWN_ZH);
         }
         if touch_active {
@@ -2369,20 +2981,41 @@ impl GameScene for MinecraftScene {
             coyote_active: self.get_coyote_timer() > 0.0,
             sneak: self.get_sneaking(),
             sprint: shift || self.get_input_mc().get_sprinting_latch() || stick_sprint,
-            flying: self.get_fly_mode(),
+            flying: self.get_fly_mode() || self.get_mode().is_spectator(),
             in_water,
             fly_up: space,
             fly_down: ctrl,
         };
-        let motion: PlayerMotionResult = step_player_physics(
-            &mut pos_mut,
-            &mut vel_mut,
-            self.get_on_ground(),
-            in_water,
-            safe_dt,
-            &motion_in,
-            self.get_world(),
-        );
+        let motion: PlayerMotionResult = if self.get_mode().is_spectator() {
+            step_spectator_motion(
+                &mut pos_mut,
+                &mut vel_mut,
+                safe_dt,
+                motion_in.get_wish_dir(),
+                motion_in.get_sprint(),
+                motion_in.get_fly_up(),
+                motion_in.get_fly_down(),
+            );
+            PlayerMotionResult::new(
+                false,
+                0.0,
+                BlockId::Air,
+                0.0,
+                false,
+                false,
+                motion_in.get_sprint(),
+            )
+        } else {
+            step_player_physics(
+                &mut pos_mut,
+                &mut vel_mut,
+                self.get_on_ground(),
+                in_water,
+                safe_dt,
+                &motion_in,
+                self.get_world(),
+            )
+        };
         self.set_pos(pos_mut);
         let dist_spawn: f32 = (pos_mut[0] - 12.5).hypot(pos_mut[2] - 5.5);
         if dist_spawn > self.get_max_explore_dist() {
@@ -2413,15 +3046,9 @@ impl GameScene for MinecraftScene {
             self.get_mut_audio().play(SoundEvent::Step(
                 motion.get_stepped_block().sound_material(),
             ));
-            if self.get_mode() == GameMode::Survival && impact > 12.5 {
+            if self.get_mode().is_survival_like() && impact > 12.5 {
                 let dmg: f32 = ((impact - 11.5) * 0.75).min(12.0);
-                let hp: f32 = (self.get_health() - dmg).max(0.0);
-                self.set_health(hp);
-                self.set_hurt_flash(1.0);
-                self.get_mut_audio().play(SoundEvent::Hurt);
-                if hp <= 0.0 {
-                    self.respawn_player(TOAST_FALL_DEATH_ZH);
-                }
+                self.apply_player_damage(dmg, TOAST_FALL_DEATH_ZH, false);
             }
         }
         if motion.get_on_ground() && motion.get_moved_dist() > 1e-4 {
@@ -2448,7 +3075,7 @@ impl GameScene for MinecraftScene {
                 }
             }
         }
-        if self.get_mode() == GameMode::Survival {
+        if self.get_mode().is_survival_like() {
             let mut hunger_drain: f32 = 0.0;
             if motion.get_is_sprinting() && motion.get_moved_dist() > 1e-4 {
                 hunger_drain += safe_dt * 0.14;
@@ -2463,13 +3090,7 @@ impl GameScene for MinecraftScene {
                     let dt_drown: f32 = self.get_drown_timer() + safe_dt;
                     if dt_drown >= 1.0 {
                         self.set_drown_timer(dt_drown - 1.0);
-                        let hp: f32 = (self.get_health() - 2.0).max(0.0);
-                        self.set_health(hp);
-                        self.set_hurt_flash(1.0);
-                        self.get_mut_audio().play(SoundEvent::Hurt);
-                        if hp <= 0.0 {
-                            self.respawn_player(TOAST_DROWN_DEATH_ZH);
-                        }
+                        self.apply_player_damage(2.0, TOAST_DROWN_DEATH_ZH, true);
                     } else {
                         self.set_drown_timer(dt_drown);
                     }
@@ -2492,31 +3113,32 @@ impl GameScene for MinecraftScene {
             if self.get_burn_timer() > 0.0 {
                 self.set_burn_timer((self.get_burn_timer() - safe_dt).max(0.0));
                 let burn_dps: f32 = if in_lava { 4.5 } else { 2.0 };
-                let hp: f32 = (self.get_health() - burn_dps * safe_dt).max(0.0);
-                self.set_health(hp);
-                self.set_hurt_flash(0.65);
-                if hp <= 0.0 {
-                    self.respawn_player(TOAST_BURN_DEATH_ZH);
-                }
+                self.apply_player_damage(burn_dps * safe_dt, TOAST_BURN_DEATH_ZH, false);
             }
             if self.get_health() < 20.0 && self.get_hunger() > 14.0 {
-                self.set_health((self.get_health() + safe_dt * 0.45).min(20.0));
+                let regen_rate: f32 = if self.get_saturation() > 0.5 {
+                    0.85
+                } else {
+                    0.45
+                };
+                self.set_health((self.get_health() + safe_dt * regen_rate).min(20.0));
                 hunger_drain += safe_dt * 0.10;
             }
             if hunger_drain > 0.0 {
-                self.set_hunger((self.get_hunger() - hunger_drain).max(0.0));
+                let sat: f32 = self.get_saturation();
+                if sat >= hunger_drain {
+                    self.set_saturation(sat - hunger_drain);
+                } else {
+                    let rem: f32 = hunger_drain - sat;
+                    self.set_saturation(0.0);
+                    self.set_hunger((self.get_hunger() - rem).max(0.0));
+                }
             }
             if self.get_hunger() <= 0.05 {
                 let st: f32 = self.get_starve_timer() + safe_dt;
                 if st >= 2.0 {
                     self.set_starve_timer(st - 2.0);
-                    let hp: f32 = (self.get_health() - 1.0).max(0.0);
-                    self.set_health(hp);
-                    self.set_hurt_flash(0.85);
-                    self.get_mut_audio().play(SoundEvent::Hurt);
-                    if hp <= 0.0 {
-                        self.respawn_player(TOAST_STARVE_DEATH_ZH);
-                    }
+                    self.apply_player_damage(1.0, TOAST_STARVE_DEATH_ZH, true);
                 } else {
                     self.set_starve_timer(st);
                 }
@@ -2553,7 +3175,7 @@ impl GameScene for MinecraftScene {
         );
     }
 
-    /// Renders the Metal PBR 3D scene (or headless sky preview), particles, avatar, and HUD.
+    /// Renders the Metal PBR 3D scene (or headless sky preview), particles, avatar, HUD, and modals.
     ///
     /// # Arguments
     ///
@@ -2623,17 +3245,21 @@ impl GameScene for MinecraftScene {
             let held_item_3d: Option<(HotbarItem, HeldItemAnim)> = if !title_cam
                 && self.get_perspective() == CameraPerspective::FirstPerson
                 && self.get_show_hud()
+                && !self.get_mode().is_spectator()
             {
-                Some((
-                    self.selected_item(),
-                    HeldItemAnim::new(
-                        self.get_walk_phase(),
-                        self.get_swing_t(),
-                        self.get_is_sprinting(),
-                        self.get_anim_time(),
-                        self.get_bow_charge(),
-                    ),
-                ))
+                self.selected_stack().map(|st: ItemStack| {
+                    (
+                        st.get_item(),
+                        HeldItemAnim::new(
+                            self.get_walk_phase(),
+                            self.get_swing_t(),
+                            self.get_is_sprinting(),
+                            self.get_anim_time(),
+                            self.get_bow_charge(),
+                            self.get_equip_t(),
+                        ),
+                    )
+                })
             } else {
                 None
             };
@@ -2659,7 +3285,9 @@ impl GameScene for MinecraftScene {
                 },
                 time_of_day: self.get_time_of_day(),
                 anim_time: self.get_anim_time(),
-                raining: self.get_raining(),
+                weather: self.get_weather(),
+                shader_preset: self.get_shader_preset(),
+                lightning_flash: self.get_lightning_flash(),
                 held_item_3d,
             };
             let mut gpu: GpuVoxelRenderer = take(self.get_mut_gpu_renderer());
@@ -2674,7 +3302,10 @@ impl GameScene for MinecraftScene {
             self.set_gpu_renderer(gpu);
             self.set_last_render_stats(stats);
             self.get_vfx().render(ctx, vp_w, vp_h, &vp_mat);
-            if !title_cam && self.get_perspective() != CameraPerspective::FirstPerson {
+            if !title_cam
+                && self.get_perspective() != CameraPerspective::FirstPerson
+                && !self.get_mode().is_spectator()
+            {
                 draw_third_person_avatar(
                     ctx,
                     [vp_w, vp_h],
@@ -2690,7 +3321,7 @@ impl GameScene for MinecraftScene {
             let fence: u64 = self.get_headless_fence().saturating_add(1);
             self.set_headless_fence(fence);
             let tod: f32 = self.get_time_of_day();
-            let rain: bool = self.get_raining();
+            let rain: bool = self.get_weather().is_precipitating();
             let pool: &mut RenderBufferPool =
                 self.get_mut_headless_pool().get_or_insert_with(|| {
                     let p: RenderBufferPool = RenderBufferPool::with_capacity(2);
@@ -2712,10 +3343,29 @@ impl GameScene for MinecraftScene {
         }
         if self.get_ui_screen() != UiScreen::Playing {
             let snap: MenuStateSnapshot = self.menu_snapshot();
-            draw_game_menu(ctx, vp_w, vp_h, self.get_last_pointer(), &snap);
+            draw_game_menu(
+                ctx,
+                vp_w,
+                vp_h,
+                self.get_last_pointer(),
+                &snap,
+                self.get_cached_worlds(),
+                self.get_world_draft(),
+            );
         }
-        self.get_inventory_ui().draw(ctx, vp_w, vp_h);
-        self.get_command_bar()
-            .draw(ctx, vp_w, vp_h, self.get_safe_top());
+        self.get_inventory_ui().draw(
+            ctx,
+            [vp_w, vp_h],
+            self.get_last_pointer(),
+            self.get_mode(),
+            self.get_inventory(),
+            self.get_block_entities(),
+        );
+        let toast_top: f32 = if cfg!(target_os = "macos") && !self.is_touch_active() {
+            self.get_safe_top().max(26.0)
+        } else {
+            self.get_safe_top()
+        };
+        self.get_command_bar().draw(ctx, vp_w, vp_h, toast_top);
     }
 }

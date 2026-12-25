@@ -227,6 +227,22 @@ impl GpuVoxelRenderer {
         self.get_last_view_proj()
     }
 
+    /// Clears cached chunk meshes and packed super-regions when switching or reloading a world.
+    pub(crate) fn clear_world_meshes(&mut self) {
+        self.get_mut_chunk_meshes().clear();
+        self.get_mut_pending_mesh_queue().clear();
+        self.get_mut_pending_mesh_set().clear();
+        self.get_mut_packed_entries().clear();
+        self.get_mut_packed_instances().clear();
+        self.set_buffer_dirty(true);
+        self.set_force_repack(true);
+        self.set_repack_cooldown(0);
+        self.set_cached_lights_valid(false);
+        self.set_cached_chunk_count(0);
+        self.set_chunk_scan_cooldown(0);
+        self.set_has_sort_chunk(false);
+    }
+
     /// Enqueues newly streamed or modified chunks for parallel greedy meshing.
     ///
     /// # Arguments
@@ -591,10 +607,12 @@ impl GpuVoxelRenderer {
         let prev_vp: [f32; 16] = self.get_prev_view_proj();
         self.set_prev_view_proj(view_proj);
         self.set_last_view_proj(view_proj);
-        let atmo: AtmosphereParams = compute_atmosphere(
+        let atmo: AtmosphereParams = compute_atmosphere_for_preset(
             params.get_time_of_day(),
-            params.get_raining(),
+            params.get_weather(),
             params.get_underwater(),
+            params.get_shader_preset(),
+            params.get_lightning_flash(),
         );
         let light_eye: [f32; 3] = self.get_cached_lights_eye();
         let ldx: f32 = eye[0] - light_eye[0];
@@ -632,7 +650,8 @@ impl GpuVoxelRenderer {
         let sky_h: [f32; 3] = atmo.get_sky_horizon();
         pbr.set_sky_horizon_tod([sky_h[0], sky_h[1], sky_h[2], params.get_time_of_day()]);
         let sky_z: [f32; 3] = atmo.get_sky_zenith();
-        pbr.set_sky_zenith_agx([sky_z[0], sky_z[1], sky_z[2], 1.0]);
+        let agx_flag: f32 = if atmo.get_use_agx() { 1.0 } else { 0.0 };
+        pbr.set_sky_zenith_agx([sky_z[0], sky_z[1], sky_z[2], agx_flag]);
         pbr.set_ibl_sh(atmo.get_ibl_sh());
         pbr.get_mut_local_lights().clear();
         pbr.get_mut_local_lights()

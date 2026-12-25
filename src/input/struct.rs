@@ -66,6 +66,12 @@ pub(crate) struct McFrameActions {
     /// Whether render radius decrease was requested.
     #[get(type(copy))]
     pub(crate) decrease_radius: bool,
+    /// Whether the HUD minimap and compass overlay was toggled.
+    #[get(type(copy))]
+    pub(crate) toggle_minimap: bool,
+    /// Whether quick manual save was triggered.
+    #[get(type(copy))]
+    pub(crate) quick_save: bool,
 }
 
 /// Tracks double-tap sprint, double-tap Creative flight, and keyboard shortcuts.

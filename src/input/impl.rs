@@ -145,6 +145,12 @@ impl McInputTracker {
         if input.is_key_just_pressed(KeyCode::Character('[')) {
             act.set_decrease_radius(true);
         }
+        if key_just_ch(input, 'n') {
+            act.set_toggle_minimap(true);
+        }
+        if key_just_ch(input, 'p') {
+            act.set_quick_save(true);
+        }
         for idx in 0..9_usize {
             let ch: char = char::from(b'1' + idx as u8);
             if input.is_key_just_pressed(KeyCode::Character(ch)) {

@@ -342,3 +342,40 @@ pub(crate) fn block_intersects_player(bx: i32, by: i32, bz: i32, pos: [f32; 3]) 
         && p_min[2] < b_max[2]
         && p_max[2] > b_min[2]
 }
+
+/// Steps unrestricted no-clip camera flight for Spectator mode.
+///
+/// # Arguments
+///
+/// - `&mut [f32; 3]` - Mutable player position.
+/// - `&mut [f32; 3]` - Mutable velocity vector.
+/// - `f32` - Frame delta time in seconds.
+/// - `[f32; 3]` - Desired horizontal movement direction.
+/// - `bool` - Whether sprint boost is held.
+/// - `bool` - Whether upward flight is held.
+/// - `bool` - Whether downward flight is held.
+pub(crate) fn step_spectator_motion(
+    pos: &mut [f32; 3],
+    vel: &mut [f32; 3],
+    dt: f32,
+    wish_dir: [f32; 3],
+    sprint: bool,
+    fly_up: bool,
+    fly_down: bool,
+) {
+    let speed: f32 = if sprint { 24.0 } else { 12.0 };
+    let vy_target: f32 = if fly_up {
+        11.0
+    } else if fly_down {
+        -11.0
+    } else {
+        0.0
+    };
+    let blend: f32 = (14.0 * dt).clamp(0.0, 1.0);
+    vel[0] += (wish_dir[0] * speed - vel[0]) * blend;
+    vel[1] += (vy_target - vel[1]) * blend;
+    vel[2] += (wish_dir[2] * speed - vel[2]) * blend;
+    pos[0] += vel[0] * dt;
+    pos[1] = (pos[1] + vel[1] * dt).clamp(2.0, (CHUNK_HEIGHT as f32) + 24.0);
+    pos[2] += vel[2] * dt;
+}
