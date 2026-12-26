@@ -26,7 +26,7 @@ impl MinecraftScene {
     ///
     /// - `Self` - Initialized sandbox scene ready for `GameEngineHost`.
     pub fn create_with_mobile(headless: bool, mobile_preview: bool) -> Self {
-        let is_mobile_os: bool = cfg!(any(target_os = "ios", target_os = "android"));
+        let is_mobile_os: bool = IS_MOBILE_OS;
         let preload_r: i32 = if headless {
             1
         } else if is_mobile_os || mobile_preview {
@@ -192,6 +192,7 @@ impl MinecraftScene {
             last_vp_h: init_h,
             safe_area_signal: None,
             safe_top: 0.0,
+            safe_bottom: 0.0,
             touch_mode,
             touch_ctrl: TouchController::new(),
         }
@@ -223,6 +224,24 @@ impl MinecraftScene {
             .filter(|v: &f32| v.is_finite() && *v > 0.0)
             .unwrap_or(0.0);
         resolve_safe_top_inset(live, vp_w, vp_h, self.is_touch_active())
+    }
+
+    /// Computes effective bottom inset in logical points from the live OS or browser safe-area signal.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Viewport height in logical points.
+    ///
+    /// # Returns
+    ///
+    /// - `f32` - Sanitized bottom safe-area inset clamped to 14% of viewport height.
+    pub fn effective_safe_bottom(&self, vp_h: f32) -> f32 {
+        let live: f32 = self
+            .try_get_safe_area_signal()
+            .map(|sig: Signal<SafeAreaInsets>| sig.get_untracked().get_bottom())
+            .filter(|v: &f32| v.is_finite() && *v > 0.0)
+            .unwrap_or(0.0);
+        resolve_safe_bottom_inset(live, vp_h)
     }
 
     /// Persists the current graphics, FOV, sensitivity, audio, shader, and touch settings.
@@ -317,10 +336,10 @@ impl MinecraftScene {
     fn load_or_start_world(&mut self, meta: WorldMeta, force_mode: Option<GameMode>) {
         let preload_r: i32 = if self.get_headless() {
             1
-        } else if self.is_touch_active() {
-            2
         } else if cfg!(target_arch = "wasm32") {
             5
+        } else if IS_MOBILE_OS {
+            3
         } else {
             8
         };
@@ -625,6 +644,11 @@ impl MinecraftScene {
             }
             InventoryAction::SelectCategory(cat) => {
                 self.get_mut_inventory_ui().set_recipe_category(cat);
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+            }
+            InventoryAction::ToggleSidePanel => {
+                let next: bool = !self.get_inventory_ui().get_mobile_side_open();
+                self.get_mut_inventory_ui().set_mobile_side_open(next);
                 self.get_mut_audio().play(SoundEvent::HotbarClick);
             }
             InventoryAction::SlotLeft(slot_ref) => {
@@ -1907,6 +1931,7 @@ impl MinecraftScene {
         } else {
             self.get_safe_top()
         };
+        let safe_bottom: f32 = self.get_safe_bottom();
         let compact_hud: bool = touch_active || vp_w < 820.0;
         let status_rect: Rect = if compact_hud {
             let line: String = format!(
@@ -1919,11 +1944,13 @@ impl MinecraftScene {
                 pos[1],
                 pos[2]
             );
-            let fs: f32 = 11.5;
-            let pad_x: f32 = 10.0;
+            let fs: f32 = if vp_w < 430.0 { 10.5 } else { 11.5 };
+            let pad_x: f32 = if vp_w < 430.0 { 7.0 } else { 10.0 };
             let ph: f32 = 28.0;
             let max_w: f32 = if touch_active {
-                (vp_w - 180.0).max(120.0)
+                let tlay: TouchHudLayout =
+                    compute_touch_hud_layout(vp_w, vp_h, safe_top, safe_bottom);
+                (tlay.get_page_btn().get_x() - 18.0).max(120.0)
             } else {
                 (vp_w - 28.0).max(120.0)
             };
@@ -1985,7 +2012,91 @@ impl MinecraftScene {
             );
             r
         };
-        if !touch_active {
+        if touch_active {
+            let tlay: TouchHudLayout = compute_touch_hud_layout(vp_w, vp_h, safe_top, safe_bottom);
+            let mhud: MobileHudRects =
+                compute_mobile_hud_rects(vp_w, vp_h, safe_top, status_rect, tlay);
+            if self.get_minimap_enabled() {
+                draw_compass_strip_in_rect(ctx, mhud.get_compass_rect(), self.get_yaw());
+                draw_minimap_in_rect(
+                    ctx,
+                    mhud.get_minimap_rect(),
+                    mhud.get_minimap_cells(),
+                    self.get_world(),
+                    pos,
+                    self.get_yaw(),
+                );
+            }
+            let (quest_label, all_done): (String, bool) = self.current_quest_label();
+            let qf: f32 = 10.0;
+            let q_bounds: Rect = mhud.get_quest_rect();
+            let qw: f32 =
+                (estimate_scene_text_width(&quest_label, qf) + 16.0).min(q_bounds.get_width());
+            let qrect: Rect = Rect::new(
+                q_bounds.get_x(),
+                q_bounds.get_y(),
+                qw,
+                q_bounds.get_height(),
+            );
+            let (q_body, q_hl, q_sh): (Color, Color, Color) = if all_done {
+                (
+                    Color::rgba(88, 66, 36, 224),
+                    Color::rgba(204, 168, 92, 220),
+                    Color::rgba(46, 34, 18, 236),
+                )
+            } else {
+                (
+                    Color::rgba(36, 54, 38, 220),
+                    Color::rgba(104, 178, 96, 205),
+                    Color::rgba(20, 32, 22, 232),
+                )
+            };
+            draw_voxel_panel(ctx, qrect, q_body, q_hl, q_sh, hud_out);
+            ctx.draw_text(
+                Point::new(
+                    qrect.get_x() + 8.0,
+                    qrect.get_y() + (qrect.get_height() - qf * 1.25) * 0.5,
+                ),
+                quest_label,
+                qf,
+                if all_done {
+                    Color::rgba(255, 238, 152, 252)
+                } else {
+                    Color::rgba(196, 248, 188, 250)
+                },
+            );
+            if let Some(hit) = self.get_target_hit() {
+                let label: String = if self.get_mining_progress() > 0.02 {
+                    format!(
+                        "挖掘: {} ({:.0}%)",
+                        hit.get_block_id().name_zh(),
+                        (self.get_mining_progress() * 100.0).min(100.0)
+                    )
+                } else {
+                    format!("瞄准: {}", hit.get_block_id().name_zh())
+                };
+                let tf: f32 = 10.5;
+                let a_bounds: Rect = mhud.get_aim_rect();
+                let aw: f32 =
+                    (estimate_scene_text_width(&label, tf) + 16.0).min(a_bounds.get_width());
+                let arect: Rect = Rect::new(
+                    a_bounds.get_x(),
+                    a_bounds.get_y(),
+                    aw,
+                    a_bounds.get_height(),
+                );
+                draw_voxel_panel(ctx, arect, hud_body, hud_hl, hud_sh, hud_out);
+                ctx.draw_text(
+                    Point::new(
+                        arect.get_x() + 8.0,
+                        arect.get_y() + (arect.get_height() - tf * 1.25) * 0.5,
+                    ),
+                    label,
+                    tf,
+                    Color::rgba(255, 242, 186, 250),
+                );
+            }
+        } else {
             if self.get_minimap_enabled() {
                 draw_compass_strip(ctx, vp_w, safe_top, self.get_yaw());
                 draw_minimap(ctx, vp_w, safe_top, self.get_world(), pos, self.get_yaw());
@@ -2079,7 +2190,7 @@ impl MinecraftScene {
             draw_f3_overlay(ctx, vp_w, &t);
         }
         let (bar_x, bar_y, bar_w, bar_h, slot_size, slot_gap): (f32, f32, f32, f32, f32, f32) =
-            compute_hotbar_layout(vp_w, vp_h);
+            compute_hotbar_layout(vp_w, vp_h, safe_bottom);
         let pad_in: f32 = (bar_h - slot_size) * 0.5;
         let mut vitals_top_y: f32 = bar_y - 8.0;
         if self.get_mode().is_survival_like() {
@@ -2258,12 +2369,13 @@ impl MinecraftScene {
                 let icon: ImageBuffer = self.get_inventory_ui().icon_for(stack.get_item());
                 draw_item_stack_overlay(ctx, slot_rect, stack, &icon, show_counts);
             }
-            if slot_size >= 38.0 {
+            if slot_size >= 28.0 {
+                let digit_font: f32 = if slot_size < 38.0 { 8.5 } else { 10.0 };
                 ctx.draw_text(
-                    Point::new(sx + 3.0, sy + 2.0),
+                    Point::new(sx + 2.5, sy + 1.5),
                     format!("{}", idx + 1),
-                    10.0,
-                    Color::rgba(232, 238, 240, 232),
+                    digit_font,
+                    Color::rgba(232, 238, 240, 236),
                 );
             }
         }
@@ -2317,9 +2429,8 @@ impl MinecraftScene {
                 .is_some_and(|s: ItemStack| s.get_item() == HotbarItem::Bow);
             draw_touch_hud(
                 ctx,
-                vp_w,
-                vp_h,
-                safe_top,
+                [vp_w, vp_h],
+                [safe_top, safe_bottom],
                 self.get_touch_ctrl(),
                 self.get_fly_mode(),
                 holding_bow,
@@ -2361,7 +2472,12 @@ impl GameScene for MinecraftScene {
                 self.set_thunder_timer(tt);
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        let web_touch_events: Vec<TouchPointerEvent> = drain_web_touch_events();
+        #[cfg(not(target_arch = "wasm32"))]
+        let web_touch_events: Vec<TouchPointerEvent> = Vec::new();
         if self.get_ui_screen() != UiScreen::Playing {
+            drop(web_touch_events);
             self.set_bow_drawing(false);
             self.set_bow_charge(0.0);
             let stream_anchor: [f32; 3] = self.get_pos();
@@ -2749,9 +2865,16 @@ impl GameScene for MinecraftScene {
             let vp_w: f32 = self.get_last_vp_w();
             let vp_h: f32 = self.get_last_vp_h();
             let safe_top: f32 = self.effective_safe_top(vp_w, vp_h);
+            let safe_bottom: f32 = self.effective_safe_bottom(vp_h);
             let fly_now: bool = self.get_fly_mode();
-            self.get_mut_touch_ctrl()
-                .poll(safe_dt, input, vp_w, vp_h, safe_top, fly_now)
+            self.get_mut_touch_ctrl().poll_with_pointers(
+                safe_dt,
+                input,
+                &web_touch_events,
+                [vp_w, vp_h],
+                [safe_top, safe_bottom],
+                fly_now,
+            )
         } else {
             if !self.get_mouse_lock().is_locked() {
                 self.set_bow_drawing(false);
@@ -3215,7 +3338,9 @@ impl GameScene for MinecraftScene {
         self.set_last_vp_w(vp_w);
         self.set_last_vp_h(vp_h);
         let top_inset: f32 = self.effective_safe_top(vp_w, vp_h);
+        let bottom_inset: f32 = self.effective_safe_bottom(vp_h);
         self.set_safe_top(top_inset);
+        self.set_safe_bottom(bottom_inset);
         let metal_active: bool = ctx.is_direct_gpu_active();
         self.set_using_metal_gpu(metal_active);
         let title_cam: bool = self.is_title_camera();
@@ -3366,6 +3491,21 @@ impl GameScene for MinecraftScene {
         } else {
             self.get_safe_top()
         };
-        self.get_command_bar().draw(ctx, vp_w, vp_h, toast_top);
+        if !title_cam && self.get_show_hud() && self.is_touch_active() {
+            let tlay: TouchHudLayout =
+                compute_touch_hud_layout(vp_w, vp_h, toast_top, self.get_safe_bottom());
+            let status_approx: Rect = Rect::new(
+                10.0,
+                toast_top + 10.0,
+                (tlay.get_page_btn().get_x() - 18.0).max(120.0),
+                28.0,
+            );
+            let mhud: MobileHudRects =
+                compute_mobile_hud_rects(vp_w, vp_h, toast_top, status_approx, tlay);
+            self.get_command_bar()
+                .draw_at_toast_y(ctx, vp_w, vp_h, mhud.get_toast_y());
+        } else {
+            self.get_command_bar().draw(ctx, vp_w, vp_h, toast_top);
+        }
     }
 }

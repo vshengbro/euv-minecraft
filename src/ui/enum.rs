@@ -31,6 +31,16 @@ pub enum TouchControlMode {
     Disabled,
 }
 
+/// Pointer phase for multi-touch contact tracking across web and mobile surfaces.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TouchPointerPhase {
+    Down,
+    Move,
+    Up,
+    Cancel,
+    CancelAll,
+}
+
 /// Active pointer capture zone used by the mobile virtual joystick and action pad.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum TouchZone {
@@ -90,6 +100,7 @@ pub enum InventoryAction {
     SlotRight(ContainerSlotRef),
     SlotShift(ContainerSlotRef),
     SelectCategory(Option<RecipeCategory>),
+    ToggleSidePanel,
     Close,
 }
 

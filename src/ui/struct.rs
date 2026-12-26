@@ -66,6 +66,8 @@ pub struct InventoryUi {
     pub(crate) container: ContainerScreen,
     #[get(type(copy))]
     pub(crate) recipe_category: Option<RecipeCategory>,
+    #[get(type(copy))]
+    pub(crate) mobile_side_open: bool,
     pub(crate) items: Vec<(HotbarItem, ImageBuffer)>,
     pub(crate) icon_cache: HashMap<u16, ImageBuffer>,
 }
@@ -173,7 +175,50 @@ pub struct TouchFrameActions {
     pub(crate) hotbar_slot: Option<usize>,
 }
 
-/// Stateful mobile touch HUD controller managing virtual stick drag, look drag, and action buttons.
+/// Non-overlapping auxiliary HUD bounds for mobile portrait and landscape viewports.
+#[derive(Clone, Copy, CustomDebug, Getter, New)]
+pub struct MobileHudRects {
+    #[get(type(copy))]
+    pub(crate) compass_rect: Rect,
+    #[get(type(copy))]
+    pub(crate) minimap_rect: Rect,
+    #[get(type(copy))]
+    pub(crate) minimap_cells: i32,
+    #[get(type(copy))]
+    pub(crate) quest_rect: Rect,
+    #[get(type(copy))]
+    pub(crate) aim_rect: Rect,
+    #[get(type(copy))]
+    pub(crate) toast_y: f32,
+}
+
+/// Incoming per-pointer touch event delivered to [`TouchController::poll_with_pointers`].
+#[derive(Clone, Copy, CustomDebug, Getter, New)]
+pub struct TouchPointerEvent {
+    #[get(type(copy))]
+    pub(crate) pointer_id: u64,
+    #[get(type(copy))]
+    pub(crate) phase: TouchPointerPhase,
+    #[get(type(copy))]
+    pub(crate) pos: Point,
+}
+
+/// One active multi-touch pointer contact tracked by [`TouchController`].
+#[derive(Clone, Copy, CustomDebug, Data, Default)]
+pub struct TouchContactSlot {
+    #[get(type(copy))]
+    pub(crate) active: bool,
+    #[get(type(copy))]
+    pub(crate) pointer_id: u64,
+    #[get(type(copy))]
+    pub(crate) zone: TouchZone,
+    #[get(type(copy))]
+    pub(crate) pos: Point,
+    #[get(type(copy))]
+    pub(crate) last_pos: Point,
+}
+
+/// Stateful mobile touch HUD controller managing multi-touch virtual stick drag, look drag, and action buttons.
 #[derive(Clone, Copy, CustomDebug, Data)]
 pub struct TouchController {
     #[get(type(copy))]
@@ -194,6 +239,8 @@ pub struct TouchController {
     pub(crate) last_look_y: f32,
     #[get(type(copy))]
     pub(crate) has_last_look: bool,
+    #[get(type(copy))]
+    pub(crate) contacts: [TouchContactSlot; MAX_TOUCH_CONTACTS],
 }
 
 /// Interactive slash command and toast notification bar toggled with `T` or `/`.

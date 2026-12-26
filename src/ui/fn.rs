@@ -51,17 +51,22 @@ pub(crate) fn point_in_rect(pt: Point, r: Rect) -> bool {
     x >= rx && x <= rx + r.get_width() && y >= ry && y <= ry + r.get_height()
 }
 
-/// Computes responsive bottom hotbar geometry for desktop, tablet, and phone viewports.
+/// Computes responsive bottom hotbar geometry while respecting the real bottom safe-area inset.
 ///
 /// # Arguments
 ///
 /// - `f32` - Viewport width in logical points.
 /// - `f32` - Viewport height in logical points.
+/// - `f32` - Effective bottom safe-area inset in logical points.
 ///
 /// # Returns
 ///
 /// - `(f32, f32, f32, f32, f32, f32)` - `(bar_x, bar_y, bar_w, bar_h, slot_size, slot_gap)`.
-pub(crate) fn compute_hotbar_layout(vp_w: f32, vp_h: f32) -> (f32, f32, f32, f32, f32, f32) {
+pub(crate) fn compute_hotbar_layout(
+    vp_w: f32,
+    vp_h: f32,
+    safe_bottom: f32,
+) -> (f32, f32, f32, f32, f32, f32) {
     let compact: bool = vp_w < 680.0 || vp_h < 480.0;
     let max_bar_w: f32 = (vp_w - 20.0).max(240.0);
     let slot_gap: f32 = if compact { 3.5 } else { 6.0 };
@@ -72,24 +77,31 @@ pub(crate) fn compute_hotbar_layout(vp_w: f32, vp_h: f32) -> (f32, f32, f32, f32
     let bar_h: f32 = slot_size + pad;
     let bar_x: f32 = (vp_w - bar_w) * 0.5;
     let bottom_margin: f32 = if compact { 10.0 } else { 16.0 };
-    let bar_y: f32 = vp_h - bar_h - bottom_margin;
+    let clean_bottom: f32 = resolve_safe_bottom_inset(safe_bottom, vp_h);
+    let bar_y: f32 = (vp_h - bar_h - bottom_margin - clean_bottom).max(0.0);
     (bar_x, bar_y, bar_w, bar_h, slot_size, slot_gap)
 }
 
-/// Hit-tests a pointer coordinate against the 9 bottom hotbar slots.
+/// Hit-tests a pointer coordinate against the 9 bottom hotbar slots with a bottom safe-area inset.
 ///
 /// # Arguments
 ///
 /// - `Point` - Pointer position in logical viewport coordinates.
 /// - `f32` - Viewport width in logical points.
 /// - `f32` - Viewport height in logical points.
+/// - `f32` - Effective bottom safe-area inset in logical points.
 ///
 /// # Returns
 ///
 /// - `Option<usize>` - Matched slot index in `0..9`.
-pub(crate) fn hit_test_hotbar_slot(ptr: Point, vp_w: f32, vp_h: f32) -> Option<usize> {
+pub(crate) fn hit_test_hotbar_slot(
+    ptr: Point,
+    vp_w: f32,
+    vp_h: f32,
+    safe_bottom: f32,
+) -> Option<usize> {
     let (bar_x, bar_y, bar_w, bar_h, slot_size, slot_gap): (f32, f32, f32, f32, f32, f32) =
-        compute_hotbar_layout(vp_w, vp_h);
+        compute_hotbar_layout(vp_w, vp_h, safe_bottom);
     let pad_half: f32 = (bar_h - slot_size) * 0.5;
     if !point_in_rect(ptr, Rect::new(bar_x, bar_y, bar_w, bar_h)) {
         return None;
@@ -221,6 +233,43 @@ pub(crate) fn draw_voxel_close_icon(ctx: &mut GameRenderContext<'_>, r: Rect) {
     ctx.draw_line(Point::new(x1, y0), Point::new(x0, y1), 2.4, fg);
 }
 
+/// Computes the effective top inset in logical points, avoiding fake browser padding on web targets.
+///
+/// # Arguments
+///
+/// - `f32` - Live OS or browser top safe-area inset.
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+/// - `bool` - Whether touch/mobile HUD mode is active.
+/// - `bool` - Whether running in a WebAssembly browser host (which already constrains the viewport).
+///
+/// # Returns
+///
+/// - `f32` - Sanitized top safe-area inset clamped to 16% of viewport height.
+pub(crate) fn resolve_safe_top_inset_for(
+    live_top: f32,
+    vp_w: f32,
+    vp_h: f32,
+    touch: bool,
+    is_web: bool,
+) -> f32 {
+    let clean: f32 = if live_top.is_finite() && live_top > 0.0 {
+        live_top
+    } else {
+        0.0
+    };
+    let floor: f32 = if is_web {
+        0.0
+    } else if vp_h > vp_w && vp_w < 920.0 {
+        48.0
+    } else if touch || (vp_w >= vp_h && vp_h < 540.0) {
+        28.0
+    } else {
+        0.0
+    };
+    clean.max(floor).min((vp_h.max(240.0) * 0.16).max(0.0))
+}
+
 /// Computes the effective top inset in logical points to keep HUD elements below status bars and cutouts.
 ///
 /// # Arguments
@@ -234,35 +283,49 @@ pub(crate) fn draw_voxel_close_icon(ctx: &mut GameRenderContext<'_>, r: Rect) {
 ///
 /// - `f32` - Sanitized top safe-area inset clamped to 16% of viewport height.
 pub(crate) fn resolve_safe_top_inset(live_top: f32, vp_w: f32, vp_h: f32, touch: bool) -> f32 {
-    let clean: f32 = if live_top.is_finite() && live_top > 0.0 {
-        live_top
-    } else {
-        0.0
-    };
-    let floor: f32 = if vp_h > vp_w && vp_w < 920.0 {
-        48.0
-    } else if touch || (vp_w >= vp_h && vp_h < 540.0) {
-        28.0
-    } else {
-        0.0
-    };
-    clean.max(floor).min((vp_h.max(240.0) * 0.16).max(0.0))
+    resolve_safe_top_inset_for(live_top, vp_w, vp_h, touch, cfg!(target_arch = "wasm32"))
 }
 
-/// Computes ergonomic mobile touch HUD layout for phone landscape, portrait, and tablet screens.
+/// Computes the sanitized bottom safe-area inset in logical points for home indicators and browser bars.
+///
+/// # Arguments
+///
+/// - `f32` - Live OS or browser bottom safe-area inset.
+/// - `f32` - Viewport height in logical points.
+///
+/// # Returns
+///
+/// - `f32` - Sanitized bottom safe-area inset clamped to 14% of viewport height.
+pub(crate) fn resolve_safe_bottom_inset(live_bottom: f32, vp_h: f32) -> f32 {
+    let clean: f32 = if live_bottom.is_finite() && live_bottom > 0.0 {
+        live_bottom
+    } else {
+        0.0
+    };
+    clean.min((vp_h.max(240.0) * 0.14).max(0.0))
+}
+
+/// Computes ergonomic mobile touch HUD layout respecting both top and bottom safe-area insets.
 ///
 /// # Arguments
 ///
 /// - `f32` - Viewport width in logical points.
 /// - `f32` - Viewport height in logical points.
 /// - `f32` - Effective top safe-area inset in logical points.
+/// - `f32` - Effective bottom safe-area inset in logical points.
 ///
 /// # Returns
 ///
 /// - `TouchHudLayout` - Screen-space bounds for virtual stick, action buttons, and top controls.
-pub(crate) fn compute_touch_hud_layout(vp_w: f32, vp_h: f32, safe_top: f32) -> TouchHudLayout {
+pub(crate) fn compute_touch_hud_layout(
+    vp_w: f32,
+    vp_h: f32,
+    safe_top: f32,
+    safe_bottom: f32,
+) -> TouchHudLayout {
     let compact: bool = vp_w < 680.0 || vp_h < 460.0;
-    let (_, bar_y, _, _, _, _): (f32, f32, f32, f32, f32, f32) = compute_hotbar_layout(vp_w, vp_h);
+    let (_, bar_y, _, _, _, _): (f32, f32, f32, f32, f32, f32) =
+        compute_hotbar_layout(vp_w, vp_h, safe_bottom);
     let safe_x: f32 = if vp_w > vp_h && vp_h < 500.0 {
         24.0
     } else {
@@ -300,6 +363,96 @@ pub(crate) fn compute_touch_hud_layout(vp_w: f32, vp_h: f32, safe_top: f32) -> T
         inv_btn,
         camera_btn,
         page_btn,
+    }
+}
+
+/// Computes non-overlapping compass, minimap, quest, aim, and toast bounds for mobile/touch viewports.
+///
+/// # Arguments
+///
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Viewport height in logical points.
+/// - `f32` - Effective top safe-area inset in logical points.
+/// - `Rect` - Top-left compact status pill rectangle.
+/// - `TouchHudLayout` - Active touch button and joystick geometry.
+///
+/// # Returns
+///
+/// - `MobileHudRects` - Non-overlapping bounds for auxiliary HUD elements.
+pub(crate) fn compute_mobile_hud_rects(
+    vp_w: f32,
+    vp_h: f32,
+    safe_top: f32,
+    status_rect: Rect,
+    touch_layout: TouchHudLayout,
+) -> MobileHudRects {
+    let top_row_bot: f32 = (status_rect.get_y() + status_rect.get_height())
+        .max(touch_layout.get_pause_btn().get_y() + touch_layout.get_pause_btn().get_height());
+    let right_edge: f32 =
+        touch_layout.get_pause_btn().get_x() + touch_layout.get_pause_btn().get_width();
+    let row2_y: f32 = top_row_bot + 6.0;
+    if vp_w < 640.0 {
+        let cells: i32 = 15;
+        let map_px: f32 = cells as f32 * 4.2;
+        let map_w: f32 = map_px + 8.0;
+        let map_h: f32 = map_px + 22.0;
+        let map_x: f32 = (right_edge - map_w).max(vp_w * 0.68);
+        let minimap_rect: Rect = Rect::new(map_x, row2_y, map_w, map_h);
+        let left_avail: f32 = (map_x - 18.0).max(120.0);
+        let compass_rect: Rect = Rect::new(10.0, row2_y, left_avail.min(196.0), 20.0);
+        let quest_rect: Rect = Rect::new(10.0, row2_y + 25.0, left_avail, 22.0);
+        let aim_rect: Rect = Rect::new(10.0, row2_y + 52.0, left_avail.min(180.0), 22.0);
+        let toast_y: f32 = (row2_y + map_h + 8.0).min(vp_h * 0.36);
+        MobileHudRects::new(
+            compass_rect,
+            minimap_rect,
+            cells,
+            quest_rect,
+            aim_rect,
+            toast_y,
+        )
+    } else {
+        let status_r: f32 = status_rect.get_x() + status_rect.get_width();
+        let btns_l: f32 = touch_layout.get_page_btn().get_x();
+        let center_gap: f32 = (btns_l - status_r - 16.0).max(0.0);
+        let compass_w: f32 = center_gap.min(200.0);
+        let compass_x: f32 = if compass_w >= 120.0 {
+            let ideal: f32 = (vp_w - compass_w) * 0.5;
+            let lo: f32 = status_r + 8.0;
+            let hi: f32 = (btns_l - compass_w - 8.0).max(lo);
+            ideal.clamp(lo, hi)
+        } else {
+            10.0
+        };
+        let compass_rect: Rect = if compass_w >= 120.0 {
+            Rect::new(compass_x, safe_top + 10.0, compass_w, 22.0)
+        } else {
+            Rect::new(10.0, row2_y, 180.0, 20.0)
+        };
+        let cells: i32 = 15;
+        let max_map_h: f32 = (touch_layout.get_sneak_btn().get_y() - row2_y - 8.0).max(60.0);
+        let map_px: f32 = (cells as f32 * 4.0).min((max_map_h - 22.0).max(36.0));
+        let map_w: f32 = map_px + 8.0;
+        let map_h: f32 = map_px + 22.0;
+        let minimap_rect: Rect = Rect::new(right_edge - map_w, row2_y, map_w, map_h);
+        let quest_y: f32 = if compass_w >= 120.0 {
+            status_rect.get_y() + status_rect.get_height() + 6.0
+        } else {
+            row2_y + 25.0
+        };
+        let left_max_w: f32 = (minimap_rect.get_x() - 24.0).clamp(120.0, 248.0);
+        let quest_rect: Rect = Rect::new(10.0, quest_y, left_max_w, 22.0);
+        let aim_rect: Rect = Rect::new(10.0, quest_y + 26.0, left_max_w.min(184.0), 22.0);
+        let toast_y: f32 =
+            (compass_rect.get_y() + compass_rect.get_height() + 8.0).min(vp_h * 0.25);
+        MobileHudRects::new(
+            compass_rect,
+            minimap_rect,
+            cells,
+            quest_rect,
+            aim_rect,
+            toast_y,
+        )
     }
 }
 
@@ -658,24 +811,23 @@ fn draw_icon_swap_page(ctx: &mut GameRenderContext<'_>, r: Rect, fg: Color) {
 /// # Arguments
 ///
 /// - `&mut GameRenderContext<'_>` - Active frame render context.
-/// - `f32` - Viewport width in logical points.
-/// - `f32` - Viewport height in logical points.
+/// - `[f32; 2]` - Viewport `[width, height]` in logical points.
+/// - `[f32; 2]` - Effective `[safe_top, safe_bottom]` insets in logical points.
 /// - `&TouchController` - Live touch controller state for press highlights and knob offset.
 /// - `bool` - Whether creative flight mode is active.
 /// - `bool` - Whether the player currently holds the bow.
 pub(crate) fn draw_touch_hud(
     ctx: &mut GameRenderContext<'_>,
-    vp_w: f32,
-    vp_h: f32,
-    safe_top: f32,
+    vp: [f32; 2],
+    insets: [f32; 2],
     ctrl: &TouchController,
     flying: bool,
     bow_selected: bool,
 ) {
-    let layout: TouchHudLayout = compute_touch_hud_layout(vp_w, vp_h, safe_top);
+    let layout: TouchHudLayout = compute_touch_hud_layout(vp[0], vp[1], insets[0], insets[1]);
     let center: Point = layout.get_stick_center();
     let rad: f32 = layout.get_stick_radius();
-    let stick_active: bool = ctrl.get_active_zone() == TouchZone::Stick;
+    let stick_active: bool = ctrl.is_zone_active(TouchZone::Stick);
     let sx: f32 = ctrl.get_stick_x();
     let sy: f32 = ctrl.get_stick_y();
     let sprinting_stick: bool = stick_active && sy <= -0.75 && sx.hypot(sy) >= 0.85;
@@ -761,11 +913,11 @@ pub(crate) fn draw_touch_hud(
         },
     );
     let fg: Color = Color::rgba(242, 246, 244, 248);
-    let jump_active: bool = ctrl.get_active_zone() == TouchZone::Jump;
+    let jump_active: bool = ctrl.is_zone_active(TouchZone::Jump);
     let sneak_active: bool =
-        ctrl.get_active_zone() == TouchZone::Sneak || (!flying && ctrl.get_sneak_latched());
-    let attack_active: bool = ctrl.get_active_zone() == TouchZone::Attack;
-    let use_active: bool = ctrl.get_active_zone() == TouchZone::Use;
+        ctrl.is_zone_active(TouchZone::Sneak) || (!flying && ctrl.get_sneak_latched());
+    let attack_active: bool = ctrl.is_zone_active(TouchZone::Attack);
+    let use_active: bool = ctrl.is_zone_active(TouchZone::Use);
     draw_touch_pad_base(ctx, layout.get_jump_btn(), jump_active, false);
     draw_icon_arrow_up(ctx, layout.get_jump_btn(), flying, fg);
     draw_touch_pad_base(ctx, layout.get_sneak_btn(), sneak_active, sneak_active);
@@ -909,9 +1061,13 @@ pub(crate) fn main_menu_buttons(
     let gap: f32 = if short { 7.0 } else { 12.0 };
     let total_h: f32 = bh * 5.0 + gap * 4.0;
     let start_y: f32 = if short {
-        (vp_h - total_h - 32.0).max(118.0)
+        let max_y: f32 = (vp_h - total_h - 12.0).max(0.0);
+        let min_y: f32 = 108.0_f32.min(max_y);
+        (vp_h - total_h - 32.0).clamp(min_y, max_y)
     } else {
-        (vp_h * 0.36).clamp(180.0, (vp_h - total_h - 48.0).max(160.0))
+        let upper: f32 = (vp_h - total_h - 48.0).max(120.0);
+        let lower: f32 = 180.0_f32.min(upper);
+        (vp_h * 0.36).clamp(lower, upper)
     };
     [
         (
@@ -1019,9 +1175,10 @@ pub(crate) fn pause_menu_layout(
 /// # Returns
 ///
 /// - `(Rect, [Rect; 12], Rect, f32, f32)` - Card rect, 12 control rects, Back rect, row start Y, and row stride.
-fn settings_menu_layout(vp_w: f32, vp_h: f32) -> (Rect, [Rect; 12], Rect, f32, f32) {
+pub(crate) fn settings_menu_layout(vp_w: f32, vp_h: f32) -> (Rect, [Rect; 12], Rect, f32, f32) {
     let short: bool = vp_h < 560.0;
-    let cw: f32 = (vp_w - 24.0).clamp(320.0, 580.0);
+    let max_cw: f32 = (vp_w - 16.0).max(240.0);
+    let cw: f32 = (vp_w - 24.0).clamp(280.0_f32.min(max_cw), 580.0);
     let header_h: f32 = if short { 46.0 } else { 74.0 };
     let back_h: f32 = if short { 30.0 } else { 38.0 };
     let avail_rows: f32 = (vp_h - header_h - back_h - 38.0).max(210.0);
@@ -1081,9 +1238,11 @@ fn settings_menu_layout(vp_w: f32, vp_h: f32) -> (Rect, [Rect; 12], Rect, f32, f
 /// # Returns
 ///
 /// - `(Rect, Rect, [Rect; 5])` - Card rect, scrollable list area rect, and `[Play, Create, Rename, Delete, Back]`.
-fn world_select_layout(vp_w: f32, vp_h: f32) -> (Rect, Rect, [Rect; 5]) {
-    let cw: f32 = (vp_w - 28.0).clamp(340.0, 680.0);
-    let ch: f32 = (vp_h - 28.0).clamp(320.0, 500.0);
+pub(crate) fn world_select_layout(vp_w: f32, vp_h: f32) -> (Rect, Rect, [Rect; 5]) {
+    let max_cw: f32 = (vp_w - 16.0).max(240.0);
+    let max_ch: f32 = (vp_h - 16.0).max(240.0);
+    let cw: f32 = (vp_w - 28.0).clamp(300.0_f32.min(max_cw), 680.0);
+    let ch: f32 = (vp_h - 28.0).clamp(280.0_f32.min(max_ch), 500.0);
     let cx: f32 = (vp_w - cw) * 0.5;
     let cy: f32 = (vp_h - ch) * 0.5;
     let hdr_h: f32 = if ch < 380.0 { 54.0 } else { 76.0 };
@@ -1125,9 +1284,11 @@ fn world_select_layout(vp_w: f32, vp_h: f32) -> (Rect, Rect, [Rect; 5]) {
 /// # Returns
 ///
 /// - `(Rect, [Rect; 5])` - Card rect and `[RandomSeed, ModeBtn, GenBtn, ConfirmBtn, CancelBtn]`.
-fn create_world_layout(vp_w: f32, vp_h: f32) -> (Rect, [Rect; 5]) {
-    let cw: f32 = (vp_w - 28.0).clamp(320.0, 540.0);
-    let ch: f32 = (vp_h - 28.0).clamp(300.0, 410.0);
+pub(crate) fn create_world_layout(vp_w: f32, vp_h: f32) -> (Rect, [Rect; 5]) {
+    let max_cw: f32 = (vp_w - 16.0).max(240.0);
+    let max_ch: f32 = (vp_h - 16.0).max(240.0);
+    let cw: f32 = (vp_w - 28.0).clamp(280.0_f32.min(max_cw), 540.0);
+    let ch: f32 = (vp_h - 28.0).clamp(280.0_f32.min(max_ch), 410.0);
     let cx: f32 = (vp_w - cw) * 0.5;
     let cy: f32 = (vp_h - ch) * 0.5;
     let row_y0: f32 = cy + if ch < 340.0 { 66.0 } else { 86.0 };
@@ -1157,9 +1318,11 @@ fn create_world_layout(vp_w: f32, vp_h: f32) -> (Rect, [Rect; 5]) {
 /// # Returns
 ///
 /// - `(Rect, Rect)` - Card rectangle and Back button rectangle.
-fn controls_menu_layout(vp_w: f32, vp_h: f32) -> (Rect, Rect) {
-    let cw: f32 = (vp_w - 24.0).clamp(320.0, 680.0);
-    let ch: f32 = (vp_h - 20.0).clamp(320.0, 460.0);
+pub(crate) fn controls_menu_layout(vp_w: f32, vp_h: f32) -> (Rect, Rect) {
+    let max_cw: f32 = (vp_w - 16.0).max(240.0);
+    let max_ch: f32 = (vp_h - 16.0).max(240.0);
+    let cw: f32 = (vp_w - 24.0).clamp(280.0_f32.min(max_cw), 680.0);
+    let ch: f32 = (vp_h - 20.0).clamp(280.0_f32.min(max_ch), 460.0);
     let cx: f32 = (vp_w - cw) * 0.5;
     let cy: f32 = (vp_h - ch) * 0.5;
     let back_h: f32 = if ch < 380.0 { 34.0 } else { 42.0 };
@@ -1331,7 +1494,7 @@ pub(crate) fn draw_game_menu(
             let narrow: bool = vp_w < 680.0;
             let short: bool = vp_h < 500.0;
             let scrim_w: f32 = if narrow {
-                vp_w
+                vp_w * 0.85
             } else {
                 (vp_w * 0.46).clamp(360.0, 560.0)
             };
@@ -1340,11 +1503,8 @@ pub(crate) fn draw_game_menu(
             for i in 0..strips {
                 let x0: f32 = (i as f32 * sw).floor();
                 let x1: f32 = ((i + 1) as f32 * sw).floor().max(x0 + 1.0);
-                let t: f32 = if narrow {
-                    0.72
-                } else {
-                    1.0 - (i as f32 / (strips - 1) as f32)
-                };
+                let ramp: f32 = 1.0 - (i as f32 / (strips - 1) as f32);
+                let t: f32 = if narrow { ramp * 0.68 } else { ramp };
                 let smooth_t: f32 = t * t * (3.0 - 2.0 * t);
                 let alpha: u8 = (smooth_t * 178.0).clamp(0.0, 178.0) as u8;
                 if alpha > 0 {
@@ -1357,22 +1517,28 @@ pub(crate) fn draw_game_menu(
             let btns: [(Rect, &'static str, MenuAction, bool); 5] = main_menu_buttons(vp_w, vp_h);
             let left_x: f32 = btns[0].0.get_x();
             let title_y: f32 = if short {
-                38.0
+                36.0
             } else {
                 (vp_h * 0.14).clamp(58.0, 148.0)
             };
-            if !short {
-                let badge_w: f32 = 236.0_f32.min(vp_w - left_x - 20.0);
-                let badge_r: Rect = Rect::new(left_x, title_y - 30.0, badge_w, 24.0);
-                draw_voxel_panel(ctx, badge_r, oak_hdr, oak_hl, oak_sh, stone_out);
-                ctx.draw_text(
-                    Point::new(left_x + 10.0, title_y - 25.0),
-                    MENU_BADGE_ZH.to_string(),
-                    11.0,
-                    Color::rgba(255, 242, 206, 250),
-                );
-            }
-            let title_font: f32 = if short { 32.0 } else { 44.0 };
+            let badge_h: f32 = if short { 20.0 } else { 24.0 };
+            let badge_y: f32 = if short {
+                (title_y - 24.0).max(8.0)
+            } else {
+                title_y - 30.0
+            };
+            let badge_font: f32 = if short { 10.0 } else { 11.0 };
+            let badge_w: f32 =
+                (if short { 216.0_f32 } else { 236.0_f32 }).min(vp_w - left_x - 20.0);
+            let badge_r: Rect = Rect::new(left_x, badge_y, badge_w, badge_h);
+            draw_voxel_panel(ctx, badge_r, oak_hdr, oak_hl, oak_sh, stone_out);
+            ctx.draw_text(
+                Point::new(left_x + 10.0, badge_y + (badge_h - badge_font * 1.25) * 0.5),
+                MENU_BADGE_ZH.to_string(),
+                badge_font,
+                Color::rgba(255, 242, 206, 250),
+            );
+            let title_font: f32 = if short { 30.0 } else { 44.0 };
             ctx.draw_text(
                 Point::new(left_x + 3.0, title_y + 3.0),
                 MENU_TITLE_EN.to_string(),
@@ -1385,7 +1551,7 @@ pub(crate) fn draw_game_menu(
                 title_font,
                 Color::rgba(248, 252, 244, 255),
             );
-            let bar_y: f32 = title_y + title_font + 8.0;
+            let bar_y: f32 = title_y + title_font + if short { 5.0 } else { 8.0 };
             ctx.fill_rect(
                 Rect::new(left_x, bar_y, 52.0, 5.0),
                 Color::rgba(92, 198, 66, 250),
@@ -2081,6 +2247,73 @@ pub(crate) fn draw_f3_overlay(ctx: &mut GameRenderContext<'_>, vp_w: f32, t: &F3
     }
 }
 
+/// Draws a cardinal compass strip inside an arbitrary bounding rectangle.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `Rect` - Compass bar bounding rectangle.
+/// - `f32` - Player yaw angle in radians.
+pub(crate) fn draw_compass_strip_in_rect(ctx: &mut GameRenderContext<'_>, rect: Rect, yaw: f32) {
+    let x: f32 = rect.get_x();
+    let y: f32 = rect.get_y();
+    let w: f32 = rect.get_width();
+    let h: f32 = rect.get_height();
+    if w < 100.0 || h < 16.0 {
+        return;
+    }
+    let compact: bool = h < 22.0 || w < 200.0;
+    ctx.fill_rect(rect, Color::rgba(18, 22, 28, 198));
+    ctx.stroke_rect(rect, 1.0, Color::rgba(116, 128, 138, 185));
+    let heading_deg: f32 = yaw.to_degrees().rem_euclid(360.0);
+    for step in 0..24_usize {
+        let deg: f32 = step as f32 * 15.0;
+        let delta: f32 = (heading_deg - deg + 540.0).rem_euclid(360.0) - 180.0;
+        if delta.abs() <= 72.0 {
+            let px: f32 = x + w * 0.5 + (delta / 72.0) * (w * 0.44);
+            let tick_h: f32 = if step % 3 == 0 { 4.5 } else { 2.5 };
+            ctx.fill_rect(
+                Rect::new(px - 0.5, y + h - tick_h - 1.0, 1.0, tick_h),
+                Color::rgba(148, 162, 178, 145),
+            );
+        }
+    }
+    for &(label, deg) in &COMPASS_LABELS {
+        let mut delta: f32 = (heading_deg - deg + 540.0).rem_euclid(360.0) - 180.0;
+        if delta.abs() <= 72.0 {
+            delta /= 72.0;
+            let px: f32 = x + w * 0.5 + delta * (w * 0.44);
+            let is_active: bool = delta.abs() < 0.22;
+            let is_cardinal: bool = label.len() == 1;
+            let font_sz: f32 = if compact {
+                if is_active { 10.5 } else { 9.0 }
+            } else if is_active {
+                12.5
+            } else {
+                10.5
+            };
+            let col: Color = if is_active {
+                Color::rgba(255, 250, 210, 255)
+            } else if is_cardinal {
+                Color::rgba(222, 232, 240, 226)
+            } else {
+                Color::rgba(176, 190, 204, 192)
+            };
+            let tw: f32 = estimate_ui_width(label, font_sz);
+            ctx.draw_text(
+                Point::new(px - tw * 0.5, y + (h - font_sz * 1.25) * 0.42),
+                label.to_string(),
+                font_sz,
+                col,
+            );
+        }
+    }
+    ctx.fill_rect(
+        Rect::new(x + w * 0.5 - 1.5, y, 3.0, 4.5),
+        Color::rgba(126, 244, 108, 255),
+    );
+}
+
 /// Draws a sleek top-center cardinal compass strip tracking the player's horizontal yaw.
 ///
 /// # Arguments
@@ -2102,92 +2335,47 @@ pub(crate) fn draw_compass_strip(
     let h: f32 = 24.0;
     let x: f32 = (vp_w - w) * 0.5;
     let y: f32 = safe_top + 10.0;
-    ctx.fill_rect(Rect::new(x, y, w, h), Color::rgba(18, 22, 28, 198));
-    ctx.stroke_rect(Rect::new(x, y, w, h), 1.0, Color::rgba(116, 128, 138, 185));
-    let heading_deg: f32 = yaw.to_degrees().rem_euclid(360.0);
-    for step in 0..24_usize {
-        let deg: f32 = step as f32 * 15.0;
-        let delta: f32 = (heading_deg - deg + 540.0).rem_euclid(360.0) - 180.0;
-        if delta.abs() <= 72.0 {
-            let px: f32 = x + w * 0.5 + (delta / 72.0) * (w * 0.44);
-            let tick_h: f32 = if step % 3 == 0 { 5.0 } else { 3.0 };
-            ctx.fill_rect(
-                Rect::new(px - 0.5, y + h - tick_h - 1.0, 1.0, tick_h),
-                Color::rgba(148, 162, 178, 145),
-            );
-        }
-    }
-    for &(label, deg) in &COMPASS_LABELS {
-        let mut delta: f32 = (heading_deg - deg + 540.0).rem_euclid(360.0) - 180.0;
-        if delta.abs() <= 72.0 {
-            delta /= 72.0;
-            let px: f32 = x + w * 0.5 + delta * (w * 0.44);
-            let is_active: bool = delta.abs() < 0.22;
-            let is_cardinal: bool = label.len() == 1;
-            let font_sz: f32 = if is_active { 12.5 } else { 10.5 };
-            let col: Color = if is_active {
-                Color::rgba(255, 250, 210, 255)
-            } else if is_cardinal {
-                Color::rgba(222, 232, 240, 226)
-            } else {
-                Color::rgba(176, 190, 204, 192)
-            };
-            let tw: f32 = estimate_ui_width(label, font_sz);
-            ctx.draw_text(
-                Point::new(px - tw * 0.5, y + if is_active { 3.0 } else { 4.5 }),
-                label.to_string(),
-                font_sz,
-                col,
-            );
-        }
-    }
-    ctx.fill_rect(
-        Rect::new(x + w * 0.5 - 1.5, y, 3.0, 5.0),
-        Color::rgba(126, 244, 108, 255),
-    );
+    draw_compass_strip_in_rect(ctx, Rect::new(x, y, w, h), yaw);
 }
 
-/// Draws a live corner terrain minimap sampling surface block colors around the player.
+/// Draws a live terrain minimap inside a caller-provided bounding rectangle.
 ///
 /// # Arguments
 ///
 /// - `&mut GameRenderContext<'_>` - Active frame render context.
-/// - `f32` - Viewport width in logical points.
-/// - `f32` - Effective top safe-area inset in logical points.
+/// - `Rect` - Outer minimap panel rectangle.
+/// - `i32` - Odd grid sample count per axis (`15` compact, `21` desktop).
 /// - `&InfiniteWorld` - Active world for terrain color sampling.
 /// - `[f32; 3]` - Current player world position.
 /// - `f32` - Current player yaw in radians.
-pub(crate) fn draw_minimap(
+pub(crate) fn draw_minimap_in_rect(
     ctx: &mut GameRenderContext<'_>,
-    vp_w: f32,
-    safe_top: f32,
+    rect: Rect,
+    cells: i32,
     world: &InfiniteWorld,
     pos: [f32; 3],
     yaw: f32,
 ) {
-    if vp_w < 720.0 {
-        return;
-    }
-    let cells: i32 = 21;
-    let cell_px: f32 = 4.5;
-    let map_px: f32 = cells as f32 * cell_px;
-    let frame_w: f32 = map_px + 8.0;
-    let frame_h: f32 = map_px + 24.0;
-    let fx: f32 = vp_w - frame_w - 14.0;
-    let fy: f32 = safe_top + 92.0;
+    let fx: f32 = rect.get_x();
+    let fy: f32 = rect.get_y();
+    let frame_w: f32 = rect.get_width();
+    let frame_h: f32 = rect.get_height();
+    let grid: i32 = cells.max(7);
+    let map_px: f32 = (frame_w - 8.0).min(frame_h - 22.0).max(28.0);
+    let cell_px: f32 = map_px / grid as f32;
     draw_voxel_panel(
         ctx,
-        Rect::new(fx, fy, frame_w, frame_h),
+        rect,
         Color::rgba(26, 30, 36, 218),
         Color::rgba(96, 104, 114, 186),
         Color::rgba(14, 16, 20, 234),
         Color::rgba(10, 12, 16, 248),
     );
-    let ox: f32 = fx + 4.0;
+    let ox: f32 = fx + (frame_w - map_px) * 0.5;
     let oy: f32 = fy + 4.0;
     let px0: i32 = pos[0].floor() as i32;
     let pz0: i32 = pos[2].floor() as i32;
-    let half: i32 = cells / 2;
+    let half: i32 = grid / 2;
     for dz in -half..=half {
         for dx in -half..=half {
             let wx: i32 = px0 + dx * 2;
@@ -2219,25 +2407,70 @@ pub(crate) fn draw_minimap(
     }
     let cx: f32 = ox + map_px * 0.5;
     let cy: f32 = oy + map_px * 0.5;
-    ctx.fill_circle(Point::new(cx, cy), 3.2, Color::rgba(255, 246, 132, 255));
-    let dir_x: f32 = -yaw.sin() * 8.0;
-    let dir_z: f32 = -yaw.cos() * 8.0;
+    let dot_r: f32 = if map_px < 72.0 { 2.6 } else { 3.2 };
+    ctx.fill_circle(Point::new(cx, cy), dot_r, Color::rgba(255, 246, 132, 255));
+    let arrow_len: f32 = if map_px < 72.0 { 6.5 } else { 8.0 };
+    let dir_x: f32 = -yaw.sin() * arrow_len;
+    let dir_z: f32 = -yaw.cos() * arrow_len;
     ctx.draw_line(
         Point::new(cx, cy),
         Point::new(cx + dir_x, cy + dir_z),
-        1.8,
+        1.6,
         Color::rgba(255, 246, 132, 255),
     );
     let coord_txt: String = format!("{:.0}, {:.0}", pos[0], pos[2]);
-    let n_box: Rect = Rect::new(cx - 8.0, oy - 2.0, 16.0, 13.0);
+    let n_box: Rect = Rect::new(cx - 7.0, oy - 1.0, 14.0, 12.0);
     ctx.fill_rect(n_box, Color::rgba(16, 20, 26, 220));
-    draw_centered_in_rect(ctx, n_box, "N", 9.5, Color::rgba(255, 238, 148, 255));
+    draw_centered_in_rect(ctx, n_box, "N", 8.5, Color::rgba(255, 238, 148, 255));
+    let footer_font: f32 = if frame_w < 84.0 { 8.5 } else { 10.0 };
     draw_centered_in_rect(
         ctx,
-        Rect::new(fx, oy + map_px + 1.0, frame_w, 18.0),
+        Rect::new(
+            fx,
+            oy + map_px + 1.0,
+            frame_w,
+            (frame_h - map_px - 5.0).max(14.0),
+        ),
         &coord_txt,
-        10.0,
+        footer_font,
         Color::rgba(222, 232, 228, 240),
+    );
+}
+
+/// Draws a live corner terrain minimap sampling surface block colors around the player.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Effective top safe-area inset in logical points.
+/// - `&InfiniteWorld` - Active world for terrain color sampling.
+/// - `[f32; 3]` - Current player world position.
+/// - `f32` - Current player yaw in radians.
+pub(crate) fn draw_minimap(
+    ctx: &mut GameRenderContext<'_>,
+    vp_w: f32,
+    safe_top: f32,
+    world: &InfiniteWorld,
+    pos: [f32; 3],
+    yaw: f32,
+) {
+    if vp_w < 720.0 {
+        return;
+    }
+    let cells: i32 = 21;
+    let map_px: f32 = cells as f32 * 4.5;
+    let frame_w: f32 = map_px + 8.0;
+    let frame_h: f32 = map_px + 24.0;
+    let fx: f32 = vp_w - frame_w - 14.0;
+    let fy: f32 = safe_top + 92.0;
+    draw_minimap_in_rect(
+        ctx,
+        Rect::new(fx, fy, frame_w, frame_h),
+        cells,
+        world,
+        pos,
+        yaw,
     );
 }
 

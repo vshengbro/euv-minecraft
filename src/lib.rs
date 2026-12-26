@@ -90,8 +90,7 @@ use euv::{
 };
 #[cfg(target_arch = "wasm32")]
 use euv::{
-    KeyEvent, Modifiers, PointerDevice, PointerEvent, ViewportMetrics, WebPlatform, WindowEvent,
-    WindowId,
+    KeyEvent, Modifiers, PointerDevice, ViewportMetrics, WebPlatform, WindowEvent, WindowId,
 };
 #[cfg(target_arch = "wasm32")]
 use js_sys::{Function, Reflect};
@@ -100,5 +99,6 @@ use lombok_macros::*;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
 #[cfg(target_arch = "wasm32")]
 use web_sys::{
-    Document, DomRect, HtmlCanvasElement, KeyboardEvent, MouseEvent, WheelEvent, Window, window,
+    Document, DomRect, Event, EventTarget, HtmlCanvasElement, KeyboardEvent, PointerEvent,
+    WheelEvent, Window, window,
 };

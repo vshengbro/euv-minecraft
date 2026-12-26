@@ -180,6 +180,8 @@ pub struct MinecraftScene {
     #[get(type(copy))]
     pub(crate) safe_top: f32,
     #[get(type(copy))]
+    pub(crate) safe_bottom: f32,
+    #[get(type(copy))]
     pub(crate) touch_mode: TouchControlMode,
     pub(crate) touch_ctrl: TouchController,
 }

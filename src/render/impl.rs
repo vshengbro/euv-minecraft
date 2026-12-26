@@ -164,6 +164,14 @@ impl Default for GpuVoxelRenderer {
             last_sort_chunk: ChunkCoord::new(0, 0),
             last_sort_forward: [0.0; 2],
             has_sort_chunk: false,
+            #[cfg(target_arch = "wasm32")]
+            web_submit_frame: 0,
+            #[cfg(target_arch = "wasm32")]
+            web_upload_cursor: 0,
+            #[cfg(target_arch = "wasm32")]
+            web_upload_wave: 0,
+            #[cfg(target_arch = "wasm32")]
+            web_gl_epoch: 0,
         }
     }
 }
@@ -215,6 +223,14 @@ impl GpuVoxelRenderer {
             last_sort_chunk: ChunkCoord::new(0, 0),
             last_sort_forward: [0.0; 2],
             has_sort_chunk: false,
+            #[cfg(target_arch = "wasm32")]
+            web_submit_frame: 0,
+            #[cfg(target_arch = "wasm32")]
+            web_upload_cursor: 0,
+            #[cfg(target_arch = "wasm32")]
+            web_upload_wave: 0,
+            #[cfg(target_arch = "wasm32")]
+            web_gl_epoch: web_gl_context_restored_epoch(),
         }
     }
 
@@ -267,14 +283,7 @@ impl GpuVoxelRenderer {
     /// - `&InfiniteWorld` - World containing loaded chunks.
     /// - `[f32; 3]` - Current camera eye position for nearest-first meshing priority.
     /// - `[f32; 2]` - Current horizontal camera look direction for forward-first tie breaking.
-    /// - `bool` - Whether mobile OS or compact phone viewport meshing budgets apply.
-    fn sync_chunk_meshes(
-        &mut self,
-        world: &InfiniteWorld,
-        eye: [f32; 3],
-        forward_xz: [f32; 2],
-        is_mobile_vp: bool,
-    ) {
+    fn sync_chunk_meshes(&mut self, world: &InfiniteWorld, eye: [f32; 3], forward_xz: [f32; 2]) {
         let world_chunk_count: usize = world.get_chunks().len();
         let scan_cd: u8 = self.get_chunk_scan_cooldown().saturating_sub(1);
         self.set_chunk_scan_cooldown(scan_cd);
@@ -331,13 +340,15 @@ impl GpuVoxelRenderer {
                 self.set_last_sort_forward(sort_forward);
                 self.set_has_sort_chunk(true);
             }
-            let budget: usize = if is_mobile_vp {
-                if self.get_packed_entries().is_empty() {
-                    MOBILE_FIRST_MESH_BUDGET
-                } else {
-                    MOBILE_STREAM_MESH_BUDGET
+            let budget: usize = {
+                #[cfg(any(target_os = "ios", target_os = "android"))]
+                {
+                    if self.get_packed_entries().is_empty() {
+                        MOBILE_FIRST_MESH_BUDGET
+                    } else {
+                        MOBILE_STREAM_MESH_BUDGET
+                    }
                 }
-            } else {
                 #[cfg(target_arch = "wasm32")]
                 {
                     if self.get_packed_entries().is_empty() {
@@ -346,7 +357,7 @@ impl GpuVoxelRenderer {
                         WASM_STREAM_MESH_BUDGET
                     }
                 }
-                #[cfg(not(target_arch = "wasm32"))]
+                #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
                 {
                     if self.get_packed_entries().is_empty() {
                         NATIVE_FIRST_MESH_BUDGET
@@ -589,18 +600,17 @@ impl GpuVoxelRenderer {
         let lights_forced: bool = self.get_force_repack();
         let vp_w: f32 = params.get_vp_w();
         let vp_h: f32 = params.get_vp_h();
-        let is_mobile_vp: bool =
-            cfg!(any(target_os = "ios", target_os = "android")) || vp_w.min(vp_h) < 600.0;
         let forward: [f32; 3] = params.get_rig().get_forward();
-        self.sync_chunk_meshes(world, eye, [forward[0], forward[2]], is_mobile_vp);
+        self.sync_chunk_meshes(world, eye, [forward[0], forward[2]]);
         let scale: f32 = ctx.scale_factor();
         let (target_w, target_h): (u32, u32) = resolve_render_target_dims(vp_w, vp_h, scale);
         let aspect: f32 = (target_w as f32 / target_h.max(1) as f32).max(0.1);
+        let eff_fov_y_rad: f32 = compute_effective_fov_y_rad(params.get_fov_deg(), aspect);
         let view_proj: [f32; 16] = build_view_proj(
             eye,
             rig.get_forward(),
             aspect,
-            params.get_fov_deg().clamp(50.0, 100.0).to_radians(),
+            eff_fov_y_rad,
             RENDER_NEAR_PLANE,
             RENDER_FAR_PLANE,
         );
@@ -657,6 +667,50 @@ impl GpuVoxelRenderer {
         pbr.get_mut_local_lights()
             .extend_from_slice(self.get_cached_lights());
         pbr.set_debug_view_mode(0);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let gl_epoch: u32 = web_gl_context_restored_epoch();
+            if gl_epoch != self.get_web_gl_epoch() {
+                let (_, rebuilt_uploads): (Vec<GpuMaterialData3D>, Vec<GpuTextureMipUpload>) =
+                    build_all_pbr_assets(false);
+                self.set_pending_mip_uploads(rebuilt_uploads);
+                self.set_web_gl_epoch(gl_epoch);
+                self.set_web_submit_frame(0);
+                self.set_web_upload_cursor(0);
+                self.set_web_upload_wave(0);
+            }
+            let frame_idx: u32 = self.get_web_submit_frame().saturating_add(1);
+            self.set_web_submit_frame(frame_idx);
+            let total_uploads: usize = self.get_pending_mip_uploads().len();
+            let wave: u8 = self.get_web_upload_wave();
+            let should_stream: bool = total_uploads > 0
+                && ((wave == 0 && frame_idx >= 2)
+                    || (wave == 1 && frame_idx >= WEB_MIP_WAVE2_START_FRAME));
+            if should_stream {
+                let start_idx: usize = self.get_web_upload_cursor().min(total_uploads);
+                let end_idx: usize = start_idx
+                    .saturating_add(WEB_MIP_BATCH_LIMIT)
+                    .min(total_uploads);
+                let batch: Vec<GpuTextureMipUpload> =
+                    self.get_pending_mip_uploads()[start_idx..end_idx].to_vec();
+                pbr.set_texture_uploads(batch);
+                if end_idx >= total_uploads {
+                    if wave == 0 {
+                        self.set_web_upload_wave(1);
+                        self.set_web_upload_cursor(0);
+                    } else {
+                        self.set_web_upload_wave(2);
+                        self.set_web_upload_cursor(0);
+                        self.set_pending_mip_uploads(Vec::new());
+                    }
+                } else {
+                    self.set_web_upload_cursor(end_idx);
+                }
+            } else {
+                pbr.get_mut_texture_uploads().clear();
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         if !self.get_pending_mip_uploads().is_empty() {
             let uploads: Vec<GpuTextureMipUpload> = take(self.get_mut_pending_mip_uploads());
             pbr.set_texture_uploads(uploads);
@@ -715,7 +769,7 @@ impl GpuVoxelRenderer {
         mobs.append_pbr_meshes(eye, &mut dyn_frame);
         append_ballistics_3d_meshes(ballistics, eye, &mut dyn_frame);
         if let Some((item, anim)) = params.get_held_item_3d() {
-            append_first_person_3d_item(rig, item, anim, &mut dyn_frame);
+            append_first_person_3d_item(rig, item, anim, aspect, eff_fov_y_rad, &mut dyn_frame);
         }
         frame_batches.sort_unstable_by_key(|b: &GpuPbrDrawBatch| b.get_sort_key());
         let draw_batches: usize = frame_batches.len();

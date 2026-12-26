@@ -28,35 +28,49 @@ pub(crate) const REGION_CHUNKS: i32 = 4;
 pub(crate) const LIGHT_REFRESH_DIST_SQ: f32 = 1.5 * 1.5;
 /// Elapsed seconds threshold (10Hz) that triggers a dynamic light refresh.
 pub(crate) const LIGHT_REFRESH_INTERVAL: f32 = 0.10;
-/// Maximum display scale factor applied to mobile phone 3D render targets.
-pub(crate) const MOBILE_MAX_RENDER_SCALE: f32 = 1.0;
-/// Maximum total pixel budget (960x540) for mobile phone 3D render targets.
-pub(crate) const MOBILE_MAX_RENDER_PIXELS: f32 = 960.0 * 540.0;
-/// Initial chunk meshing budget per frame on mobile OS / phone viewports.
-pub(crate) const MOBILE_FIRST_MESH_BUDGET: usize = 16;
-/// Streaming chunk meshing budget per frame on mobile OS / phone viewports.
-pub(crate) const MOBILE_STREAM_MESH_BUDGET: usize = 2;
-/// Maximum display scale factor applied to WebAssembly 3D render targets.
+/// Maximum display scale factor applied to native mobile OS 3D render targets.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub(crate) const MOBILE_MAX_RENDER_SCALE: f32 = 2.0;
+/// Maximum total pixel budget for native mobile OS 3D render targets.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub(crate) const MOBILE_MAX_RENDER_PIXELS: f32 = 2048.0 * 1152.0;
+/// Initial chunk meshing budget per frame on native mobile OS targets.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub(crate) const MOBILE_FIRST_MESH_BUDGET: usize = 64;
+/// Streaming chunk meshing budget per frame on native mobile OS targets.
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub(crate) const MOBILE_STREAM_MESH_BUDGET: usize = 8;
+/// Maximum display scale factor applied to WebAssembly 3D render targets (desktop and mobile web).
 #[cfg(target_arch = "wasm32")]
-pub(crate) const WASM_MAX_RENDER_SCALE: f32 = 1.5;
+pub(crate) const WASM_MAX_RENDER_SCALE: f32 = 2.5;
 /// Maximum total pixel budget (2560x1600) for WebAssembly 3D render targets.
 #[cfg(target_arch = "wasm32")]
 pub(crate) const WASM_MAX_RENDER_PIXELS: f32 = 2560.0 * 1600.0;
 /// Maximum display scale factor applied to native desktop 3D render targets.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub(crate) const NATIVE_MAX_RENDER_SCALE: f32 = 2.0;
-/// Initial chunk meshing budget per frame on WebAssembly.
+/// Initial chunk meshing budget per frame on WebAssembly (covers full `preload_r = 5` grid on Frame 1).
 #[cfg(target_arch = "wasm32")]
-pub(crate) const WASM_FIRST_MESH_BUDGET: usize = 64;
+pub(crate) const WASM_FIRST_MESH_BUDGET: usize = 128;
 /// Streaming chunk meshing budget per frame on WebAssembly.
 #[cfg(target_arch = "wasm32")]
-pub(crate) const WASM_STREAM_MESH_BUDGET: usize = 6;
+pub(crate) const WASM_STREAM_MESH_BUDGET: usize = 12;
 /// Initial chunk meshing budget per frame on native desktop.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub(crate) const NATIVE_FIRST_MESH_BUDGET: usize = 128;
 /// Streaming chunk meshing budget per frame on native desktop.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub(crate) const NATIVE_STREAM_MESH_BUDGET: usize = 16;
+/// Reference aspect ratio below which Hor+ vertical FOV expansion preserves wide horizontal framing.
+pub(crate) const HOR_PLUS_REF_ASPECT: f32 = 1.45;
+/// Maximum vertical FOV in degrees applied under portrait Hor+ compensation.
+pub(crate) const HOR_PLUS_MAX_FOV_Y_DEG: f32 = 128.0;
+/// Maximum PBR texture mip uploads submitted per frame on WebAssembly to avoid single-frame GPU stalls.
+#[cfg(target_arch = "wasm32")]
+pub(crate) const WEB_MIP_BATCH_LIMIT: usize = 260;
+/// Frame index at which the WebAssembly PBR mip confirmation wave begins to guard against `KHR_parallel_shader_compile`.
+#[cfg(target_arch = "wasm32")]
+pub(crate) const WEB_MIP_WAVE2_START_FRAME: u32 = 20;
 /// Near-field radius retained at full block-by-block mesh detail.
 pub(crate) const CHUNK_LOD_MEDIUM_RADIUS: f32 = 6.0;
 /// Distance at which the coarsest terrain proxy is selected.

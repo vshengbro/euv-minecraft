@@ -535,19 +535,19 @@ fn mobile_responsive_layouts_and_touch_controls_verified() {
             assert!(rect.get_y() >= 0.0 && rect.get_y() + rect.get_height() <= h + 0.5);
         }
         let (bx, by, bw, bh, slot_sz, _gap): (f32, f32, f32, f32, f32, f32) =
-            compute_hotbar_layout(w, h);
+            compute_hotbar_layout(w, h, 0.0);
         assert!(bx >= 0.0 && bx + bw <= w + 0.5);
         assert!(by >= 0.0 && by + bh <= h + 0.5);
         assert!(slot_sz >= 28.0);
         let safe_top: f32 = resolve_safe_top_inset(0.0, w, h, true);
-        let tlay: TouchHudLayout = compute_touch_hud_layout(w, h, safe_top);
+        let tlay: TouchHudLayout = compute_touch_hud_layout(w, h, safe_top, 0.0);
         assert!(tlay.get_stick_radius() >= 40.0);
         assert!(tlay.get_attack_btn().get_x() + tlay.get_attack_btn().get_width() <= w + 0.5);
         assert!(tlay.get_pause_btn().get_x() + tlay.get_pause_btn().get_width() <= w + 0.5);
         assert!(tlay.get_pause_btn().get_y() >= safe_top + 9.5);
     }
     let safe_top_land: f32 = resolve_safe_top_inset(0.0, 844.0, 390.0, true);
-    let lay: TouchHudLayout = compute_touch_hud_layout(844.0, 390.0, safe_top_land);
+    let lay: TouchHudLayout = compute_touch_hud_layout(844.0, 390.0, safe_top_land, 0.0);
     let mut ctrl: TouchController = TouchController::new();
     let mut inp: InputState = InputState::default();
     let c: Point = lay.get_stick_center();
@@ -585,4 +585,287 @@ fn hotbar_wheel_scroll_direction_matches_platform_delta() {
         tracker.poll(1.0 / 60.0, &inp_up, false).get_scroll_delta(),
         -1
     );
+}
+
+#[test]
+fn main_menu_and_modal_layouts_never_panic_on_boundary_viewports() {
+    let widths: [f32; 7] = [320.0, 360.0, 390.0, 412.0, 680.0, 844.0, 1440.0];
+    let heights: [f32; 11] = [
+        340.0, 390.0, 499.0, 500.0, 501.0, 503.0, 505.0, 506.0, 640.0, 844.0, 900.0,
+    ];
+    for w in widths {
+        for h in heights {
+            let btns: [(Rect, &str, MenuAction, bool); 5] = main_menu_buttons(w, h);
+            for (rect, _, _, _) in btns {
+                assert!(rect.get_width() > 0.0 && rect.get_height() > 0.0);
+                assert!(rect.get_x() >= 0.0 && rect.get_x() + rect.get_width() <= w + 0.5);
+                assert!(rect.get_y() >= 0.0 && rect.get_y() + rect.get_height() <= h + 0.5);
+            }
+            let (card, pbtns): (Rect, [(Rect, &str, MenuAction, bool); 5]) =
+                pause_menu_layout(w, h);
+            assert!(card.get_width() > 0.0 && card.get_height() > 0.0);
+            for (rect, _, _, _) in pbtns {
+                assert!(rect.get_width() > 0.0 && rect.get_height() > 0.0);
+            }
+            let (scard, sctrls, sback, _, _): (Rect, [Rect; 12], Rect, f32, f32) =
+                settings_menu_layout(w, h);
+            assert!(scard.get_width() > 0.0 && sback.get_width() > 0.0);
+            assert_eq!(sctrls.len(), 12);
+            let (wcard, wlist, wbtns): (Rect, Rect, [Rect; 5]) = world_select_layout(w, h);
+            assert!(wcard.get_width() > 0.0 && wlist.get_height() > 0.0 && wbtns.len() == 5);
+            let (ccard, cbtns): (Rect, [Rect; 5]) = create_world_layout(w, h);
+            assert!(ccard.get_width() > 0.0 && cbtns.len() == 5);
+            let (kcard, kback): (Rect, Rect) = controls_menu_layout(w, h);
+            assert!(kcard.get_width() > 0.0 && kback.get_width() > 0.0);
+        }
+    }
+}
+
+#[test]
+fn mobile_viewport_render_target_preserves_high_dpr_parity() {
+    let (pw, ph): (u32, u32) = resolve_render_target_dims(390.0, 844.0, 3.0);
+    assert!(
+        pw >= 780 && ph >= 1688,
+        "expected crisp high-DPR portrait FBO, got {pw}x{ph}"
+    );
+    let (lw, lh): (u32, u32) = resolve_render_target_dims(844.0, 390.0, 3.0);
+    assert!(
+        lw >= 1688 && lh >= 780,
+        "expected crisp high-DPR landscape FBO, got {lw}x{lh}"
+    );
+    let (dw, dh): (u32, u32) = resolve_render_target_dims(1440.0, 900.0, 2.0);
+    assert!(
+        dw >= 2160 && dh >= 1350,
+        "expected crisp desktop FBO, got {dw}x{dh}"
+    );
+}
+
+#[test]
+fn portrait_hor_plus_fov_and_pickaxe_frustum_visibility_verified() {
+    let cases: [(f32, f32); 3] = [(1440.0, 900.0), (390.0, 844.0), (844.0, 390.0)];
+    let eye: [f32; 3] = [0.0, 64.0, 0.0];
+    let forward: [f32; 3] = [0.0, 0.0, -1.0];
+    for (vp_w, vp_h) in cases {
+        let aspect: f32 = vp_w / vp_h;
+        let fov_y: f32 = compute_effective_fov_y_rad(70.0, aspect);
+        let fov_x_deg: f32 = (2.0 * ((fov_y * 0.5).tan() * aspect).atan()).to_degrees();
+        assert!(
+            fov_x_deg >= 82.0,
+            "viewport {vp_w}x{vp_h} horizontal FOV collapsed to {fov_x_deg:.1} deg"
+        );
+        let vp_mat: [f32; 16] = build_view_proj(
+            eye,
+            forward,
+            aspect,
+            fov_y,
+            RENDER_NEAR_PLANE,
+            RENDER_FAR_PLANE,
+        );
+        let anchor: [f32; 3] = compute_first_person_anchor_base(aspect, fov_y);
+        let sample_points: [[f32; 3]; 3] = [
+            [eye[0] + anchor[0], eye[1] + anchor[1], eye[2] - anchor[2]],
+            [
+                eye[0] + anchor[0] - 0.015,
+                eye[1] + anchor[1] - 0.048,
+                eye[2] - (anchor[2] + 0.016),
+            ],
+            [
+                eye[0] + anchor[0],
+                eye[1] + anchor[1] + 0.14,
+                eye[2] - anchor[2],
+            ],
+        ];
+        for pt in sample_points {
+            let projected: Option<Point> = project_to_viewport(pt, &vp_mat, vp_w, vp_h);
+            assert!(
+                projected.is_some(),
+                "held item point clipped out of frustum on {vp_w}x{vp_h}"
+            );
+            let Some(screen_pt) = projected else {
+                continue;
+            };
+            assert!(
+                screen_pt.get_x() > vp_w * 0.50 && screen_pt.get_x() < vp_w * 0.96,
+                "held item x={} out of visible right band on {vp_w}x{vp_h}",
+                screen_pt.get_x()
+            );
+            assert!(
+                screen_pt.get_y() > vp_h * 0.35 && screen_pt.get_y() < vp_h * 0.95,
+                "held item y={} out of visible lower band on {vp_w}x{vp_h}",
+                screen_pt.get_y()
+            );
+        }
+    }
+    let desktop_fov: f32 = compute_effective_fov_y_rad(70.0, 1440.0 / 900.0).to_degrees();
+    assert!((desktop_fov - 70.0).abs() < 0.01);
+}
+
+#[test]
+fn web_safe_area_hotbar_and_mobile_hud_non_overlap_verified() {
+    assert_eq!(
+        resolve_safe_top_inset_for(0.0, 390.0, 844.0, true, true),
+        0.0
+    );
+    assert_eq!(
+        resolve_safe_top_inset_for(47.0, 390.0, 844.0, true, true),
+        47.0
+    );
+    let (_, by0, _, _, _, _): (f32, f32, f32, f32, f32, f32) =
+        compute_hotbar_layout(390.0, 844.0, 0.0);
+    let (_, by34, _, _, _, _): (f32, f32, f32, f32, f32, f32) =
+        compute_hotbar_layout(390.0, 844.0, 34.0);
+    assert!((by0 - by34 - 34.0).abs() < 0.01);
+    for &(vp_w, vp_h) in &[(390.0_f32, 844.0_f32), (844.0_f32, 390.0_f32)] {
+        let safe_top: f32 = resolve_safe_top_inset_for(0.0, vp_w, vp_h, true, true);
+        let tlay: TouchHudLayout = compute_touch_hud_layout(vp_w, vp_h, safe_top, 0.0);
+        let status_w: f32 = (tlay.get_page_btn().get_x() - 18.0).clamp(120.0, 210.0);
+        let status_rect: Rect = Rect::new(10.0, safe_top + 10.0, status_w, 28.0);
+        let mhud: MobileHudRects =
+            compute_mobile_hud_rects(vp_w, vp_h, safe_top, status_rect, tlay);
+        let (bx, by, bw, bh, _, _): (f32, f32, f32, f32, f32, f32) =
+            compute_hotbar_layout(vp_w, vp_h, 0.0);
+        let hotbar_rect: Rect = Rect::new(bx, by, bw, bh);
+        let sc: Point = tlay.get_stick_center();
+        let sr: f32 = tlay.get_stick_radius();
+        let stick_rect: Rect = Rect::new(sc.get_x() - sr, sc.get_y() - sr, sr * 2.0, sr * 2.0);
+        let boxes: [Rect; 14] = [
+            status_rect,
+            tlay.get_page_btn(),
+            tlay.get_camera_btn(),
+            tlay.get_inv_btn(),
+            tlay.get_pause_btn(),
+            mhud.get_compass_rect(),
+            mhud.get_minimap_rect(),
+            mhud.get_quest_rect(),
+            mhud.get_aim_rect(),
+            stick_rect,
+            tlay.get_attack_btn(),
+            tlay.get_use_btn(),
+            tlay.get_sneak_btn(),
+            tlay.get_jump_btn(),
+        ];
+        for (i, a) in boxes.iter().enumerate() {
+            assert!(
+                a.get_x() >= -0.5 && a.get_x() + a.get_width() <= vp_w + 0.5,
+                "box {i} horizontally out of bounds on {vp_w}x{vp_h}: {a:?}"
+            );
+            assert!(
+                a.get_y() >= -0.5 && a.get_y() + a.get_height() <= vp_h + 0.5,
+                "box {i} vertically out of bounds on {vp_w}x{vp_h}: {a:?}"
+            );
+            for (j, b) in boxes.iter().enumerate().skip(i + 1) {
+                let overlap_x: bool = a.get_x() < b.get_x() + b.get_width() - 0.5
+                    && a.get_x() + a.get_width() > b.get_x() + 0.5;
+                let overlap_y: bool = a.get_y() < b.get_y() + b.get_height() - 0.5
+                    && a.get_y() + a.get_height() > b.get_y() + 0.5;
+                assert!(
+                    !(overlap_x && overlap_y),
+                    "HUD boxes {i} ({a:?}) and {j} ({b:?}) overlap on {vp_w}x{vp_h}"
+                );
+            }
+        }
+        assert!(
+            hotbar_rect.get_y() >= 0.0
+                && hotbar_rect.get_y() + hotbar_rect.get_height() <= vp_h + 0.5
+        );
+    }
+}
+
+#[test]
+fn narrow_inventory_recipe_book_toggle_and_multitouch_verified() {
+    let mut inv_ui: InventoryUi = InventoryUi::new(build_item_icon);
+    inv_ui.open_container(ContainerScreen::Inventory2x2);
+    let toggle_opt: Option<Rect> = inv_ui.mobile_side_toggle_rect(390.0, 844.0);
+    assert!(toggle_opt.is_some());
+    assert!(inv_ui.mobile_side_toggle_rect(1280.0, 720.0).is_none());
+    let Some(toggle_rect) = toggle_opt else {
+        return;
+    };
+    let mut click_inp: InputState = InputState::default();
+    click_inp.set_pointer_position(Point::new(
+        toggle_rect.get_x() + toggle_rect.get_width() * 0.5,
+        toggle_rect.get_y() + toggle_rect.get_height() * 0.5,
+    ));
+    let _: bool = click_inp
+        .get_mut_buttons_just_pressed()
+        .insert(PointerButton::Primary);
+    assert_eq!(
+        inv_ui.handle_click(&click_inp, 390.0, 844.0, GameMode::Survival),
+        Some(InventoryAction::ToggleSidePanel)
+    );
+    inv_ui.set_mobile_side_open(true);
+    let mut ctrl: TouchController = TouchController::new();
+    let tlay: TouchHudLayout = compute_touch_hud_layout(390.0, 844.0, 0.0, 0.0);
+    let sc: Point = tlay.get_stick_center();
+    let atk: Rect = tlay.get_attack_btn();
+    let atk_pt: Point = Point::new(
+        atk.get_x() + atk.get_width() * 0.5,
+        atk.get_y() + atk.get_height() * 0.5,
+    );
+    let idle_inp: InputState = InputState::default();
+    let evs_down: [TouchPointerEvent; 3] = [
+        TouchPointerEvent::new(10, TouchPointerPhase::Down, sc),
+        TouchPointerEvent::new(11, TouchPointerPhase::Down, Point::new(200.0, 320.0)),
+        TouchPointerEvent::new(12, TouchPointerPhase::Down, atk_pt),
+    ];
+    let a0: TouchFrameActions = ctrl.poll_with_pointers(
+        1.0 / 60.0,
+        &idle_inp,
+        &evs_down,
+        [390.0, 844.0],
+        [0.0, 0.0],
+        false,
+    );
+    assert!(a0.get_attack_just());
+    assert!(ctrl.is_zone_active(TouchZone::Stick));
+    assert!(ctrl.is_zone_active(TouchZone::Attack));
+    let evs_move: [TouchPointerEvent; 2] = [
+        TouchPointerEvent::new(
+            10,
+            TouchPointerPhase::Move,
+            Point::new(sc.get_x(), sc.get_y() - tlay.get_stick_radius()),
+        ),
+        TouchPointerEvent::new(11, TouchPointerPhase::Move, Point::new(224.0, 310.0)),
+    ];
+    let a1: TouchFrameActions = ctrl.poll_with_pointers(
+        1.0 / 60.0,
+        &idle_inp,
+        &evs_move,
+        [390.0, 844.0],
+        [0.0, 0.0],
+        false,
+    );
+    assert!(a1.get_stick_y() < -0.8);
+    assert!((a1.get_look_dx() - 24.0).abs() < 0.01);
+    assert!(a1.get_attack_down());
+    let evs_lift_look: [TouchPointerEvent; 1] = [TouchPointerEvent::new(
+        11,
+        TouchPointerPhase::Up,
+        Point::new(224.0, 310.0),
+    )];
+    let a2: TouchFrameActions = ctrl.poll_with_pointers(
+        1.0 / 60.0,
+        &idle_inp,
+        &evs_lift_look,
+        [390.0, 844.0],
+        [0.0, 0.0],
+        false,
+    );
+    assert!(a2.get_stick_y() < -0.8);
+    assert!(a2.get_attack_down());
+    let evs_blur: [TouchPointerEvent; 1] = [TouchPointerEvent::new(
+        0,
+        TouchPointerPhase::CancelAll,
+        Point::new(0.0, 0.0),
+    )];
+    let a3: TouchFrameActions = ctrl.poll_with_pointers(
+        1.0 / 60.0,
+        &idle_inp,
+        &evs_blur,
+        [390.0, 844.0],
+        [0.0, 0.0],
+        false,
+    );
+    assert_eq!(a3.get_stick_y(), 0.0);
+    assert!(!a3.get_attack_down());
 }

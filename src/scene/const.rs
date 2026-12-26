@@ -55,3 +55,4 @@ pub(crate) const QUEST_REWARD_3_ZH: &str = "★ 成就达成[荒野猎手]: 奖�
 pub(crate) const QUEST_REWARD_4_ZH: &str = "★ 成就达成[秘宝猎人]: 奖励 钻石 x4 + 2级经验";
 pub(crate) const QUEST_REWARD_5_ZH: &str = "★ 成就达成[建筑大师]: 全状态回复 + 3级经验";
 pub(crate) const EMPTY_HAND_ZH: &str = "空手";
+pub(crate) const IS_MOBILE_OS: bool = cfg!(any(target_os = "ios", target_os = "android"));

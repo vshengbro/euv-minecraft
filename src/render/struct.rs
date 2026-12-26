@@ -144,6 +144,22 @@ pub struct GpuVoxelRenderer {
     /// Whether `last_sort_chunk` has been initialized.
     #[get(type(copy))]
     pub(crate) has_sort_chunk: bool,
+    /// Submitted WebGL2 frame counter used to schedule staggered PBR mip uploads after async shader compile.
+    #[cfg(target_arch = "wasm32")]
+    #[get(type(copy))]
+    pub(crate) web_submit_frame: u32,
+    /// Current slice index into `pending_mip_uploads` during WebAssembly staggered texture streaming.
+    #[cfg(target_arch = "wasm32")]
+    #[get(type(copy))]
+    pub(crate) web_upload_cursor: usize,
+    /// Active WebAssembly texture upload wave (`0` initial stream, `1` post-compile confirmation, `2` complete).
+    #[cfg(target_arch = "wasm32")]
+    #[get(type(copy))]
+    pub(crate) web_upload_wave: u8,
+    /// Last observed WebGL context-restoration epoch triggering automatic PBR texture re-upload.
+    #[cfg(target_arch = "wasm32")]
+    #[get(type(copy))]
+    pub(crate) web_gl_epoch: u32,
 }
 
 /// Camera-space or local-space box transform and PBR finish for instanced 3D items.

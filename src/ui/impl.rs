@@ -89,15 +89,46 @@ impl TouchController {
             last_look_x: 0.0,
             last_look_y: 0.0,
             has_last_look: false,
+            contacts: [TouchContactSlot::default(); MAX_TOUCH_CONTACTS],
         }
     }
 
-    /// Resets transient active pointer capture and virtual stick deflection.
+    /// Resets transient active pointer captures and virtual stick deflection.
     pub fn reset(&mut self) {
         self.set_active_zone(TouchZone::None);
         self.set_stick_x(0.0);
         self.set_stick_y(0.0);
         self.set_has_last_look(false);
+        self.set_contacts([TouchContactSlot::default(); MAX_TOUCH_CONTACTS]);
+    }
+
+    /// Returns whether any tracked pointer (single-pointer or multi-touch) currently holds `zone`.
+    ///
+    /// # Arguments
+    ///
+    /// - `TouchZone` - Touch zone to query.
+    ///
+    /// # Returns
+    ///
+    /// - `bool` - `true` when at least one active pointer owns `zone`.
+    pub fn is_zone_active(&self, zone: TouchZone) -> bool {
+        if self.get_active_zone() == zone {
+            return true;
+        }
+        self.get_contacts()
+            .iter()
+            .any(|slot: &TouchContactSlot| slot.get_active() && slot.get_zone() == zone)
+    }
+
+    /// Returns whether at least one multi-touch contact slot is currently active.
+    ///
+    /// # Returns
+    ///
+    /// - `bool` - `true` when any multi-touch pointer is active.
+    fn has_active_contacts(&self) -> bool {
+        self.get_contacts()
+            .iter()
+            .any(|slot: &TouchContactSlot| slot.get_active())
     }
 
     /// Polls pointer and virtual stick input against the mobile HUD layout.
@@ -123,9 +154,204 @@ impl TouchController {
         safe_top: f32,
         flying: bool,
     ) -> TouchFrameActions {
+        self.poll_with_pointers(dt, input, &[], [vp_w, vp_h], [safe_top, 0.0], flying)
+    }
+
+    /// Polls multi-touch per-`pointer_id` events (falling back to single-pointer `InputState` when idle).
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Frame delta time in seconds.
+    /// - `&InputState` - Current frame input state.
+    /// - `&[TouchPointerEvent]` - Queued multi-touch pointer events for this frame.
+    /// - `[f32; 2]` - Viewport `[width, height]` in logical points.
+    /// - `[f32; 2]` - Effective `[safe_top, safe_bottom]` insets in logical points.
+    /// - `bool` - Whether creative flight mode is currently enabled.
+    ///
+    /// # Returns
+    ///
+    /// - `TouchFrameActions` - Resolved movement, camera look, and button actions for this tick.
+    pub fn poll_with_pointers(
+        &mut self,
+        dt: f32,
+        input: &InputState,
+        pointer_events: &[TouchPointerEvent],
+        vp: [f32; 2],
+        insets: [f32; 2],
+        flying: bool,
+    ) -> TouchFrameActions {
+        let vp_w: f32 = vp[0];
+        let vp_h: f32 = vp[1];
+        let safe_top: f32 = insets[0];
+        let safe_bottom: f32 = insets[1];
         self.set_clock(self.get_clock() + dt);
         let mut out: TouchFrameActions = TouchFrameActions::default();
-        let layout: TouchHudLayout = compute_touch_hud_layout(vp_w, vp_h, safe_top);
+        let layout: TouchHudLayout = compute_touch_hud_layout(vp_w, vp_h, safe_top, safe_bottom);
+        let use_multi_touch: bool = !pointer_events.is_empty() || self.has_active_contacts();
+        if use_multi_touch {
+            for ev in pointer_events {
+                match ev.get_phase() {
+                    TouchPointerPhase::CancelAll => {
+                        self.reset();
+                    }
+                    TouchPointerPhase::Down => {
+                        let pt: Point = ev.get_pos();
+                        if point_in_rect(pt, layout.get_pause_btn()) {
+                            self.reset();
+                            out.set_open_pause(true);
+                            return out;
+                        }
+                        if point_in_rect(pt, layout.get_inv_btn()) {
+                            self.reset();
+                            out.set_open_inventory(true);
+                            return out;
+                        }
+                        if point_in_rect(pt, layout.get_camera_btn()) {
+                            out.set_cycle_camera(true);
+                            continue;
+                        }
+                        if point_in_rect(pt, layout.get_page_btn()) {
+                            out.set_cycle_page(true);
+                            continue;
+                        }
+                        if let Some(slot) = hit_test_hotbar_slot(pt, vp_w, vp_h, safe_bottom) {
+                            out.set_hotbar_slot(Some(slot));
+                            continue;
+                        }
+                        let sc: Point = layout.get_stick_center();
+                        let sdist: f32 = (pt.get_x() - sc.get_x()).hypot(pt.get_y() - sc.get_y());
+                        let stick_taken: bool = self.is_zone_active(TouchZone::Stick);
+                        let zone: TouchZone =
+                            if !stick_taken && sdist <= layout.get_stick_radius() * 1.35 {
+                                TouchZone::Stick
+                            } else if point_in_rect(pt, layout.get_jump_btn()) {
+                                out.set_jump_just(true);
+                                if self.get_clock() - self.get_last_jump_tap() <= 0.34 {
+                                    out.set_double_tap_jump(true);
+                                    self.set_last_jump_tap(-10.0);
+                                } else {
+                                    self.set_last_jump_tap(self.get_clock());
+                                }
+                                TouchZone::Jump
+                            } else if point_in_rect(pt, layout.get_sneak_btn()) {
+                                if !flying {
+                                    self.set_sneak_latched(!self.get_sneak_latched());
+                                }
+                                TouchZone::Sneak
+                            } else if point_in_rect(pt, layout.get_attack_btn()) {
+                                out.set_attack_just(true);
+                                TouchZone::Attack
+                            } else if point_in_rect(pt, layout.get_use_btn()) {
+                                out.set_use_just(true);
+                                TouchZone::Use
+                            } else {
+                                TouchZone::Look
+                            };
+                        let pid: u64 = ev.get_pointer_id();
+                        let mut contacts: [TouchContactSlot; MAX_TOUCH_CONTACTS] =
+                            self.get_contacts();
+                        let target_idx: Option<usize> = contacts
+                            .iter()
+                            .position(|s: &TouchContactSlot| {
+                                s.get_active() && s.get_pointer_id() == pid
+                            })
+                            .or_else(|| {
+                                contacts
+                                    .iter()
+                                    .position(|s: &TouchContactSlot| !s.get_active())
+                            });
+                        if let Some(idx) = target_idx {
+                            contacts[idx].set_active(true);
+                            contacts[idx].set_pointer_id(pid);
+                            contacts[idx].set_zone(zone);
+                            contacts[idx].set_pos(pt);
+                            contacts[idx].set_last_pos(pt);
+                            self.set_contacts(contacts);
+                        }
+                    }
+                    TouchPointerPhase::Move => {
+                        let pid: u64 = ev.get_pointer_id();
+                        let mut contacts: [TouchContactSlot; MAX_TOUCH_CONTACTS] =
+                            self.get_contacts();
+                        for slot in &mut contacts {
+                            if slot.get_active() && slot.get_pointer_id() == pid {
+                                slot.set_pos(ev.get_pos());
+                                break;
+                            }
+                        }
+                        self.set_contacts(contacts);
+                    }
+                    TouchPointerPhase::Up | TouchPointerPhase::Cancel => {
+                        let pid: u64 = ev.get_pointer_id();
+                        let mut contacts: [TouchContactSlot; MAX_TOUCH_CONTACTS] =
+                            self.get_contacts();
+                        for slot in &mut contacts {
+                            if slot.get_active() && slot.get_pointer_id() == pid {
+                                slot.set_active(false);
+                                slot.set_zone(TouchZone::None);
+                            }
+                        }
+                        self.set_contacts(contacts);
+                    }
+                }
+            }
+            self.set_active_zone(TouchZone::None);
+            self.set_stick_x(0.0);
+            self.set_stick_y(0.0);
+            let mut contacts: [TouchContactSlot; MAX_TOUCH_CONTACTS] = self.get_contacts();
+            for slot in &mut contacts {
+                if !slot.get_active() {
+                    continue;
+                }
+                match slot.get_zone() {
+                    TouchZone::Stick => {
+                        let sc: Point = layout.get_stick_center();
+                        let rad: f32 = layout.get_stick_radius().max(1.0);
+                        let mut dx: f32 = (slot.get_pos().get_x() - sc.get_x()) / rad;
+                        let mut dy: f32 = (slot.get_pos().get_y() - sc.get_y()) / rad;
+                        let len: f32 = dx.hypot(dy);
+                        if len > 1.0 {
+                            dx /= len;
+                            dy /= len;
+                        }
+                        self.set_active_zone(TouchZone::Stick);
+                        self.set_stick_x(dx);
+                        self.set_stick_y(dy);
+                        out.set_stick_x(dx);
+                        out.set_stick_y(dy);
+                    }
+                    TouchZone::Look => {
+                        let dx: f32 = (slot.get_pos().get_x() - slot.get_last_pos().get_x())
+                            .clamp(-64.0, 64.0);
+                        let dy: f32 = (slot.get_pos().get_y() - slot.get_last_pos().get_y())
+                            .clamp(-64.0, 64.0);
+                        slot.set_last_pos(slot.get_pos());
+                        out.set_look_dx(out.get_look_dx() + dx);
+                        out.set_look_dy(out.get_look_dy() + dy);
+                    }
+                    TouchZone::Jump => {
+                        out.set_jump_down(true);
+                    }
+                    TouchZone::Sneak => {
+                        if flying {
+                            out.set_sneak_down(true);
+                        }
+                    }
+                    TouchZone::Attack => {
+                        out.set_attack_down(true);
+                    }
+                    TouchZone::Use => {
+                        out.set_use_down(true);
+                    }
+                    TouchZone::None => {}
+                }
+            }
+            self.set_contacts(contacts);
+            if !flying && self.get_sneak_latched() {
+                out.set_sneak_down(true);
+            }
+            return out;
+        }
         let ptr: Point = input.get_pointer_position();
         let down: bool = input.is_button_down(PointerButton::Primary);
         let just_down: bool = input.is_button_just_pressed(PointerButton::Primary);
@@ -150,7 +376,7 @@ impl TouchController {
                 out.set_cycle_page(true);
                 return out;
             }
-            if let Some(slot) = hit_test_hotbar_slot(ptr, vp_w, vp_h) {
+            if let Some(slot) = hit_test_hotbar_slot(ptr, vp_w, vp_h, safe_bottom) {
                 self.reset();
                 out.set_hotbar_slot(Some(slot));
                 return out;
@@ -387,6 +613,7 @@ impl InventoryUi {
             open: false,
             container: ContainerScreen::None,
             recipe_category: None,
+            mobile_side_open: false,
             items,
             icon_cache,
         }
@@ -400,12 +627,14 @@ impl InventoryUi {
     pub(crate) fn open_container(&mut self, screen: ContainerScreen) {
         self.set_container(screen);
         self.set_open(screen != ContainerScreen::None);
+        self.set_mobile_side_open(false);
     }
 
     /// Closes the container UI and clears the active container station.
     pub(crate) fn close(&mut self) {
         self.set_open(false);
         self.set_container(ContainerScreen::None);
+        self.set_mobile_side_open(false);
     }
 
     /// Returns a cached icon buffer for `item`, synthesizing one on demand if absent.
@@ -476,6 +705,32 @@ impl InventoryUi {
             left_x,
             side_x,
         )
+    }
+
+    /// Computes the narrow-viewport header button that toggles the crafting recipe book / creative picker.
+    ///
+    /// # Arguments
+    ///
+    /// - `f32` - Viewport width in logical points.
+    /// - `f32` - Viewport height in logical points.
+    ///
+    /// # Returns
+    ///
+    /// - `Option<Rect>` - Toggle button hitbox when `vp_w < 680.0` on non-chest screens.
+    pub(crate) fn mobile_side_toggle_rect(&self, vp_w: f32, vp_h: f32) -> Option<Rect> {
+        if vp_w >= 680.0 || matches!(self.get_container(), ContainerScreen::Chest(_)) {
+            return None;
+        }
+        let (_, close_rect, _, _, _, _): (Rect, Rect, f32, f32, f32, f32) =
+            self.modal_layout(vp_w, vp_h);
+        let btn_w: f32 = 58.0;
+        let btn_h: f32 = close_rect.get_height();
+        Some(Rect::new(
+            close_rect.get_x() - btn_w - 6.0,
+            close_rect.get_y(),
+            btn_w,
+            btn_h,
+        ))
     }
 
     /// Collects all interactive container slot rectangles for the active screen layout.
@@ -665,35 +920,47 @@ impl InventoryUi {
             return None;
         }
         let ptr: Point = input.get_pointer_position();
-        let (panel, close_rect, _, _, _, side_x): (Rect, Rect, f32, f32, f32, f32) =
+        let (panel, close_rect, _, _, left_x, side_x): (Rect, Rect, f32, f32, f32, f32) =
             self.modal_layout(vp_w, vp_h);
         if left_click && (point_in_rect(ptr, close_rect) || !point_in_rect(ptr, panel)) {
             return Some(InventoryAction::Close);
         }
-        let shift: bool = input.get_modifiers().get_shift();
-        for (slot_ref, rect) in self.collect_slot_rects(vp_w, vp_h) {
-            if point_in_rect(ptr, rect) {
-                if shift && left_click {
-                    return Some(InventoryAction::SlotShift(slot_ref));
+        if left_click
+            && let Some(toggle_rect) = self.mobile_side_toggle_rect(vp_w, vp_h)
+            && point_in_rect(ptr, toggle_rect)
+        {
+            return Some(InventoryAction::ToggleSidePanel);
+        }
+        let narrow_side_mode: bool = vp_w < 680.0
+            && !matches!(self.get_container(), ContainerScreen::Chest(_))
+            && self.get_mobile_side_open();
+        if !narrow_side_mode {
+            let shift: bool = input.get_modifiers().get_shift();
+            for (slot_ref, rect) in self.collect_slot_rects(vp_w, vp_h) {
+                if point_in_rect(ptr, rect) {
+                    if shift && left_click {
+                        return Some(InventoryAction::SlotShift(slot_ref));
+                    }
+                    if right_click {
+                        return Some(InventoryAction::SlotRight(slot_ref));
+                    }
+                    return Some(InventoryAction::SlotLeft(slot_ref));
                 }
-                if right_click {
-                    return Some(InventoryAction::SlotRight(slot_ref));
-                }
-                return Some(InventoryAction::SlotLeft(slot_ref));
             }
         }
         if !left_click {
             return None;
         }
-        let show_side: bool =
-            vp_w >= 680.0 && !matches!(self.get_container(), ContainerScreen::Chest(_));
+        let show_side: bool = !matches!(self.get_container(), ContainerScreen::Chest(_))
+            && (vp_w >= 680.0 || narrow_side_mode);
         if !show_side {
             return None;
         }
         let compact: bool = vp_w < 780.0 || vp_h < 560.0;
         let pad: f32 = if compact { 12.0 } else { 18.0 };
         let header_h: f32 = if compact { 32.0 } else { 38.0 };
-        let side_w: f32 = (panel.get_x() + panel.get_width() - pad - side_x).max(160.0);
+        let eff_side_x: f32 = if narrow_side_mode { left_x } else { side_x };
+        let side_w: f32 = (panel.get_x() + panel.get_width() - pad - eff_side_x).max(160.0);
         let side_y: f32 = panel.get_y() + header_h + 10.0;
         if mode == GameMode::Creative
             && matches!(self.get_container(), ContainerScreen::Inventory2x2)
@@ -707,7 +974,7 @@ impl InventoryUi {
                 let col: usize = i % cols;
                 let row: usize = i / cols;
                 let r: Rect = Rect::new(
-                    side_x + col as f32 * (c_cell + c_gap),
+                    eff_side_x + col as f32 * (c_cell + c_gap),
                     grid_y + row as f32 * (c_cell + c_gap),
                     c_cell,
                     c_cell,
@@ -734,7 +1001,7 @@ impl InventoryUi {
             let col: usize = idx % tab_cols;
             let row: usize = idx / tab_cols;
             let tr: Rect = Rect::new(
-                side_x + col as f32 * (tab_w + 4.0),
+                eff_side_x + col as f32 * (tab_w + 4.0),
                 side_y + 20.0 + row as f32 * (tab_h + 4.0),
                 tab_w,
                 tab_h,
@@ -752,7 +1019,7 @@ impl InventoryUi {
         let indices: Vec<usize> = self.filtered_recipe_indices();
         for (vis_idx, &rec_idx) in indices.iter().take(max_rows).enumerate() {
             let rr: Rect = Rect::new(
-                side_x,
+                eff_side_x,
                 list_y + vis_idx as f32 * (row_h + 4.0),
                 side_w,
                 row_h,
@@ -818,11 +1085,20 @@ impl InventoryUi {
             oak_sh,
             stone_out,
         );
-        let title_str: &str = match self.get_container() {
-            ContainerScreen::CraftingTable3x3 => UI_TABLE_TITLE,
-            ContainerScreen::Furnace(_) => UI_FURNACE_TITLE,
-            ContainerScreen::Chest(_) => UI_CHEST_TITLE,
-            ContainerScreen::Inventory2x2 | ContainerScreen::None => UI_INVENTORY_TITLE,
+        let title_str: &str = if vp_w < 680.0 {
+            match self.get_container() {
+                ContainerScreen::CraftingTable3x3 => UI_TABLE_TITLE_SHORT,
+                ContainerScreen::Furnace(_) => UI_FURNACE_TITLE_SHORT,
+                ContainerScreen::Chest(_) => UI_CHEST_TITLE_SHORT,
+                ContainerScreen::Inventory2x2 | ContainerScreen::None => UI_INVENTORY_TITLE_SHORT,
+            }
+        } else {
+            match self.get_container() {
+                ContainerScreen::CraftingTable3x3 => UI_TABLE_TITLE,
+                ContainerScreen::Furnace(_) => UI_FURNACE_TITLE,
+                ContainerScreen::Chest(_) => UI_CHEST_TITLE,
+                ContainerScreen::Inventory2x2 | ContainerScreen::None => UI_INVENTORY_TITLE,
+            }
         };
         let title_f: f32 = if compact { 11.5 } else { 13.5 };
         ctx.draw_text(
@@ -834,7 +1110,46 @@ impl InventoryUi {
             title_f,
             Color::rgba(255, 248, 224, 255),
         );
+        if let Some(toggle_rect) = self.mobile_side_toggle_rect(vp_w, vp_h) {
+            let hov: bool = point_in_rect(ptr, toggle_rect);
+            let active: bool = self.get_mobile_side_open();
+            let toggle_label: &str = if active {
+                UI_TOGGLE_SLOTS_ZH
+            } else if mode == GameMode::Creative
+                && matches!(self.get_container(), ContainerScreen::Inventory2x2)
+            {
+                UI_TOGGLE_CATALOG_ZH
+            } else {
+                UI_TOGGLE_RECIPES_ZH
+            };
+            draw_voxel_panel(
+                ctx,
+                toggle_rect,
+                if active || hov {
+                    Color::rgba(60, 133, 39, 244)
+                } else {
+                    Color::rgba(56, 62, 70, 240)
+                },
+                if active || hov {
+                    Color::rgba(124, 212, 92, 232)
+                } else {
+                    Color::rgba(120, 128, 138, 220)
+                },
+                Color::rgba(26, 32, 24, 246),
+                stone_out,
+            );
+            draw_centered_in_rect(
+                ctx,
+                toggle_rect,
+                toggle_label,
+                10.5,
+                Color::rgba(250, 252, 246, 255),
+            );
+        }
         draw_voxel_close_icon(ctx, close_rect);
+        let narrow_side_mode: bool = vp_w < 680.0
+            && !matches!(self.get_container(), ContainerScreen::Chest(_))
+            && self.get_mobile_side_open();
         let top_y: f32 = panel.get_y() + header_h + 18.0;
         let inv_y: f32 = top_y + 3.0 * cell + 2.0 * gap + 22.0;
         let active_chest: Option<&ChestState> = match self.get_container() {
@@ -845,208 +1160,212 @@ impl InventoryUi {
             ContainerScreen::Furnace(pos) => entities.get_furnaces().get(&pos),
             _ => None,
         };
-        match self.get_container() {
-            ContainerScreen::Inventory2x2 | ContainerScreen::None => {
-                ctx.draw_text(
-                    Point::new(left_x, top_y - 14.0),
-                    UI_ARMOR_HEADER_ZH.to_string(),
-                    11.0,
-                    Color::rgba(220, 232, 242, 238),
-                );
-                ctx.draw_text(
-                    Point::new(left_x + 4.3 * (cell + gap), top_y - 14.0),
-                    UI_CRAFT_GRID_HEADER_ZH.to_string(),
-                    11.0,
-                    Color::rgba(164, 244, 126, 245),
-                );
-                let arr_x: f32 = left_x + 6.32 * (cell + gap);
-                let arr_end: f32 = arr_x + cell * 0.56;
-                let arr_y: f32 = top_y + (cell + gap) * 0.5 + cell * 0.5;
-                let arr_col: Color = Color::rgba(164, 244, 126, 245);
-                ctx.draw_line(
-                    Point::new(arr_x, arr_y),
-                    Point::new(arr_end, arr_y),
-                    2.5,
-                    arr_col,
-                );
-                ctx.draw_line(
-                    Point::new(arr_end - 6.0, arr_y - 5.5),
-                    Point::new(arr_end, arr_y),
-                    2.5,
-                    arr_col,
-                );
-                ctx.draw_line(
-                    Point::new(arr_end - 6.0, arr_y + 5.5),
-                    Point::new(arr_end, arr_y),
-                    2.5,
-                    arr_col,
-                );
-            }
-            ContainerScreen::CraftingTable3x3 => {
-                ctx.draw_text(
-                    Point::new(left_x + 1.5 * (cell + gap), top_y - 14.0),
-                    UI_CRAFT_GRID_HEADER_ZH.to_string(),
-                    11.0,
-                    Color::rgba(164, 244, 126, 245),
-                );
-                let arr_x: f32 = left_x + 4.65 * (cell + gap);
-                let arr_end: f32 = arr_x + cell * 0.72;
-                let arr_y: f32 = top_y + (cell + gap) + cell * 0.5;
-                let arr_col: Color = Color::rgba(164, 244, 126, 245);
-                ctx.draw_line(
-                    Point::new(arr_x, arr_y),
-                    Point::new(arr_end, arr_y),
-                    2.5,
-                    arr_col,
-                );
-                ctx.draw_line(
-                    Point::new(arr_end - 6.5, arr_y - 6.0),
-                    Point::new(arr_end, arr_y),
-                    2.5,
-                    arr_col,
-                );
-                ctx.draw_line(
-                    Point::new(arr_end - 6.5, arr_y + 6.0),
-                    Point::new(arr_end, arr_y),
-                    2.5,
-                    arr_col,
-                );
-            }
-            ContainerScreen::Furnace(_) => {
-                let fx: f32 = left_x + 2.2 * (cell + gap);
-                let burn_r: f32 = active_furnace.map_or(0.0, |f: &FurnaceState| f.burn_ratio());
-                let smelt_r: f32 = active_furnace.map_or(0.0, |f: &FurnaceState| f.smelt_ratio());
-                let flame_y: f32 = top_y + cell + gap + 4.0;
-                let flame_h: f32 = (cell - 8.0).max(16.0);
-                ctx.fill_rect(
-                    Rect::new(fx + cell * 0.25, flame_y, cell * 0.5, flame_h),
-                    Color::rgba(24, 24, 28, 224),
-                );
-                if burn_r > 0.01 {
-                    let fh: f32 = flame_h * burn_r.clamp(0.0, 1.0);
-                    ctx.fill_rect(
-                        Rect::new(fx + cell * 0.25, flame_y + flame_h - fh, cell * 0.5, fh),
-                        Color::rgba(255, 148, 42, 250),
+        if !narrow_side_mode {
+            match self.get_container() {
+                ContainerScreen::Inventory2x2 | ContainerScreen::None => {
+                    ctx.draw_text(
+                        Point::new(left_x, top_y - 14.0),
+                        UI_ARMOR_HEADER_ZH.to_string(),
+                        11.0,
+                        Color::rgba(220, 232, 242, 238),
+                    );
+                    ctx.draw_text(
+                        Point::new(left_x + 4.3 * (cell + gap), top_y - 14.0),
+                        UI_CRAFT_GRID_HEADER_ZH.to_string(),
+                        11.0,
+                        Color::rgba(164, 244, 126, 245),
+                    );
+                    let arr_x: f32 = left_x + 6.32 * (cell + gap);
+                    let arr_end: f32 = arr_x + cell * 0.56;
+                    let arr_y: f32 = top_y + (cell + gap) * 0.5 + cell * 0.5;
+                    let arr_col: Color = Color::rgba(164, 244, 126, 245);
+                    ctx.draw_line(
+                        Point::new(arr_x, arr_y),
+                        Point::new(arr_end, arr_y),
+                        2.5,
+                        arr_col,
+                    );
+                    ctx.draw_line(
+                        Point::new(arr_end - 6.0, arr_y - 5.5),
+                        Point::new(arr_end, arr_y),
+                        2.5,
+                        arr_col,
+                    );
+                    ctx.draw_line(
+                        Point::new(arr_end - 6.0, arr_y + 5.5),
+                        Point::new(arr_end, arr_y),
+                        2.5,
+                        arr_col,
                     );
                 }
-                let prog_x: f32 = fx + cell + gap * 2.0 + 6.0;
-                let prog_y: f32 = top_y + (cell + gap) + cell * 0.35;
-                let prog_w: f32 = (cell * 1.9).max(48.0);
-                ctx.fill_rect(
-                    Rect::new(prog_x, prog_y, prog_w, 10.0),
-                    Color::rgba(24, 28, 34, 232),
-                );
-                ctx.fill_rect(
-                    Rect::new(
-                        prog_x + 1.0,
-                        prog_y + 1.0,
-                        (prog_w - 2.0) * smelt_r.clamp(0.0, 1.0),
-                        8.0,
-                    ),
-                    Color::rgba(128, 236, 98, 250),
-                );
-                ctx.draw_text(
-                    Point::new(left_x, top_y - 14.0),
-                    UI_FURNACE_HINT_ZH.to_string(),
-                    10.5,
-                    Color::rgba(244, 220, 168, 238),
-                );
-                ctx.draw_text(
-                    Point::new(fx - 34.0, top_y + cell * 0.3),
-                    UI_FURNACE_IN_ZH.to_string(),
-                    10.5,
-                    Color::rgba(220, 228, 234, 225),
-                );
-                ctx.draw_text(
-                    Point::new(fx - 34.0, top_y + 2.0 * (cell + gap) + cell * 0.3),
-                    UI_FURNACE_FUEL_ZH.to_string(),
-                    10.5,
-                    Color::rgba(252, 186, 114, 228),
-                );
-                ctx.draw_text(
-                    Point::new(fx + 3.2 * (cell + gap), top_y + (cell + gap) - 14.0),
-                    UI_FURNACE_OUT_ZH.to_string(),
-                    10.5,
-                    Color::rgba(164, 244, 126, 238),
-                );
-            }
-            ContainerScreen::Chest(_) => {
-                ctx.draw_text(
-                    Point::new(left_x, top_y - 14.0),
-                    UI_CHEST_HINT_ZH.to_string(),
-                    10.5,
-                    Color::rgba(232, 218, 182, 235),
-                );
-            }
-        }
-        ctx.draw_text(
-            Point::new(left_x, inv_y - 15.0),
-            UI_BACKPACK_TAG_ZH.to_string(),
-            10.5,
-            Color::rgba(208, 218, 224, 232),
-        );
-        let craft_kind: CraftingKind = match self.get_container() {
-            ContainerScreen::CraftingTable3x3 => CraftingKind::Table3x3,
-            _ => CraftingKind::Player2x2,
-        };
-        let craft_preview: Option<ItemStack> = inv
-            .evaluate_grid_recipe(craft_kind)
-            .map(|(it, cnt): (HotbarItem, u16)| ItemStack::new_full(it, cnt));
-        let show_counts: bool = mode != GameMode::Creative;
-        for (slot_ref, rect) in self.collect_slot_rects(vp_w, vp_h) {
-            let hovered: bool = point_in_rect(ptr, rect);
-            let is_hotbar_sel: bool = matches!(slot_ref, ContainerSlotRef::Inventory(i) if i == inv.get_selected_hotbar());
-            let bg: Color = if hovered {
-                Color::rgba(70, 82, 96, 244)
-            } else if matches!(
-                slot_ref,
-                ContainerSlotRef::CraftOutput | ContainerSlotRef::FurnaceOutput
-            ) {
-                Color::rgba(42, 62, 46, 242)
-            } else {
-                Color::rgba(32, 36, 42, 240)
-            };
-            draw_voxel_slot(ctx, rect, is_hotbar_sel, bg);
-            let stack_opt: Option<ItemStack> = match slot_ref {
-                ContainerSlotRef::CraftOutput => craft_preview,
-                other => inv.read_slot(other, active_chest, active_furnace),
-            };
-            if let Some(stack) = stack_opt {
-                let icon: ImageBuffer = self.icon_for(stack.get_item());
-                draw_item_stack_overlay(ctx, rect, stack, &icon, show_counts);
-            } else {
-                match slot_ref {
-                    ContainerSlotRef::Armor(idx) if idx < 4 => {
-                        draw_centered_in_rect(
-                            ctx,
-                            rect,
-                            UI_ARMOR_SLOT_TAGS[idx],
-                            11.5,
-                            Color::rgba(204, 218, 232, 230),
+                ContainerScreen::CraftingTable3x3 => {
+                    ctx.draw_text(
+                        Point::new(left_x + 1.5 * (cell + gap), top_y - 14.0),
+                        UI_CRAFT_GRID_HEADER_ZH.to_string(),
+                        11.0,
+                        Color::rgba(164, 244, 126, 245),
+                    );
+                    let arr_x: f32 = left_x + 4.65 * (cell + gap);
+                    let arr_end: f32 = arr_x + cell * 0.72;
+                    let arr_y: f32 = top_y + (cell + gap) + cell * 0.5;
+                    let arr_col: Color = Color::rgba(164, 244, 126, 245);
+                    ctx.draw_line(
+                        Point::new(arr_x, arr_y),
+                        Point::new(arr_end, arr_y),
+                        2.5,
+                        arr_col,
+                    );
+                    ctx.draw_line(
+                        Point::new(arr_end - 6.5, arr_y - 6.0),
+                        Point::new(arr_end, arr_y),
+                        2.5,
+                        arr_col,
+                    );
+                    ctx.draw_line(
+                        Point::new(arr_end - 6.5, arr_y + 6.0),
+                        Point::new(arr_end, arr_y),
+                        2.5,
+                        arr_col,
+                    );
+                }
+                ContainerScreen::Furnace(_) => {
+                    let fx: f32 = left_x + 2.2 * (cell + gap);
+                    let burn_r: f32 = active_furnace.map_or(0.0, |f: &FurnaceState| f.burn_ratio());
+                    let smelt_r: f32 =
+                        active_furnace.map_or(0.0, |f: &FurnaceState| f.smelt_ratio());
+                    let flame_y: f32 = top_y + cell + gap + 4.0;
+                    let flame_h: f32 = (cell - 8.0).max(16.0);
+                    ctx.fill_rect(
+                        Rect::new(fx + cell * 0.25, flame_y, cell * 0.5, flame_h),
+                        Color::rgba(24, 24, 28, 224),
+                    );
+                    if burn_r > 0.01 {
+                        let fh: f32 = flame_h * burn_r.clamp(0.0, 1.0);
+                        ctx.fill_rect(
+                            Rect::new(fx + cell * 0.25, flame_y + flame_h - fh, cell * 0.5, fh),
+                            Color::rgba(255, 148, 42, 250),
                         );
                     }
-                    ContainerSlotRef::Offhand => {
-                        draw_centered_in_rect(
-                            ctx,
-                            rect,
-                            UI_OFFHAND_TAG_ZH,
-                            11.5,
-                            Color::rgba(204, 218, 232, 230),
-                        );
+                    let prog_x: f32 = fx + cell + gap * 2.0 + 6.0;
+                    let prog_y: f32 = top_y + (cell + gap) + cell * 0.35;
+                    let prog_w: f32 = (cell * 1.9).max(48.0);
+                    ctx.fill_rect(
+                        Rect::new(prog_x, prog_y, prog_w, 10.0),
+                        Color::rgba(24, 28, 34, 232),
+                    );
+                    ctx.fill_rect(
+                        Rect::new(
+                            prog_x + 1.0,
+                            prog_y + 1.0,
+                            (prog_w - 2.0) * smelt_r.clamp(0.0, 1.0),
+                            8.0,
+                        ),
+                        Color::rgba(128, 236, 98, 250),
+                    );
+                    ctx.draw_text(
+                        Point::new(left_x, top_y - 14.0),
+                        UI_FURNACE_HINT_ZH.to_string(),
+                        10.5,
+                        Color::rgba(244, 220, 168, 238),
+                    );
+                    ctx.draw_text(
+                        Point::new(fx - 34.0, top_y + cell * 0.3),
+                        UI_FURNACE_IN_ZH.to_string(),
+                        10.5,
+                        Color::rgba(220, 228, 234, 225),
+                    );
+                    ctx.draw_text(
+                        Point::new(fx - 34.0, top_y + 2.0 * (cell + gap) + cell * 0.3),
+                        UI_FURNACE_FUEL_ZH.to_string(),
+                        10.5,
+                        Color::rgba(252, 186, 114, 228),
+                    );
+                    ctx.draw_text(
+                        Point::new(fx + 3.2 * (cell + gap), top_y + (cell + gap) - 14.0),
+                        UI_FURNACE_OUT_ZH.to_string(),
+                        10.5,
+                        Color::rgba(164, 244, 126, 238),
+                    );
+                }
+                ContainerScreen::Chest(_) => {
+                    ctx.draw_text(
+                        Point::new(left_x, top_y - 14.0),
+                        UI_CHEST_HINT_ZH.to_string(),
+                        10.5,
+                        Color::rgba(232, 218, 182, 235),
+                    );
+                }
+            }
+            ctx.draw_text(
+                Point::new(left_x, inv_y - 15.0),
+                UI_BACKPACK_TAG_ZH.to_string(),
+                10.5,
+                Color::rgba(208, 218, 224, 232),
+            );
+            let craft_kind: CraftingKind = match self.get_container() {
+                ContainerScreen::CraftingTable3x3 => CraftingKind::Table3x3,
+                _ => CraftingKind::Player2x2,
+            };
+            let craft_preview: Option<ItemStack> = inv
+                .evaluate_grid_recipe(craft_kind)
+                .map(|(it, cnt): (HotbarItem, u16)| ItemStack::new_full(it, cnt));
+            let show_counts: bool = mode != GameMode::Creative;
+            for (slot_ref, rect) in self.collect_slot_rects(vp_w, vp_h) {
+                let hovered: bool = point_in_rect(ptr, rect);
+                let is_hotbar_sel: bool = matches!(slot_ref, ContainerSlotRef::Inventory(i) if i == inv.get_selected_hotbar());
+                let bg: Color = if hovered {
+                    Color::rgba(70, 82, 96, 244)
+                } else if matches!(
+                    slot_ref,
+                    ContainerSlotRef::CraftOutput | ContainerSlotRef::FurnaceOutput
+                ) {
+                    Color::rgba(42, 62, 46, 242)
+                } else {
+                    Color::rgba(32, 36, 42, 240)
+                };
+                draw_voxel_slot(ctx, rect, is_hotbar_sel, bg);
+                let stack_opt: Option<ItemStack> = match slot_ref {
+                    ContainerSlotRef::CraftOutput => craft_preview,
+                    other => inv.read_slot(other, active_chest, active_furnace),
+                };
+                if let Some(stack) = stack_opt {
+                    let icon: ImageBuffer = self.icon_for(stack.get_item());
+                    draw_item_stack_overlay(ctx, rect, stack, &icon, show_counts);
+                } else {
+                    match slot_ref {
+                        ContainerSlotRef::Armor(idx) if idx < 4 => {
+                            draw_centered_in_rect(
+                                ctx,
+                                rect,
+                                UI_ARMOR_SLOT_TAGS[idx],
+                                11.5,
+                                Color::rgba(204, 218, 232, 230),
+                            );
+                        }
+                        ContainerSlotRef::Offhand => {
+                            draw_centered_in_rect(
+                                ctx,
+                                rect,
+                                UI_OFFHAND_TAG_ZH,
+                                11.5,
+                                Color::rgba(204, 218, 232, 230),
+                            );
+                        }
+                        _ => {}
                     }
-                    _ => {}
                 }
             }
         }
-        let show_side: bool =
-            vp_w >= 680.0 && !matches!(self.get_container(), ContainerScreen::Chest(_));
+        let show_side: bool = !matches!(self.get_container(), ContainerScreen::Chest(_))
+            && (vp_w >= 680.0 || narrow_side_mode);
         if show_side {
-            let side_w: f32 = (panel.get_x() + panel.get_width() - pad - side_x).max(160.0);
+            let eff_side_x: f32 = if narrow_side_mode { left_x } else { side_x };
+            let side_w: f32 = (panel.get_x() + panel.get_width() - pad - eff_side_x).max(160.0);
             let side_y: f32 = panel.get_y() + header_h + 10.0;
             let side_h: f32 = (panel.get_y() + panel.get_height() - pad - side_y).max(120.0);
             draw_voxel_slot(
                 ctx,
-                Rect::new(side_x - 4.0, side_y - 4.0, side_w + 8.0, side_h + 8.0),
+                Rect::new(eff_side_x - 4.0, side_y - 4.0, side_w + 8.0, side_h + 8.0),
                 false,
                 Color::rgba(28, 32, 38, 228),
             );
@@ -1054,7 +1373,7 @@ impl InventoryUi {
                 && matches!(self.get_container(), ContainerScreen::Inventory2x2)
             {
                 ctx.draw_text(
-                    Point::new(side_x, side_y),
+                    Point::new(eff_side_x, side_y),
                     UI_CREATIVE_PICKER_ZH.to_string(),
                     11.0,
                     Color::rgba(255, 238, 164, 248),
@@ -1068,7 +1387,7 @@ impl InventoryUi {
                     let col: usize = i % cols;
                     let row: usize = i / cols;
                     let r: Rect = Rect::new(
-                        side_x + col as f32 * (c_cell + c_gap),
+                        eff_side_x + col as f32 * (c_cell + c_gap),
                         grid_y + row as f32 * (c_cell + c_gap),
                         c_cell,
                         c_cell,
@@ -1106,7 +1425,7 @@ impl InventoryUi {
                     (((side_y + side_h - 18.0 - list_y) / (row_h + 4.0)).floor() as usize).min(11);
                 let shown_cnt: usize = indices.len().min(max_rows);
                 ctx.draw_text(
-                    Point::new(side_x, side_y),
+                    Point::new(eff_side_x, side_y),
                     format!("{UI_RECIPE_BOOK_TITLE} ({shown_cnt}/{})", indices.len()),
                     10.5,
                     Color::rgba(162, 244, 122, 248),
@@ -1139,7 +1458,7 @@ impl InventoryUi {
                     let col: usize = idx % tab_cols;
                     let row: usize = idx / tab_cols;
                     let tr: Rect = Rect::new(
-                        side_x + col as f32 * (tab_w + 4.0),
+                        eff_side_x + col as f32 * (tab_w + 4.0),
                         side_y + 20.0 + row as f32 * (tab_h + 4.0),
                         tab_w,
                         tab_h,
@@ -1165,7 +1484,7 @@ impl InventoryUi {
                         continue;
                     };
                     let rr: Rect = Rect::new(
-                        side_x,
+                        eff_side_x,
                         list_y + vis_idx as f32 * (row_h + 4.0),
                         side_w,
                         row_h,
@@ -1234,7 +1553,7 @@ impl InventoryUi {
                     let foot_y: f32 = side_y + side_h - 15.0;
                     draw_centered_in_rect(
                         ctx,
-                        Rect::new(side_x, foot_y, side_w, 16.0),
+                        Rect::new(eff_side_x, foot_y, side_w, 16.0),
                         &format!("另有 {more} 项配方 · 点上方分类筛选"),
                         9.5,
                         Color::rgba(184, 210, 196, 225),
@@ -1378,13 +1697,32 @@ impl CommandBar {
     /// - `f32` - Viewport height in logical points.
     /// - `f32` - Effective top safe-area inset in logical points.
     pub fn draw(&self, ctx: &mut GameRenderContext<'_>, vp_w: f32, vp_h: f32, safe_top: f32) {
+        let toast_y: f32 = safe_top + if vp_w < 680.0 { 52.0 } else { 66.0 };
+        self.draw_at_toast_y(ctx, vp_w, vp_h, toast_y);
+    }
+
+    /// Draws the active toast banner at an explicit non-overlapping `toast_y` and the command input bar.
+    ///
+    /// # Arguments
+    ///
+    /// - `&mut GameRenderContext<'_>` - Active frame render context.
+    /// - `f32` - Viewport width in logical points.
+    /// - `f32` - Viewport height in logical points.
+    /// - `f32` - Top Y coordinate for the toast banner in logical points.
+    pub fn draw_at_toast_y(
+        &self,
+        ctx: &mut GameRenderContext<'_>,
+        vp_w: f32,
+        vp_h: f32,
+        toast_y: f32,
+    ) {
         let stone_out: Color = Color::rgba(14, 16, 18, 248);
         if self.get_toast_timer() > 0.0 && !self.get_toast_text().is_empty() {
             let msg: &String = self.get_toast_text();
             let f: f32 = if vp_w < 680.0 { 11.5 } else { 13.0 };
             let w: f32 = (estimate_ui_width(msg, f) + 28.0).min(vp_w - 24.0);
             let x: f32 = (vp_w - w) * 0.5;
-            let y: f32 = safe_top + if vp_w < 680.0 { 52.0 } else { 66.0 };
+            let y: f32 = toast_y;
             draw_voxel_panel(
                 ctx,
                 Rect::new(x, y, w, 28.0),

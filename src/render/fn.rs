@@ -63,20 +63,20 @@ pub(crate) fn chunk_stream_priority_score(
 ///
 /// - `(u32, u32)` - Clamped `(width, height)` in physical pixels.
 pub(crate) fn resolve_render_target_dims(vp_w: f32, vp_h: f32, scale: f32) -> (u32, u32) {
-    let is_mobile: bool =
-        cfg!(any(target_os = "ios", target_os = "android")) || vp_w.min(vp_h) < 600.0;
-    let (w, h): (f32, f32) = if is_mobile {
-        let eff_scale: f32 = scale.min(MOBILE_MAX_RENDER_SCALE);
-        let raw_w: f32 = (vp_w * eff_scale).max(64.0);
-        let raw_h: f32 = (vp_h * eff_scale).max(64.0);
-        let pixels: f32 = raw_w * raw_h;
-        if pixels > MOBILE_MAX_RENDER_PIXELS {
-            let ratio: f32 = (MOBILE_MAX_RENDER_PIXELS / pixels).sqrt();
-            (raw_w * ratio, raw_h * ratio)
-        } else {
-            (raw_w, raw_h)
+    let (w, h): (f32, f32) = {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        {
+            let eff_scale: f32 = scale.min(MOBILE_MAX_RENDER_SCALE);
+            let raw_w: f32 = (vp_w * eff_scale).max(64.0);
+            let raw_h: f32 = (vp_h * eff_scale).max(64.0);
+            let pixels: f32 = raw_w * raw_h;
+            if pixels > MOBILE_MAX_RENDER_PIXELS {
+                let ratio: f32 = (MOBILE_MAX_RENDER_PIXELS / pixels).sqrt();
+                (raw_w * ratio, raw_h * ratio)
+            } else {
+                (raw_w, raw_h)
+            }
         }
-    } else {
         #[cfg(target_arch = "wasm32")]
         {
             let eff_scale: f32 = scale.min(WASM_MAX_RENDER_SCALE);
@@ -90,7 +90,7 @@ pub(crate) fn resolve_render_target_dims(vp_w: f32, vp_h: f32, scale: f32) -> (u
                 (raw_w, raw_h)
             }
         }
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
         {
             let eff_scale: f32 = scale.min(NATIVE_MAX_RENDER_SCALE);
             ((vp_w * eff_scale).max(64.0), (vp_h * eff_scale).max(64.0))
@@ -99,6 +99,55 @@ pub(crate) fn resolve_render_target_dims(vp_w: f32, vp_h: f32, scale: f32) -> (u
     let target_w: u32 = (w.round() as u32).clamp(64, 16384);
     let target_h: u32 = (h.round() as u32).clamp(64, 16384);
     (target_w, target_h)
+}
+
+/// Computes effective vertical FOV in radians with Hor+ expansion on narrow/portrait aspect ratios.
+///
+/// # Arguments
+///
+/// - `f32` - Configured base vertical FOV in degrees.
+/// - `f32` - Viewport aspect ratio (`width / height`).
+///
+/// # Returns
+///
+/// - `f32` - Effective vertical FOV in radians preserving wide horizontal framing on portrait viewports.
+pub(crate) fn compute_effective_fov_y_rad(base_fov_deg: f32, aspect: f32) -> f32 {
+    let base_rad: f32 = base_fov_deg.clamp(50.0, 100.0).to_radians();
+    let safe_aspect: f32 = aspect.max(0.25);
+    if safe_aspect >= HOR_PLUS_REF_ASPECT {
+        return base_rad;
+    }
+    let tan_half_y: f32 = (base_rad * 0.5).tan() * (HOR_PLUS_REF_ASPECT / safe_aspect);
+    let max_rad: f32 = HOR_PLUS_MAX_FOV_Y_DEG.to_radians();
+    (2.0 * tan_half_y.atan()).clamp(base_rad, max_rad)
+}
+
+/// Computes the camera-space base anchor for the first-person held item and forearm so it stays
+/// visible inside the right frustum across widescreen desktop, portrait phone, and landscape phone viewports.
+///
+/// # Arguments
+///
+/// - `f32` - Viewport aspect ratio (`width / height`).
+/// - `f32` - Effective vertical FOV in radians.
+///
+/// # Returns
+///
+/// - `[f32; 3]` - Camera-space base anchor `[right, up, forward]` in meters.
+pub(crate) fn compute_first_person_anchor_base(aspect: f32, eff_fov_y_rad: f32) -> [f32; 3] {
+    let z: f32 = 0.65;
+    let half_h: f32 = (z * (eff_fov_y_rad * 0.5).tan()).max(0.12);
+    let half_w: f32 = (half_h * aspect.max(0.25)).max(0.12);
+    let x: f32 = if aspect < 1.2 {
+        (half_w * 0.46).clamp(0.08, 0.38)
+    } else {
+        0.38
+    };
+    let y: f32 = if aspect < 1.0 {
+        (-half_h * 0.22).clamp(-0.34, -0.16)
+    } else {
+        -0.23
+    };
+    [x, y, z]
 }
 
 /// Appends a canonical 24-vertex, 36-index unit cube quantized to `[0..65535]` for GPU instancing.
@@ -176,11 +225,15 @@ pub(crate) fn append_unit_cube_mesh(verts: &mut Vec<QuantizedVertex3D>, inds: &m
 /// - `CameraRig` - Active camera eye and forward orientation.
 /// - `HotbarItem` - Selected item held in the main hand.
 /// - `HeldItemAnim` - Walk bob, swing, sprint, and continuous animation state.
+/// - `f32` - Active viewport aspect ratio (`width / height`).
+/// - `f32` - Active effective vertical FOV in radians.
 /// - `&mut DynamicPbrFrame<'_>` - Mutable per-frame instanced PBR collector.
 pub(crate) fn append_first_person_3d_item(
     rig: CameraRig,
     item: HotbarItem,
     anim: HeldItemAnim,
+    aspect: f32,
+    eff_fov_y_rad: f32,
     frame: &mut DynamicPbrFrame<'_>,
 ) {
     let f: [f32; 3] = render_normalize3(rig.get_forward());
@@ -194,10 +247,11 @@ pub(crate) fn append_first_person_3d_item(
     let swing_arc: f32 = (raw_swing * PI).sin().powf(0.85);
     let equip_drop: f32 = anim.get_equip_t().clamp(0.0, 1.0).powi(2) * 0.24;
     let sprint_tilt: f32 = if anim.get_sprinting() { 0.22 } else { 0.0 };
+    let base_anchor: [f32; 3] = compute_first_person_anchor_base(aspect, eff_fov_y_rad);
     let anchor: [f32; 3] = [
-        0.38 + bob_x - swing_arc * 0.14,
-        -0.23 + bob_y + idle_breath - equip_drop - swing_arc * 0.11 - sprint_tilt * 0.11,
-        0.65 - swing_arc * 0.07,
+        base_anchor[0] + bob_x - swing_arc * 0.14,
+        base_anchor[1] + bob_y + idle_breath - equip_drop - swing_arc * 0.11 - sprint_tilt * 0.11,
+        base_anchor[2] - swing_arc * 0.07,
     ];
     let basis: [[f32; 3]; 4] = [eye, r, u, f];
     let skin_pbr: [u8; 3] = [8, 178, 0];
@@ -1654,7 +1708,12 @@ fn draw_mining_crack_stage(
 /// # Returns
 ///
 /// - `Option<Point>` - Screen point if in front of the camera and inside clip depth.
-fn project_to_viewport(p: [f32; 3], vp: &[f32; 16], vp_w: f32, vp_h: f32) -> Option<Point> {
+pub(crate) fn project_to_viewport(
+    p: [f32; 3],
+    vp: &[f32; 16],
+    vp_w: f32,
+    vp_h: f32,
+) -> Option<Point> {
     let cx: f32 = vp[0] * p[0] + vp[4] * p[1] + vp[8] * p[2] + vp[12];
     let cy: f32 = vp[1] * p[0] + vp[5] * p[1] + vp[9] * p[2] + vp[13];
     let cz: f32 = vp[2] * p[0] + vp[6] * p[1] + vp[10] * p[2] + vp[14];
