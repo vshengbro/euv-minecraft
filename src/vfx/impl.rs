@@ -254,10 +254,240 @@ impl VfxSystem {
     /// - `Particle` - Particle to append.
     fn push(&mut self, p: Particle) {
         let list: &mut Vec<Particle> = self.get_mut_particles();
-        if list.len() >= 600 {
+        if list.len() >= 900 {
             list.swap_remove(0);
         }
         list.push(p);
+    }
+
+    /// Spawns ambient atmospheric particles tailored to the active dimension around the camera eye.
+    ///
+    /// # Arguments
+    ///
+    /// - `DimensionId` - Active sandbox dimension (`Nether`, `Heaven`, `End`, or `Overworld`).
+    /// - `[f32; 3]` - World-space camera eye position.
+    /// - `f32` - Frame delta time in seconds.
+    pub fn spawn_dimension_ambient(&mut self, dim: DimensionId, eye: [f32; 3], dt: f32) {
+        let rate: f32 = (dt * 60.0).clamp(0.25, 3.0);
+        match dim {
+            DimensionId::Overworld => {}
+            DimensionId::Nether => {
+                let count: usize = (2.0 * rate).round().clamp(1.0, 5.0) as usize;
+                for _ in 0..count {
+                    let rx: f32 = eye[0] + (self.rand01() - 0.5) * 26.0;
+                    let ry: f32 = eye[1] + (self.rand01() - 0.5) * 14.0;
+                    let rz: f32 = eye[2] + (self.rand01() - 0.5) * 26.0;
+                    let is_ember: bool = self.rand01() < 0.56;
+                    if is_ember {
+                        let vx: f32 = (self.rand01() - 0.5) * 0.85;
+                        let vy: f32 = 0.75 + self.rand01() * 1.25;
+                        let vz: f32 = (self.rand01() - 0.5) * 0.85;
+                        let col: [u8; 3] = if self.rand01() < 0.5 {
+                            [255, 164, 42]
+                        } else {
+                            [255, 108, 28]
+                        };
+                        let size: f32 = 0.055 + self.rand01() * 0.05;
+                        let life: f32 = 1.6 + self.rand01() * 1.4;
+                        self.push(Particle::new(
+                            [rx, ry, rz],
+                            [vx, vy, vz],
+                            col,
+                            size,
+                            0.0,
+                            life,
+                            -0.35,
+                        ));
+                    } else {
+                        let vx: f32 = (self.rand01() - 0.5) * 1.1;
+                        let vy: f32 = -0.35 + self.rand01() * 0.60;
+                        let vz: f32 = (self.rand01() - 0.5) * 1.1;
+                        let size: f32 = 0.05 + self.rand01() * 0.045;
+                        let life: f32 = 2.2 + self.rand01() * 1.6;
+                        self.push(Particle::new(
+                            [rx, ry, rz],
+                            [vx, vy, vz],
+                            [78, 66, 70],
+                            size,
+                            0.0,
+                            life,
+                            0.0,
+                        ));
+                    }
+                }
+            }
+            DimensionId::Heaven => {
+                let count: usize = (2.0 * rate).round().clamp(1.0, 5.0) as usize;
+                for _ in 0..count {
+                    let rx: f32 = eye[0] + (self.rand01() - 0.5) * 28.0;
+                    let ry: f32 = eye[1] + (self.rand01() - 0.4) * 14.0;
+                    let rz: f32 = eye[2] + (self.rand01() - 0.5) * 28.0;
+                    let is_gold: bool = self.rand01() < 0.58;
+                    if is_gold {
+                        let vx: f32 = (self.rand01() - 0.5) * 0.65;
+                        let vy: f32 = 0.25 + self.rand01() * 0.60;
+                        let vz: f32 = (self.rand01() - 0.5) * 0.65;
+                        let col: [u8; 3] = if self.rand01() < 0.5 {
+                            [255, 232, 132]
+                        } else {
+                            [255, 246, 188]
+                        };
+                        let size: f32 = 0.055 + self.rand01() * 0.045;
+                        let life: f32 = 2.4 + self.rand01() * 1.8;
+                        self.push(Particle::new(
+                            [rx, ry, rz],
+                            [vx, vy, vz],
+                            col,
+                            size,
+                            0.0,
+                            life,
+                            -0.08,
+                        ));
+                    } else {
+                        let vx: f32 = 0.85 + self.rand01() * 0.95;
+                        let vy: f32 = -0.15 + self.rand01() * 0.35;
+                        let vz: f32 = (self.rand01() - 0.5) * 0.6;
+                        let size: f32 = 0.11 + self.rand01() * 0.07;
+                        let life: f32 = 2.6 + self.rand01() * 1.8;
+                        self.push(Particle::new(
+                            [rx, ry, rz],
+                            [vx, vy, vz],
+                            [214, 244, 255],
+                            size,
+                            0.0,
+                            life,
+                            0.0,
+                        ));
+                    }
+                }
+            }
+            DimensionId::End => {
+                let count: usize = (2.0 * rate).round().clamp(1.0, 5.0) as usize;
+                for _ in 0..count {
+                    let rx: f32 = eye[0] + (self.rand01() - 0.5) * 28.0;
+                    let ry: f32 = eye[1] + (self.rand01() - 0.5) * 14.0;
+                    let rz: f32 = eye[2] + (self.rand01() - 0.5) * 28.0;
+                    let is_spore: bool = self.rand01() < 0.62;
+                    let vx: f32 = (self.rand01() - 0.5) * 0.55;
+                    let vy: f32 = -0.25 + self.rand01() * 0.65;
+                    let vz: f32 = (self.rand01() - 0.5) * 0.55;
+                    let (col, size, life): ([u8; 3], f32, f32) = if is_spore {
+                        (
+                            if self.rand01() < 0.5 {
+                                [184, 92, 248]
+                            } else {
+                                [142, 64, 226]
+                            },
+                            0.06 + self.rand01() * 0.05,
+                            2.4 + self.rand01() * 2.0,
+                        )
+                    } else {
+                        (
+                            [234, 218, 255],
+                            0.045 + self.rand01() * 0.035,
+                            1.8 + self.rand01() * 1.5,
+                        )
+                    };
+                    self.push(Particle::new(
+                        [rx, ry, rz],
+                        [vx, vy, vz],
+                        col,
+                        size,
+                        0.0,
+                        life,
+                        0.0,
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Spawns a swirling 3D portal vortex burst colored for Nether, Heaven, or End portals.
+    ///
+    /// # Arguments
+    ///
+    /// - `[f32; 3]` - World-space portal vortex center.
+    /// - `BlockId` - Portal block type determining vortex palette.
+    pub fn spawn_portal_vortex(&mut self, center: [f32; 3], portal_block: BlockId) {
+        let (col_a, col_b): ([u8; 3], [u8; 3]) = match portal_block {
+            BlockId::NetherPortal => ([176, 62, 248], [232, 132, 255]),
+            BlockId::HeavenPortal => ([86, 226, 255], [255, 228, 114]),
+            BlockId::EndPortal => ([68, 38, 168], [214, 116, 255]),
+            _ => ([168, 86, 246], [218, 184, 255]),
+        };
+        for i in 0..20 {
+            let ang: f32 = (i as f32 / 20.0) * TAU + self.rand01() * 0.25;
+            let rad: f32 = 0.45 + self.rand01() * 0.85;
+            let px: f32 = center[0] + ang.cos() * rad;
+            let py: f32 = center[1] + (self.rand01() - 0.5) * 1.6;
+            let pz: f32 = center[2] + ang.sin() * rad;
+            let swirl_spd: f32 = 1.8 + self.rand01() * 1.6;
+            let vx: f32 = -ang.sin() * swirl_spd - ang.cos() * 0.7;
+            let vy: f32 = 0.45 + self.rand01() * 1.15;
+            let vz: f32 = ang.cos() * swirl_spd - ang.sin() * 0.7;
+            let col: [u8; 3] = if i % 2 == 0 { col_a } else { col_b };
+            let size: f32 = 0.075 + self.rand01() * 0.055;
+            let life: f32 = 0.55 + self.rand01() * 0.45;
+            self.push(Particle::new(
+                [px, py, pz],
+                [vx, vy, vz],
+                col,
+                size,
+                0.0,
+                life,
+                -0.25,
+            ));
+        }
+    }
+
+    /// Spawns a dramatic 3D radial ring and dome shockwave for boss attacks and crystal shatters.
+    ///
+    /// # Arguments
+    ///
+    /// - `[f32; 3]` - World-space shockwave origin.
+    /// - `[u8; 3]` - Primary shockwave RGB tint.
+    pub fn spawn_boss_shockwave(&mut self, center: [f32; 3], color: [u8; 3]) {
+        let bright: [u8; 3] = [
+            color[0].saturating_add(72),
+            color[1].saturating_add(72),
+            color[2].saturating_add(72),
+        ];
+        for i in 0..28 {
+            let ang: f32 = (i as f32 / 28.0) * TAU;
+            let speed: f32 = 7.5 + self.rand01() * 4.0;
+            let vy: f32 = (self.rand01() - 0.35) * 2.2;
+            let col: [u8; 3] = if i % 3 == 0 { bright } else { color };
+            let size: f32 = 0.14 + self.rand01() * 0.09;
+            let life: f32 = 0.48 + self.rand01() * 0.32;
+            self.push(Particle::new(
+                center,
+                [ang.cos() * speed, vy, ang.sin() * speed],
+                col,
+                size,
+                0.0,
+                life,
+                1.2,
+            ));
+        }
+        for i in 0..12 {
+            let ang: f32 = (i as f32 / 12.0) * TAU + 0.2;
+            let elev: f32 = 0.35 + self.rand01() * 0.85;
+            let speed: f32 = 4.2 + self.rand01() * 3.8;
+            let life: f32 = 0.55 + self.rand01() * 0.35;
+            self.push(Particle::new(
+                center,
+                [
+                    ang.cos() * speed * (1.0 - elev * 0.4),
+                    elev * speed,
+                    ang.sin() * speed * (1.0 - elev * 0.4),
+                ],
+                bright,
+                0.16,
+                0.0,
+                life,
+                3.0,
+            ));
+        }
     }
 
     /// Spawns warm drifting ember sparks above torches, lanterns, or active furnaces.

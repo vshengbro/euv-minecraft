@@ -1,11 +1,15 @@
 use super::*;
 
-/// Seamless per-material texture resolution (`256x256` per block face).
+/// Seamless per-material texture resolution (`128x128` on WebAssembly to stay under ~45MB VRAM across 120 materials).
+#[cfg(target_arch = "wasm32")]
+pub const PBR_TEX_SIZE: usize = 128;
+/// Seamless per-material texture resolution (`256x256` per block face on native targets).
+#[cfg(not(target_arch = "wasm32"))]
 pub const PBR_TEX_SIZE: usize = 256;
-/// Total number of dedicated PBR block materials.
-pub const MATERIAL_COUNT: usize = 55;
+/// Total number of dedicated PBR block materials across all four dimensions.
+pub const MATERIAL_COUNT: usize = 120;
 
-/// Ordered list of all dedicated PBR materials.
+/// Ordered list of all dedicated PBR materials matching `MaterialId` discriminants `0..120`.
 pub(crate) const ALL_MATERIALS: [MaterialId; MATERIAL_COUNT] = [
     MaterialId::GrassTop,
     MaterialId::GrassSide,
@@ -62,4 +66,69 @@ pub(crate) const ALL_MATERIALS: [MaterialId; MATERIAL_COUNT] = [
     MaterialId::TallGrass,
     MaterialId::Poppy,
     MaterialId::Dandelion,
+    MaterialId::NetherPortal,
+    MaterialId::HeavenPortal,
+    MaterialId::EndPortal,
+    MaterialId::Netherrack,
+    MaterialId::SoulSand,
+    MaterialId::SoulSoil,
+    MaterialId::Basalt,
+    MaterialId::Blackstone,
+    MaterialId::NetherBricks,
+    MaterialId::MagmaBlock,
+    MaterialId::NetherQuartzOre,
+    MaterialId::NetherGoldOre,
+    MaterialId::AncientDebris,
+    MaterialId::CrimsonNylium,
+    MaterialId::CrimsonStem,
+    MaterialId::NetherWartBlock,
+    MaterialId::WarpedNylium,
+    MaterialId::WarpedStem,
+    MaterialId::WarpedWartBlock,
+    MaterialId::AetherGrassTop,
+    MaterialId::AetherGrassSide,
+    MaterialId::AetherDirt,
+    MaterialId::Holystone,
+    MaterialId::HolystoneBricks,
+    MaterialId::GoldenOakBark,
+    MaterialId::GoldenOakPlanks,
+    MaterialId::GoldenOakLeaves,
+    MaterialId::SkyrootBark,
+    MaterialId::SkyrootLeaves,
+    MaterialId::BlueAercloud,
+    MaterialId::GoldAercloud,
+    MaterialId::AmbrosiumOre,
+    MaterialId::ZaniteOre,
+    MaterialId::GravititeOre,
+    MaterialId::AetherMarble,
+    MaterialId::Sunstone,
+    MaterialId::EndStone,
+    MaterialId::EndStoneBricks,
+    MaterialId::PurpurBlock,
+    MaterialId::ChorusPlant,
+    MaterialId::ChorusFlower,
+    MaterialId::EndRod,
+    MaterialId::EndPortalFrame,
+    MaterialId::EndPortalFrameLit,
+    MaterialId::EndCrystal,
+    MaterialId::DragonEgg,
+    MaterialId::Sculk,
+    MaterialId::MossBlock,
+    MaterialId::Bookshelf,
+    MaterialId::EnchantingTable,
+    MaterialId::BrewingStand,
+    MaterialId::Anvil,
+    MaterialId::SmithingTable,
+    MaterialId::Stonecutter,
+    MaterialId::BlastFurnace,
+    MaterialId::Smoker,
+    MaterialId::Beacon,
+    MaterialId::EnderChest,
+    MaterialId::ShulkerBox,
+    MaterialId::SoulTorch,
+    MaterialId::Campfire,
+    MaterialId::RedstoneBlock,
+    MaterialId::Piston,
+    MaterialId::Rail,
+    MaterialId::EmeraldOre,
 ];

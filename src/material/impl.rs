@@ -15,16 +15,26 @@ impl MaterialId {
     ///
     /// # Returns
     ///
-    /// - `bool` - `true` for water, glass, and ice.
+    /// - `bool` - `true` for water, glass, ice, dimensional portals, and Aerclouds.
     pub const fn is_translucent(self) -> bool {
-        matches!(self, Self::Water | Self::Glass | Self::Ice)
+        matches!(
+            self,
+            Self::Water
+                | Self::Glass
+                | Self::Ice
+                | Self::NetherPortal
+                | Self::HeavenPortal
+                | Self::EndPortal
+                | Self::BlueAercloud
+                | Self::GoldAercloud
+        )
     }
 
     /// Returns whether this material uses alpha-tested cutout masking (enabling foliage backlighting).
     ///
     /// # Returns
     ///
-    /// - `bool` - `true` for leaves, flora, and torches.
+    /// - `bool` - `true` for leaves, flora, torches, and rails.
     pub const fn is_alpha_mask(self) -> bool {
         matches!(
             self,
@@ -32,10 +42,14 @@ impl MaterialId {
                 | Self::CherryLeaves
                 | Self::BirchLeaves
                 | Self::SpruceLeaves
+                | Self::GoldenOakLeaves
+                | Self::SkyrootLeaves
                 | Self::TallGrass
                 | Self::Poppy
                 | Self::Dandelion
                 | Self::Torch
+                | Self::SoulTorch
+                | Self::Rail
         )
     }
 
@@ -43,7 +57,7 @@ impl MaterialId {
     ///
     /// # Returns
     ///
-    /// - `bool` - `true` for glowing light sources and active furnaces.
+    /// - `bool` - `true` for glowing light sources, portals, shrines, and active workstations.
     pub const fn is_emissive(self) -> bool {
         matches!(
             self,
@@ -54,6 +68,25 @@ impl MaterialId {
                 | Self::Torch
                 | Self::FurnaceLitFront
                 | Self::RedstoneOre
+                | Self::NetherPortal
+                | Self::HeavenPortal
+                | Self::EndPortal
+                | Self::MagmaBlock
+                | Self::SoulTorch
+                | Self::AmbrosiumOre
+                | Self::Sunstone
+                | Self::ChorusFlower
+                | Self::EndRod
+                | Self::EndPortalFrameLit
+                | Self::EndCrystal
+                | Self::Sculk
+                | Self::EnchantingTable
+                | Self::BlastFurnace
+                | Self::Smoker
+                | Self::Beacon
+                | Self::EnderChest
+                | Self::Campfire
+                | Self::RedstoneBlock
         )
     }
 
@@ -69,10 +102,11 @@ impl MaterialId {
     /// - `Self` - Dedicated PBR material identifier.
     pub(crate) const fn from_block_face(block: BlockId, face: BlockFace) -> Self {
         match block {
+            BlockId::Air => Self::Stone,
             BlockId::Grass => match face {
                 BlockFace::Top => Self::GrassTop,
                 BlockFace::Bottom => Self::Dirt,
-                _ => Self::GrassSide,
+                BlockFace::North => Self::GrassSide,
             },
             BlockId::Dirt => Self::Dirt,
             BlockId::Sand => Self::Sand,
@@ -91,25 +125,25 @@ impl MaterialId {
             BlockId::Amethyst => Self::Amethyst,
             BlockId::OakLog => match face {
                 BlockFace::Top | BlockFace::Bottom => Self::OakPlanks,
-                _ => Self::OakBark,
+                BlockFace::North => Self::OakBark,
             },
             BlockId::OakPlanks => Self::OakPlanks,
             BlockId::OakLeaves => Self::OakLeaves,
             BlockId::CherryLog => match face {
                 BlockFace::Top | BlockFace::Bottom => Self::CherryPlanks,
-                _ => Self::CherryBark,
+                BlockFace::North => Self::CherryBark,
             },
             BlockId::CherryPlanks => Self::CherryPlanks,
             BlockId::CherryLeaves => Self::CherryLeaves,
             BlockId::BirchLog => match face {
                 BlockFace::Top | BlockFace::Bottom => Self::BirchPlanks,
-                _ => Self::BirchBark,
+                BlockFace::North => Self::BirchBark,
             },
             BlockId::BirchPlanks => Self::BirchPlanks,
             BlockId::BirchLeaves => Self::BirchLeaves,
             BlockId::SpruceLog => match face {
                 BlockFace::Top | BlockFace::Bottom => Self::SprucePlanks,
-                _ => Self::SpruceBark,
+                BlockFace::North => Self::SpruceBark,
             },
             BlockId::SprucePlanks => Self::SprucePlanks,
             BlockId::SpruceLeaves => Self::SpruceLeaves,
@@ -130,29 +164,130 @@ impl MaterialId {
             BlockId::CraftingTable => match face {
                 BlockFace::Top => Self::CraftingTop,
                 BlockFace::Bottom => Self::OakPlanks,
-                _ => Self::CraftingSide,
+                BlockFace::North => Self::CraftingSide,
             },
             BlockId::Furnace => match face {
                 BlockFace::Top | BlockFace::Bottom => Self::FurnaceSide,
-                _ => Self::FurnaceFront,
+                BlockFace::North => Self::FurnaceFront,
             },
             BlockId::LitFurnace => match face {
                 BlockFace::Top | BlockFace::Bottom => Self::FurnaceSide,
-                _ => Self::FurnaceLitFront,
+                BlockFace::North => Self::FurnaceLitFront,
             },
             BlockId::Chest => match face {
                 BlockFace::Top | BlockFace::Bottom => Self::ChestSide,
-                _ => Self::ChestFront,
+                BlockFace::North => Self::ChestFront,
             },
             BlockId::Bed => match face {
                 BlockFace::Top => Self::BedTop,
                 BlockFace::Bottom => Self::OakPlanks,
-                _ => Self::BedSide,
+                BlockFace::North => Self::BedSide,
             },
             BlockId::TallGrass => Self::TallGrass,
             BlockId::Poppy => Self::Poppy,
             BlockId::Dandelion => Self::Dandelion,
-            BlockId::Air => Self::Stone,
+            BlockId::NetherPortal => Self::NetherPortal,
+            BlockId::HeavenPortal => Self::HeavenPortal,
+            BlockId::EndPortal => Self::EndPortal,
+            BlockId::Netherrack => Self::Netherrack,
+            BlockId::SoulSand => Self::SoulSand,
+            BlockId::SoulSoil => Self::SoulSoil,
+            BlockId::Basalt => Self::Basalt,
+            BlockId::Blackstone => Self::Blackstone,
+            BlockId::NetherBricks => Self::NetherBricks,
+            BlockId::MagmaBlock => Self::MagmaBlock,
+            BlockId::NetherQuartzOre => Self::NetherQuartzOre,
+            BlockId::NetherGoldOre => Self::NetherGoldOre,
+            BlockId::AncientDebris => Self::AncientDebris,
+            BlockId::CrimsonNylium => match face {
+                BlockFace::Bottom => Self::Netherrack,
+                BlockFace::Top | BlockFace::North => Self::CrimsonNylium,
+            },
+            BlockId::CrimsonStem => Self::CrimsonStem,
+            BlockId::NetherWartBlock => Self::NetherWartBlock,
+            BlockId::WarpedNylium => match face {
+                BlockFace::Bottom => Self::Netherrack,
+                BlockFace::Top | BlockFace::North => Self::WarpedNylium,
+            },
+            BlockId::WarpedStem => Self::WarpedStem,
+            BlockId::WarpedWartBlock => Self::WarpedWartBlock,
+            BlockId::AetherGrass => match face {
+                BlockFace::Top => Self::AetherGrassTop,
+                BlockFace::Bottom => Self::AetherDirt,
+                BlockFace::North => Self::AetherGrassSide,
+            },
+            BlockId::AetherDirt => Self::AetherDirt,
+            BlockId::Holystone => Self::Holystone,
+            BlockId::HolystoneBricks => Self::HolystoneBricks,
+            BlockId::GoldenOakLog => match face {
+                BlockFace::Top | BlockFace::Bottom => Self::GoldenOakPlanks,
+                BlockFace::North => Self::GoldenOakBark,
+            },
+            BlockId::GoldenOakLeaves => Self::GoldenOakLeaves,
+            BlockId::GoldenOakPlanks => Self::GoldenOakPlanks,
+            BlockId::SkyrootLog => match face {
+                BlockFace::Top | BlockFace::Bottom => Self::BirchPlanks,
+                BlockFace::North => Self::SkyrootBark,
+            },
+            BlockId::SkyrootLeaves => Self::SkyrootLeaves,
+            BlockId::BlueAercloud => Self::BlueAercloud,
+            BlockId::GoldAercloud => Self::GoldAercloud,
+            BlockId::AmbrosiumOre => Self::AmbrosiumOre,
+            BlockId::ZaniteOre => Self::ZaniteOre,
+            BlockId::GravititeOre => Self::GravititeOre,
+            BlockId::AetherMarble => Self::AetherMarble,
+            BlockId::Sunstone => Self::Sunstone,
+            BlockId::EndStone => Self::EndStone,
+            BlockId::EndStoneBricks => Self::EndStoneBricks,
+            BlockId::PurpurBlock => Self::PurpurBlock,
+            BlockId::ChorusPlant => Self::ChorusPlant,
+            BlockId::ChorusFlower => Self::ChorusFlower,
+            BlockId::EndRod => Self::EndRod,
+            BlockId::EndPortalFrame => Self::EndPortalFrame,
+            BlockId::EndPortalFrameLit => Self::EndPortalFrameLit,
+            BlockId::EndCrystal => Self::EndCrystal,
+            BlockId::DragonEgg => Self::DragonEgg,
+            BlockId::Sculk => Self::Sculk,
+            BlockId::MossBlock => Self::MossBlock,
+            BlockId::Bookshelf => match face {
+                BlockFace::Top | BlockFace::Bottom => Self::OakPlanks,
+                BlockFace::North => Self::Bookshelf,
+            },
+            BlockId::EnchantingTable => match face {
+                BlockFace::Bottom => Self::Obsidian,
+                BlockFace::Top | BlockFace::North => Self::EnchantingTable,
+            },
+            BlockId::BrewingStand => Self::BrewingStand,
+            BlockId::Anvil => Self::Anvil,
+            BlockId::SmithingTable => match face {
+                BlockFace::Bottom => Self::SprucePlanks,
+                BlockFace::Top | BlockFace::North => Self::SmithingTable,
+            },
+            BlockId::Stonecutter => match face {
+                BlockFace::Bottom => Self::Stone,
+                BlockFace::Top | BlockFace::North => Self::Stonecutter,
+            },
+            BlockId::BlastFurnace => match face {
+                BlockFace::Top | BlockFace::Bottom => Self::FurnaceSide,
+                BlockFace::North => Self::BlastFurnace,
+            },
+            BlockId::Smoker => match face {
+                BlockFace::Top | BlockFace::Bottom => Self::OakBark,
+                BlockFace::North => Self::Smoker,
+            },
+            BlockId::Beacon => Self::Beacon,
+            BlockId::EnderChest => Self::EnderChest,
+            BlockId::ShulkerBox => Self::ShulkerBox,
+            BlockId::SoulTorch => Self::SoulTorch,
+            BlockId::Campfire => Self::Campfire,
+            BlockId::RedstoneBlock => Self::RedstoneBlock,
+            BlockId::Piston => match face {
+                BlockFace::Top => Self::OakPlanks,
+                BlockFace::Bottom => Self::FurnaceSide,
+                BlockFace::North => Self::Piston,
+            },
+            BlockId::Rail => Self::Rail,
+            BlockId::EmeraldOre => Self::EmeraldOre,
         }
     }
 }

@@ -77,11 +77,33 @@ impl EuvCraftApp {
     ///
     /// - `Result<(), PlatformError>` - Ok when the application exits cleanly.
     pub fn run_with_mode(headless: bool, mobile_preview: bool) -> Result<(), PlatformError> {
+        Self::run_with_showcase(headless, mobile_preview, None)
+    }
+
+    /// Launches the EuvCraft application loop with optional mobile layout and showcase preset.
+    ///
+    /// # Arguments
+    ///
+    /// - `bool` - Whether to run a short headless frame verification.
+    /// - `bool` - Whether to start in mobile touch preview layout.
+    /// - `Option<&str>` - Optional deterministic showcase preset key.
+    ///
+    /// # Returns
+    ///
+    /// - `Result<(), PlatformError>` - Ok when the application exits cleanly.
+    pub fn run_with_showcase(
+        headless: bool,
+        mobile_preview: bool,
+        showcase: Option<&str>,
+    ) -> Result<(), PlatformError> {
         let config: AppConfig = Self::build_config_for(headless, mobile_preview);
         let mut app: App = App::new(config)?;
         app.set_fps_limit(None);
         let mut scene: MinecraftScene =
             MinecraftScene::create_with_mobile(headless, mobile_preview);
+        if let Some(preset) = showcase {
+            scene.apply_showcase_preset(preset);
+        }
         scene.bind_safe_area_signal(app.safe_area_signal());
         let host: GameEngineHost = GameEngineHost::new(scene, FIXED_STEP_SECS);
         app.attach_game_host(host.clone());
@@ -143,12 +165,16 @@ impl EuvCraftApp {
         Ok(app)
     }
 
-    /// Entrypoint invoked by the binary target, parsing `--headless` and `--mobile`.
+    /// Entrypoint invoked by the binary target, parsing `--headless`, `--mobile`, and `--showcase=<preset>`.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn run_cli() {
-        let headless: bool = args().any(|arg: String| arg == HEADLESS_FLAG);
-        let mobile_preview: bool = args().any(|arg: String| arg == MOBILE_FLAG);
-        if let Err(err) = Self::run_with_mode(headless, mobile_preview) {
+        let cli_args: Vec<String> = args().collect();
+        let headless: bool = cli_args.iter().any(|arg: &String| arg == HEADLESS_FLAG);
+        let mobile_preview: bool = cli_args.iter().any(|arg: &String| arg == MOBILE_FLAG);
+        let showcase: Option<&str> = cli_args
+            .iter()
+            .find_map(|arg: &String| arg.strip_prefix(SHOWCASE_FLAG_PREFIX));
+        if let Err(err) = Self::run_with_showcase(headless, mobile_preview, showcase) {
             eprintln!("EuvCraft launch failed: {err:?}");
             exit(1);
         }

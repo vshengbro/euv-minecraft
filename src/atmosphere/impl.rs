@@ -187,4 +187,36 @@ impl AtmosphereParams {
     ) -> Self {
         compute_atmosphere_for_preset(time_of_day, weather, underwater, preset, lightning_flash)
     }
+
+    /// Computes dimension-calibrated atmosphere parameters for Overworld, Nether, Heaven, or The End.
+    ///
+    /// # Arguments
+    ///
+    /// - `DimensionId` - Active dimension realm.
+    /// - `f32` - Normalized time of day in `[0.0, 1.0]`.
+    /// - `WeatherKind` - Active weather condition.
+    /// - `bool` - Whether the camera eye is submerged underwater.
+    /// - `ShaderPreset` - Active tone-mapping and color-science preset.
+    /// - `f32` - Transient thunderstorm lightning flash intensity in `[0.0, 1.0]`.
+    ///
+    /// # Returns
+    ///
+    /// - `Self` - Computed atmospheric lighting parameters.
+    pub fn compute_for_dimension(
+        dim: DimensionId,
+        time_of_day: f32,
+        weather: WeatherKind,
+        underwater: bool,
+        preset: ShaderPreset,
+        lightning_flash: f32,
+    ) -> Self {
+        compute_atmosphere_for_dimension_underwater(
+            dim,
+            time_of_day,
+            weather,
+            underwater,
+            preset,
+            lightning_flash,
+        )
+    }
 }

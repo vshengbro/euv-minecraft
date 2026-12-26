@@ -82,9 +82,9 @@ pub(crate) fn fluid_flow_vector(world: &InfiniteWorld, x: i32, y: i32, z: i32) -
 pub(crate) fn surface_slipperiness(block: BlockId) -> f32 {
     match block {
         BlockId::Ice => 0.982,
-        BlockId::Snow => 0.78,
-        BlockId::Sand => 0.74,
-        BlockId::Glass | BlockId::Amethyst => 0.72,
+        BlockId::Snow | BlockId::BlueAercloud | BlockId::GoldAercloud => 0.78,
+        BlockId::Sand | BlockId::SoulSand => 0.74,
+        BlockId::Glass | BlockId::Amethyst | BlockId::AetherMarble => 0.72,
         _ => 0.60,
     }
 }
@@ -124,7 +124,7 @@ pub(crate) fn step_player_physics(
     let wish_dir: [f32; 3] = inp.get_wish_dir();
     let has_wish: bool = wish_dir[0].abs() > 1e-3 || wish_dir[2].abs() > 1e-3;
     let is_sprinting: bool = inp.get_sprint() && has_wish && !inp.get_sneak();
-    let base_speed: f32 = if inp.get_flying() {
+    let raw_speed: f32 = if inp.get_flying() {
         if is_sprinting { 19.5 } else { 10.5 }
     } else if inp.get_in_water() {
         if is_sprinting { 4.8 } else { 3.2 }
@@ -134,6 +134,11 @@ pub(crate) fn step_player_physics(
         7.4
     } else {
         4.6
+    };
+    let base_speed: f32 = if !inp.get_flying() && foot_block == BlockId::SoulSand {
+        raw_speed * 0.68
+    } else {
+        raw_speed
     };
     let accel: f32 = if inp.get_flying() {
         28.0
@@ -234,13 +239,32 @@ pub(crate) fn step_player_physics(
         pos[1] = try_y;
     } else {
         if vel[1] < 0.0 {
-            on_ground = true;
-            if !was_on_ground && !inp.get_in_water() && !inp.get_flying() {
-                fall_impact_speed = -vel[1];
-            }
+            let landing_block: BlockId = world.get_block(
+                pos[0].floor() as i32,
+                try_y.floor() as i32,
+                pos[2].floor() as i32,
+            );
             pos[1] = try_y.floor() + 1.0 + 1e-4;
+            if landing_block == BlockId::BlueAercloud && !inp.get_sneak() && !inp.get_flying() {
+                vel[1] = 14.5;
+                on_ground = false;
+                fall_impact_speed = 0.0;
+                jumped = true;
+            } else {
+                on_ground = true;
+                if !was_on_ground
+                    && !inp.get_in_water()
+                    && !inp.get_flying()
+                    && landing_block != BlockId::GoldAercloud
+                    && landing_block != BlockId::BlueAercloud
+                {
+                    fall_impact_speed = -vel[1];
+                }
+                vel[1] = 0.0;
+            }
+        } else {
+            vel[1] = 0.0;
         }
-        vel[1] = 0.0;
     }
     if !on_ground && vel[1] <= 0.0 && collides_aabb(pos[0], pos[1] - 0.06, pos[2], world) {
         on_ground = true;

@@ -195,6 +195,13 @@ impl MinecraftScene {
             safe_bottom: 0.0,
             touch_mode,
             touch_ctrl: TouchController::new(),
+            status_effects: StatusEffectManager::default(),
+            dragon_defeated: false,
+            wither_defeated: false,
+            sun_spirit_defeated: false,
+            portal_cooldown: 0.0,
+            active_crystal_beams: Vec::new(),
+            showcase_mode: false,
         }
     }
 
@@ -264,10 +271,13 @@ impl MinecraftScene {
     ///
     /// - `WorldSaveSnapshot` - Complete atomic snapshot ready for persistence.
     fn build_world_snapshot(&self) -> WorldSaveSnapshot {
-        let raw_deltas: Vec<([i32; 3], BlockId, u8)> = self.get_world().export_deltas();
+        let raw_deltas: Vec<(DimensionId, [i32; 3], BlockId, u8)> =
+            self.get_world().export_all_dimension_deltas();
         let deltas: Vec<BlockDelta> = raw_deltas
             .into_iter()
-            .map(|(p, b, lvl): ([i32; 3], BlockId, u8)| BlockDelta::new(p[0], p[1], p[2], b, lvl))
+            .map(|(dim, p, b, lvl): (DimensionId, [i32; 3], BlockId, u8)| {
+                BlockDelta::new_in_dimension(dim, p[0], p[1], p[2], b, lvl)
+            })
             .collect();
         let mut meta: WorldMeta = self.get_active_world().clone();
         meta.set_mode(self.get_mode());
@@ -301,6 +311,196 @@ impl MinecraftScene {
             mobs_slain: self.get_mobs_slain(),
             treasures_found: self.get_treasures_found(),
             quests_completed: self.get_quests_completed(),
+            current_dimension: self.get_world().active_dimension(),
+            status_effects: self.get_status_effects().clone(),
+            dragon_defeated: self.get_dragon_defeated(),
+            wither_defeated: self.get_wither_defeated(),
+            sun_spirit_defeated: self.get_sun_spirit_defeated(),
+        }
+    }
+
+    /// Switches the active world, GPU mesh cache, mob ecosystem, and player position to `target`.
+    ///
+    /// # Arguments
+    ///
+    /// - `DimensionId` - Destination realm (`Overworld`, `Nether`, `Heaven`, or `End`).
+    pub fn switch_to_dimension(&mut self, target: DimensionId) {
+        let preload_r: i32 = if self.get_headless() {
+            1
+        } else if cfg!(target_arch = "wasm32") || self.is_touch_active() {
+            3
+        } else {
+            5
+        };
+        let spawn: [f32; 3] = self.get_mut_world().switch_dimension(target, preload_r);
+        self.get_mut_gpu_renderer().clear_world_meshes();
+        self.set_pos(spawn);
+        self.set_vel([0.0; 3]);
+        self.set_yaw(match target {
+            DimensionId::End => 0.0,
+            DimensionId::Nether => -1.57,
+            DimensionId::Heaven => -2.14,
+            DimensionId::Overworld => 0.92,
+        });
+        self.set_pitch(if target == DimensionId::End {
+            0.14
+        } else {
+            -0.04
+        });
+        self.set_ballistics(BallisticsSystem::new());
+        self.set_world_physics(WorldPhysics::new());
+        self.set_fluid_sim(FluidSimulator::new());
+        self.set_vfx(VfxSystem::new());
+        self.get_mut_active_crystal_beams().clear();
+        self.set_portal_cooldown(3.0);
+        let dragon_done: bool = self.get_dragon_defeated();
+        let wither_done: bool = self.get_wither_defeated();
+        let sun_done: bool = self.get_sun_spirit_defeated();
+        let mut mobs: MobSystem = take(self.get_mut_mobs());
+        mobs.set_dragon_defeated(dragon_done);
+        mobs.set_wither_defeated(wither_done);
+        mobs.set_sun_spirit_defeated(sun_done);
+        mobs.clear_all();
+        mobs.populate_for_dimension(self.get_world(), spawn, target);
+        self.set_mobs(mobs);
+        let portal_blk: BlockId = match target {
+            DimensionId::Nether => BlockId::NetherPortal,
+            DimensionId::Heaven => BlockId::HeavenPortal,
+            DimensionId::End => BlockId::EndPortal,
+            DimensionId::Overworld => BlockId::HeavenPortal,
+        };
+        self.get_mut_vfx().spawn_portal_vortex(spawn, portal_blk);
+        self.get_mut_audio().play(SoundEvent::PortalWhoosh);
+        let toast: &str = match target {
+            DimensionId::Overworld => TOAST_ENTER_OVERWORLD_ZH,
+            DimensionId::Nether => TOAST_ENTER_NETHER_ZH,
+            DimensionId::Heaven => TOAST_ENTER_HEAVEN_ZH,
+            DimensionId::End => TOAST_ENTER_END_ZH,
+        };
+        self.get_mut_command_bar().show_toast(toast);
+    }
+
+    /// Configures the scene directly into a deterministic visual showcase preset for QA verification.
+    ///
+    /// # Arguments
+    ///
+    /// - `&str` - Showcase preset key (`overworld`, `nether`, `heaven`, `end`, `enchant`, `brewing`, `crafting`).
+    pub fn apply_showcase_preset(&mut self, preset: &str) {
+        self.set_showcase_mode(true);
+        self.set_ui_screen(UiScreen::Playing);
+        self.set_mode(GameMode::Survival);
+        self.set_health(20.0);
+        self.set_hunger(20.0);
+        self.set_fly_mode(false);
+        self.set_xp_level(30);
+        self.get_mut_status_effects().clear();
+        match preset {
+            SHOWCASE_NETHER => {
+                self.switch_to_dimension(DimensionId::Nether);
+                self.set_pos([13.5, 45.05, 0.5]);
+                self.set_yaw(-1.57);
+                self.set_pitch(0.04);
+                self.get_mut_mobs()
+                    .spawn_kind_at(MobKind::Blaze, [20.5, 46.8, -0.4]);
+                self.get_mut_mobs()
+                    .spawn_kind_at(MobKind::WitherSkeleton, [23.5, 45.1, 1.0]);
+                self.get_mut_mobs()
+                    .spawn_kind_at(MobKind::Ghast, [27.5, 51.0, 0.0]);
+                self.get_mut_status_effects()
+                    .apply(PotionEffectKind::FireResistance, 180.0, 1);
+            }
+            SHOWCASE_HEAVEN => {
+                self.switch_to_dimension(DimensionId::Heaven);
+                self.set_pos([-3.5, 75.05, -2.5]);
+                self.set_yaw(-2.14);
+                self.set_pitch(0.04);
+                self.get_mut_mobs()
+                    .spawn_kind_at(MobKind::Aerwhale, [18.0, 84.0, 12.0]);
+                self.get_mut_mobs()
+                    .spawn_kind_at(MobKind::SunSpirit, [20.0, 79.0, 11.0]);
+                self.get_mut_status_effects()
+                    .apply(PotionEffectKind::SlowFalling, 120.0, 1);
+                self.get_mut_status_effects()
+                    .apply(PotionEffectKind::Swiftness, 120.0, 2);
+            }
+            SHOWCASE_END => {
+                self.switch_to_dimension(DimensionId::End);
+                self.set_pos([0.5, 57.05, 36.5]);
+                self.set_yaw(0.0);
+                self.set_pitch(0.16);
+                self.get_mut_mobs()
+                    .spawn_kind_at(MobKind::Enderman, [4.5, 56.5, 22.0]);
+                self.get_mut_status_effects()
+                    .apply(PotionEffectKind::Strength, 150.0, 2);
+                self.get_mut_status_effects()
+                    .apply(PotionEffectKind::Regeneration, 90.0, 1);
+            }
+            SHOWCASE_ENCHANT => {
+                self.set_time_of_day(0.22);
+                self.set_fly_mode(true);
+                self.set_pos([31.7, 54.6, 37.7]);
+                self.set_yaw(0.922);
+                self.set_pitch(-0.263);
+                let pos: [i32; 3] = [0, 64, 0];
+                let table: &mut EnchantingState = self
+                    .get_mut_block_entities()
+                    .get_or_create_enchanting_table(pos);
+                table.set_bookshelf_count(15);
+                table.set_target(Some(ItemStack::new_full(HotbarItem::NetheriteSword, 1)));
+                table.set_lapis(Some(ItemStack::new_full(HotbarItem::LapisLazuli, 16)));
+                self.get_mut_inventory_ui()
+                    .open_container(ContainerScreen::EnchantingTable(pos));
+            }
+            SHOWCASE_BREWING => {
+                self.set_time_of_day(0.22);
+                self.set_fly_mode(true);
+                self.set_pos([31.7, 54.6, 37.7]);
+                self.set_yaw(0.922);
+                self.set_pitch(-0.263);
+                let pos: [i32; 3] = [1, 64, 0];
+                let stand: &mut BrewingStandState = self
+                    .get_mut_block_entities()
+                    .get_or_create_brewing_stand(pos);
+                stand.set_fuel(Some(ItemStack::new_full(HotbarItem::BlazePowder, 8)));
+                stand.set_fuel_charges(18);
+                stand.set_reagent(Some(ItemStack::new_full(HotbarItem::GlisteringMelon, 4)));
+                stand.get_mut_bottles()[0] =
+                    Some(ItemStack::new_full(HotbarItem::AwkwardPotion, 1));
+                stand.get_mut_bottles()[1] =
+                    Some(ItemStack::new_full(HotbarItem::PotionSwiftness, 1));
+                stand.get_mut_bottles()[2] =
+                    Some(ItemStack::new_full(HotbarItem::PotionFireResistance, 1));
+                stand.set_brew_progress(0.0);
+                self.get_mut_inventory_ui()
+                    .open_container(ContainerScreen::BrewingStand(pos));
+            }
+            SHOWCASE_CRAFTING => {
+                self.set_time_of_day(0.22);
+                self.set_fly_mode(true);
+                self.set_pos([31.7, 54.6, 37.7]);
+                self.set_yaw(0.922);
+                self.set_pitch(-0.263);
+                let grid: &mut [Option<ItemStack>; CRAFT_GRID_SLOTS] =
+                    self.get_mut_inventory().get_mut_craft_grid();
+                *grid = [None; CRAFT_GRID_SLOTS];
+                grid[0] = Some(ItemStack::new_full(HotbarItem::Diamond, 1));
+                grid[1] = Some(ItemStack::new_full(HotbarItem::Diamond, 1));
+                grid[2] = Some(ItemStack::new_full(HotbarItem::Diamond, 1));
+                grid[4] = Some(ItemStack::new_full(HotbarItem::Stick, 1));
+                grid[7] = Some(ItemStack::new_full(HotbarItem::Stick, 1));
+                self.get_mut_inventory_ui()
+                    .open_container(ContainerScreen::CraftingTable3x3);
+            }
+            _ => {
+                self.set_time_of_day(0.20);
+                self.set_weather(WeatherKind::Clear);
+                self.set_fly_mode(true);
+                self.set_pos([31.7, 54.6, 37.7]);
+                self.set_yaw(0.922);
+                self.set_pitch(-0.263);
+                self.get_mut_status_effects()
+                    .apply(PotionEffectKind::Swiftness, 180.0, 1);
+            }
         }
     }
 
@@ -360,20 +560,28 @@ impl MinecraftScene {
         self.set_mining_block(None);
         self.set_mining_progress(0.0);
         if let Some(snap) = loaded_opt {
-            let delta_tuples: Vec<([i32; 3], BlockId, u8)> = snap
+            let delta_tuples: Vec<(DimensionId, [i32; 3], BlockId, u8)> = snap
                 .get_deltas()
                 .iter()
                 .map(|d: &BlockDelta| {
                     (
+                        d.get_dimension(),
                         [d.get_x(), d.get_y(), d.get_z()],
                         d.get_block(),
                         d.get_fluid_level(),
                     )
                 })
                 .collect();
-            world.apply_deltas(&delta_tuples);
+            world.apply_dimension_deltas(&delta_tuples);
+            let target_dim: DimensionId = snap.get_current_dimension();
+            if target_dim != DimensionId::Overworld {
+                let _: [f32; 3] = world.switch_dimension(target_dim, preload_r);
+            }
             let ppos: [f32; 3] = snap.get_player_pos();
-            mobs.populate_initial(&world, ppos);
+            mobs.set_dragon_defeated(snap.get_dragon_defeated());
+            mobs.set_wither_defeated(snap.get_wither_defeated());
+            mobs.set_sun_spirit_defeated(snap.get_sun_spirit_defeated());
+            mobs.populate_for_dimension(&world, ppos, target_dim);
             let dead_hc: bool = snap.get_meta().get_hardcore_dead();
             let final_mode: GameMode = if dead_hc {
                 GameMode::Spectator
@@ -407,6 +615,10 @@ impl MinecraftScene {
             self.set_mobs_slain(snap.get_mobs_slain());
             self.set_treasures_found(snap.get_treasures_found());
             self.set_quests_completed(snap.get_quests_completed());
+            self.set_status_effects(snap.get_status_effects().clone());
+            self.set_dragon_defeated(snap.get_dragon_defeated());
+            self.set_wither_defeated(snap.get_wither_defeated());
+            self.set_sun_spirit_defeated(snap.get_sun_spirit_defeated());
             if dead_hc {
                 self.get_mut_command_bar()
                     .show_toast(TOAST_HARDCORE_LOCKED_ZH);
@@ -551,19 +763,44 @@ impl MinecraftScene {
     /// - `&str` - Localized death/respawn toast message.
     /// - `bool` - Whether this damage source bypasses armor (e.g. drowning/starvation).
     fn apply_player_damage(&mut self, raw_dmg: f32, death_toast: &str, ignore_armor: bool) {
-        if !self.get_mode().is_survival_like() || raw_dmg <= 0.0 {
+        if !self.get_mode().is_survival_like() || self.get_showcase_mode() || raw_dmg <= 0.0 {
             return;
         }
         let mult: f32 = if ignore_armor {
             1.0
         } else {
             self.get_inventory().armor_damage_multiplier()
+                * self.get_status_effects().damage_reduction_mult()
         };
         let final_dmg: f32 = (raw_dmg * mult).max(0.5);
         if !ignore_armor && self.get_inventory().total_armor_points() > 0.1 {
             self.get_mut_inventory().damage_armor(1);
         }
         let hp: f32 = (self.get_health() - final_dmg).max(0.0);
+        if hp <= 0.0 {
+            let has_totem_offhand: bool = self
+                .get_inventory()
+                .get_offhand()
+                .is_some_and(|st: ItemStack| st.get_item() == HotbarItem::TotemOfUndying);
+            let has_totem_main: bool = self
+                .selected_stack()
+                .is_some_and(|st: ItemStack| st.get_item() == HotbarItem::TotemOfUndying);
+            if has_totem_offhand || has_totem_main {
+                if has_totem_offhand {
+                    self.get_mut_inventory().set_offhand(None);
+                } else {
+                    self.consume_selected_one();
+                }
+                self.set_health(12.0);
+                self.get_mut_status_effects()
+                    .apply(PotionEffectKind::Regeneration, 30.0, 2);
+                self.get_mut_status_effects()
+                    .apply(PotionEffectKind::FireResistance, 40.0, 1);
+                self.get_mut_audio().play(SoundEvent::LevelUp);
+                self.get_mut_command_bar().show_toast(TOAST_TOTEM_SAVED_ZH);
+                return;
+            }
+        }
         self.set_health(hp);
         self.set_hurt_flash(1.0);
         self.get_mut_audio().play(SoundEvent::Hurt);
@@ -653,61 +890,100 @@ impl MinecraftScene {
             }
             InventoryAction::SlotLeft(slot_ref) => {
                 let mut inv: PlayerInventory = take(self.get_mut_inventory());
-                match container {
-                    ContainerScreen::Chest(pos) => {
-                        let chest: &mut ChestState =
-                            self.get_mut_block_entities().get_or_create_chest(pos);
-                        inv.click_slot_left(slot_ref, Some(chest), None);
-                    }
-                    ContainerScreen::Furnace(pos) => {
-                        let furn: &mut FurnaceState =
-                            self.get_mut_block_entities().get_or_create_furnace(pos);
-                        inv.click_slot_left(slot_ref, None, Some(furn));
-                    }
-                    _ => inv.click_slot_left(slot_ref, None, None),
-                }
+                let mut xp: u32 = self.get_xp_level();
+                let creative: bool = !self.get_mode().is_survival_like();
+                inv.click_workstation_left(
+                    slot_ref,
+                    self.get_mut_block_entities(),
+                    container,
+                    &mut xp,
+                    creative,
+                );
+                self.set_xp_level(xp);
                 self.set_inventory(inv);
-                if matches!(slot_ref, ContainerSlotRef::CraftOutput) {
+                if matches!(
+                    slot_ref,
+                    ContainerSlotRef::CraftOutput
+                        | ContainerSlotRef::AnvilOutput
+                        | ContainerSlotRef::SmithOutput
+                ) {
                     self.set_items_crafted(self.get_items_crafted().saturating_add(1));
                     self.check_quests();
+                    if matches!(
+                        slot_ref,
+                        ContainerSlotRef::AnvilOutput | ContainerSlotRef::SmithOutput
+                    ) {
+                        self.get_mut_audio().play(SoundEvent::AnvilClang);
+                        return;
+                    }
                 }
                 self.get_mut_audio().play(SoundEvent::HotbarClick);
             }
             InventoryAction::SlotRight(slot_ref) => {
                 let mut inv: PlayerInventory = take(self.get_mut_inventory());
-                match container {
-                    ContainerScreen::Chest(pos) => {
-                        let chest: &mut ChestState =
-                            self.get_mut_block_entities().get_or_create_chest(pos);
-                        inv.click_slot_right(slot_ref, Some(chest), None);
-                    }
-                    ContainerScreen::Furnace(pos) => {
-                        let furn: &mut FurnaceState =
-                            self.get_mut_block_entities().get_or_create_furnace(pos);
-                        inv.click_slot_right(slot_ref, None, Some(furn));
-                    }
-                    _ => inv.click_slot_right(slot_ref, None, None),
-                }
+                let mut xp: u32 = self.get_xp_level();
+                let creative: bool = !self.get_mode().is_survival_like();
+                inv.click_workstation_right(
+                    slot_ref,
+                    self.get_mut_block_entities(),
+                    container,
+                    &mut xp,
+                    creative,
+                );
+                self.set_xp_level(xp);
                 self.set_inventory(inv);
                 self.get_mut_audio().play(SoundEvent::HotbarClick);
             }
             InventoryAction::SlotShift(slot_ref) => {
                 let mut inv: PlayerInventory = take(self.get_mut_inventory());
-                match container {
-                    ContainerScreen::Chest(pos) => {
-                        let chest: &mut ChestState =
-                            self.get_mut_block_entities().get_or_create_chest(pos);
-                        inv.shift_click_slot(slot_ref, Some(chest), None);
-                    }
-                    ContainerScreen::Furnace(pos) => {
-                        let furn: &mut FurnaceState =
-                            self.get_mut_block_entities().get_or_create_furnace(pos);
-                        inv.shift_click_slot(slot_ref, None, Some(furn));
-                    }
-                    _ => inv.shift_click_slot(slot_ref, None, None),
-                }
+                let mut xp: u32 = self.get_xp_level();
+                let creative: bool = !self.get_mode().is_survival_like();
+                inv.click_workstation_shift(
+                    slot_ref,
+                    self.get_mut_block_entities(),
+                    container,
+                    &mut xp,
+                    creative,
+                );
+                self.set_xp_level(xp);
                 self.set_inventory(inv);
                 self.get_mut_audio().play(SoundEvent::HotbarClick);
+            }
+            InventoryAction::ApplyEnchantOffer(tier) => {
+                if let ContainerScreen::EnchantingTable(pos) = container {
+                    let mut xp: u32 = self.get_xp_level();
+                    let creative: bool = !self.get_mode().is_survival_like();
+                    let ok: bool = self
+                        .get_mut_block_entities()
+                        .get_or_create_enchanting_table(pos)
+                        .apply_offer(tier, &mut xp, creative);
+                    self.set_xp_level(xp);
+                    if ok {
+                        self.get_mut_audio().play(SoundEvent::EnchantChime);
+                        self.get_mut_command_bar().show_toast(TOAST_ENCHANT_OK_ZH);
+                    } else {
+                        self.get_mut_command_bar().show_toast(TOAST_ENCHANT_FAIL_ZH);
+                    }
+                }
+            }
+            InventoryAction::SelectStonecutter(idx) => {
+                if let ContainerScreen::Stonecutter(pos) = container {
+                    let mut inv: PlayerInventory = take(self.get_mut_inventory());
+                    let ok: bool = inv.carve_stonecutter(pos, idx, self.get_mut_block_entities());
+                    self.set_inventory(inv);
+                    if ok {
+                        self.set_items_crafted(self.get_items_crafted().saturating_add(1));
+                        self.get_mut_audio().play(SoundEvent::AnvilClang);
+                    }
+                }
+            }
+            InventoryAction::ExecuteVillagerTrade(idx) => {
+                if self.get_mut_inventory().execute_villager_trade(idx) {
+                    self.get_mut_audio().play(SoundEvent::LevelUp);
+                    self.get_mut_command_bar().show_toast(TOAST_TRADE_OK_ZH);
+                } else {
+                    self.get_mut_command_bar().show_toast(TOAST_TRADE_FAIL_ZH);
+                }
             }
             InventoryAction::Close => {
                 self.get_mut_inventory().return_cursor_to_inventory();
@@ -904,6 +1180,7 @@ impl MinecraftScene {
             screen: self.get_ui_screen(),
             return_screen: self.get_menu_return_screen(),
             mode: self.get_mode(),
+            dimension: self.get_world().active_dimension(),
             render_radius: self.get_world().get_render_radius(),
             fov_deg: self.get_base_fov_deg(),
             shader_preset: self.get_shader_preset(),
@@ -1157,6 +1434,13 @@ impl MinecraftScene {
             MenuAction::ToggleWeather => {
                 self.set_weather(self.get_weather().next());
             }
+            MenuAction::SwitchDimension(dim) => {
+                self.switch_to_dimension(dim);
+                self.set_ui_screen(UiScreen::Playing);
+                if !self.is_touch_active() {
+                    self.get_mut_mouse_lock().lock();
+                }
+            }
             MenuAction::CycleTime => {
                 self.set_time_of_day((self.get_time_of_day() + 0.25).rem_euclid(1.0));
             }
@@ -1319,6 +1603,9 @@ impl MinecraftScene {
             SlashCommand::KillSelf => {
                 self.respawn_player(TOAST_RESPAWN_ZH);
             }
+            SlashCommand::TeleportDimension(dim) => {
+                self.switch_to_dimension(dim);
+            }
             SlashCommand::Message(msg) => {
                 self.get_mut_command_bar().show_toast(msg);
             }
@@ -1402,16 +1689,55 @@ impl MinecraftScene {
                 [hp[0], hp[1] + 0.35, hp[2]],
                 drop_seed,
             );
-            self.add_xp(0.22);
+            if let Some((bonus_item, bonus_cnt)) = hit.bonus_loot() {
+                for k in 0..bonus_cnt.min(6) {
+                    self.get_mut_ballistics().spawn_block_drop(
+                        bonus_item,
+                        [hp[0], hp[1] + 0.45, hp[2]],
+                        drop_seed.wrapping_add(u32::from(k) * 19 + 7),
+                    );
+                }
+            }
+            self.add_xp(hit.get_xp_reward().max(0.22));
             let feed: f32 = hit.get_kind().hunger_reward();
             if self.get_mode().is_survival_like() && feed > 0.0 {
                 self.set_hunger((self.get_hunger() + feed).min(20.0));
             }
-            self.get_mut_command_bar().show_toast(format!(
-                "击败了 {} · 掉落 {}",
-                hit.get_kind().name_zh(),
-                loot.name_zh()
-            ));
+            if let Some(boss_kind) = hit.boss_defeated() {
+                self.get_mut_vfx().spawn_boss_shockwave(hp, [242, 128, 255]);
+                self.get_mut_audio().play(SoundEvent::BossRoar);
+                match boss_kind {
+                    MobKind::EnderDragon => {
+                        self.set_dragon_defeated(true);
+                        self.get_mut_world().activate_end_exit_portal();
+                        self.get_mut_command_bar()
+                            .show_toast(TOAST_DRAGON_DEFEATED_ZH);
+                    }
+                    MobKind::Wither => {
+                        self.set_wither_defeated(true);
+                        self.get_mut_command_bar()
+                            .show_toast(TOAST_WITHER_DEFEATED_ZH);
+                    }
+                    MobKind::SunSpirit => {
+                        self.set_sun_spirit_defeated(true);
+                        self.get_mut_command_bar()
+                            .show_toast(TOAST_SUN_SPIRIT_DEFEATED_ZH);
+                    }
+                    _ => {
+                        self.get_mut_command_bar().show_toast(format!(
+                            "击败了 {} · 掉落 {}",
+                            hit.get_kind().name_zh(),
+                            loot.name_zh()
+                        ));
+                    }
+                }
+            } else {
+                self.get_mut_command_bar().show_toast(format!(
+                    "击败了 {} · 掉落 {}",
+                    hit.get_kind().name_zh(),
+                    loot.name_zh()
+                ));
+            }
             self.check_quests();
         }
     }
@@ -1438,7 +1764,9 @@ impl MinecraftScene {
                 true
             }
             BlockId::Furnace | BlockId::LitFurnace => {
-                let _: &mut FurnaceState = self.get_mut_block_entities().get_or_create_furnace(blk);
+                let _: &mut FurnaceState = self
+                    .get_mut_block_entities()
+                    .get_or_create_furnace_with_kind(blk, FurnaceKind::Standard);
                 self.get_mut_inventory_ui()
                     .open_container(ContainerScreen::Furnace(blk));
                 if self.get_mouse_lock().is_locked() {
@@ -1447,7 +1775,31 @@ impl MinecraftScene {
                 self.get_mut_audio().play(SoundEvent::HotbarClick);
                 true
             }
-            BlockId::Chest => {
+            BlockId::BlastFurnace => {
+                let _: &mut FurnaceState = self
+                    .get_mut_block_entities()
+                    .get_or_create_furnace_with_kind(blk, FurnaceKind::BlastFurnace);
+                self.get_mut_inventory_ui()
+                    .open_container(ContainerScreen::Furnace(blk));
+                if self.get_mouse_lock().is_locked() {
+                    self.get_mut_mouse_lock().unlock();
+                }
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+                true
+            }
+            BlockId::Smoker => {
+                let _: &mut FurnaceState = self
+                    .get_mut_block_entities()
+                    .get_or_create_furnace_with_kind(blk, FurnaceKind::Smoker);
+                self.get_mut_inventory_ui()
+                    .open_container(ContainerScreen::Furnace(blk));
+                if self.get_mouse_lock().is_locked() {
+                    self.get_mut_mouse_lock().unlock();
+                }
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+                true
+            }
+            BlockId::Chest | BlockId::EnderChest | BlockId::ShulkerBox => {
                 let _: &mut ChestState = self.get_mut_block_entities().get_or_create_chest(blk);
                 self.get_mut_inventory_ui()
                     .open_container(ContainerScreen::Chest(blk));
@@ -1456,6 +1808,100 @@ impl MinecraftScene {
                 }
                 self.get_mut_audio().play(SoundEvent::HotbarClick);
                 true
+            }
+            BlockId::BrewingStand => {
+                let _: &mut BrewingStandState = self
+                    .get_mut_block_entities()
+                    .get_or_create_brewing_stand(blk);
+                self.get_mut_inventory_ui()
+                    .open_container(ContainerScreen::BrewingStand(blk));
+                if self.get_mouse_lock().is_locked() {
+                    self.get_mut_mouse_lock().unlock();
+                }
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+                true
+            }
+            BlockId::EnchantingTable => {
+                let shelves: u8 = self.get_world().count_nearby_bookshelves(blk);
+                let table: &mut EnchantingState = self
+                    .get_mut_block_entities()
+                    .get_or_create_enchanting_table(blk);
+                table.set_bookshelf_count(shelves);
+                self.get_mut_inventory_ui()
+                    .open_container(ContainerScreen::EnchantingTable(blk));
+                if self.get_mouse_lock().is_locked() {
+                    self.get_mut_mouse_lock().unlock();
+                }
+                self.get_mut_audio().play(SoundEvent::EnchantChime);
+                true
+            }
+            BlockId::Anvil => {
+                let _: &mut AnvilState = self.get_mut_block_entities().get_or_create_anvil(blk);
+                self.get_mut_inventory_ui()
+                    .open_container(ContainerScreen::Anvil(blk));
+                if self.get_mouse_lock().is_locked() {
+                    self.get_mut_mouse_lock().unlock();
+                }
+                self.get_mut_audio().play(SoundEvent::AnvilClang);
+                true
+            }
+            BlockId::SmithingTable => {
+                let _: &mut SmithingState = self
+                    .get_mut_block_entities()
+                    .get_or_create_smithing_table(blk);
+                self.get_mut_inventory_ui()
+                    .open_container(ContainerScreen::SmithingTable(blk));
+                if self.get_mouse_lock().is_locked() {
+                    self.get_mut_mouse_lock().unlock();
+                }
+                self.get_mut_audio().play(SoundEvent::AnvilClang);
+                true
+            }
+            BlockId::Stonecutter => {
+                let _: &mut Option<ItemStack> =
+                    self.get_mut_block_entities().get_or_create_stonecutter(blk);
+                self.get_mut_inventory_ui()
+                    .open_container(ContainerScreen::Stonecutter(blk));
+                if self.get_mouse_lock().is_locked() {
+                    self.get_mut_mouse_lock().unlock();
+                }
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+                true
+            }
+            BlockId::EndPortalFrame => {
+                if self.held_item_or_hand() == HotbarItem::EyeOfEnder
+                    && self.get_mut_world().try_activate_end_portal(blk)
+                {
+                    self.consume_selected_one();
+                    let mut lit_portal: bool = false;
+                    for dz in -3..=3_i32 {
+                        for dx in -3..=3_i32 {
+                            if self.get_world().get_block(blk[0] + dx, blk[1], blk[2] + dz)
+                                == BlockId::EndPortal
+                            {
+                                lit_portal = true;
+                            }
+                        }
+                    }
+                    let c3: [f32; 3] = [
+                        blk[0] as f32 + 0.5,
+                        blk[1] as f32 + 1.0,
+                        blk[2] as f32 + 0.5,
+                    ];
+                    if lit_portal {
+                        self.get_mut_vfx()
+                            .spawn_portal_vortex(c3, BlockId::EndPortal);
+                        self.get_mut_audio().play(SoundEvent::PortalWhoosh);
+                        self.get_mut_command_bar()
+                            .show_toast(TOAST_END_PORTAL_LIT_ZH);
+                    } else {
+                        self.get_mut_audio().play(SoundEvent::EnchantChime);
+                        self.get_mut_command_bar()
+                            .show_toast(TOAST_END_EYE_PLACED_ZH);
+                    }
+                    return true;
+                }
+                false
             }
             BlockId::Bed => {
                 self.set_custom_spawn(Some([
@@ -1511,11 +1957,16 @@ impl MinecraftScene {
             return;
         }
         let held_tool: HotbarItem = self.held_item_or_hand();
+        let held_stack_opt: Option<ItemStack> = self.selected_stack();
         if primary_just {
-            let dmg: f32 = held_tool.melee_damage();
+            let base_dmg: f32 = held_stack_opt.map_or_else(
+                || held_tool.melee_damage(),
+                |s: ItemStack| s.effective_melee_damage(),
+            );
+            let dmg: f32 = base_dmg + self.get_status_effects().melee_damage_bonus();
             let is_crit: bool = !self.get_on_ground() && self.get_vel()[1] < -0.5;
             let final_dmg: f32 = if is_crit { dmg * 1.5 } else { dmg };
-            if let Some(hit) = self.get_mut_mobs().try_melee_hit(eye, dir, 4.4, final_dmg) {
+            if let Some(hit) = self.get_mut_mobs().try_melee_hit(eye, dir, 5.2, final_dmg) {
                 self.set_swing_t(1.0);
                 self.set_camera_punch(0.075);
                 if self.get_mode().is_survival_like()
@@ -1541,8 +1992,10 @@ impl MinecraftScene {
                             self.set_mining_block(Some(hit.get_block()));
                             self.set_mining_progress(0.0);
                         }
+                        let eff_mult: f32 = held_stack_opt
+                            .map_or(1.0, |s: ItemStack| s.effective_mining_speed_mult());
                         let duration: f32 =
-                            hit.get_block_id().mining_time_secs(held_tool).max(0.08);
+                            (hit.get_block_id().mining_time_secs(held_tool) / eff_mult).max(0.06);
                         let prog: f32 = self.get_mining_progress() + dt / duration;
                         self.set_mining_progress(prog);
                         if self.get_swing_t() <= 0.01 {
@@ -1621,12 +2074,70 @@ impl MinecraftScene {
                 self.set_place_cooldown(0.22);
                 return;
             }
+            let ppos: [f32; 3] = self.get_pos();
+            if !self.get_sneaking() && self.get_mobs().find_nearest_villager(ppos, 4.2) {
+                self.get_mut_inventory_ui()
+                    .open_container(ContainerScreen::VillagerTrade);
+                if self.get_mouse_lock().is_locked() {
+                    self.get_mut_mouse_lock().unlock();
+                }
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+                self.set_place_cooldown(0.25);
+                return;
+            }
+            if selected_opt.is_some_and(|s: ItemStack| s.get_item() == HotbarItem::Bone)
+                && self.get_mut_mobs().try_tame_nearest_wolf(ppos, 4.5)
+            {
+                self.consume_selected_one();
+                self.get_mut_audio().play(SoundEvent::LevelUp);
+                self.get_mut_command_bar().show_toast(TOAST_WOLF_TAMED_ZH);
+                self.set_place_cooldown(0.28);
+                return;
+            }
+            if !self.get_sneaking()
+                && selected_opt
+                    .is_none_or(|s: ItemStack| !matches!(s.get_item(), HotbarItem::Block(_)))
+                && self.get_mut_mobs().try_mount_nearest_horse(ppos, 3.8)
+            {
+                self.get_mut_status_effects()
+                    .apply(PotionEffectKind::Swiftness, 20.0, 2);
+                self.get_mut_audio().play(SoundEvent::HotbarClick);
+                self.get_mut_command_bar().show_toast(TOAST_HORSE_BOOST_ZH);
+                self.set_place_cooldown(0.35);
+                return;
+            }
             let Some(sel_stack) = selected_opt else {
                 return;
             };
             let sel_item: HotbarItem = sel_stack.get_item();
             if sel_item != HotbarItem::Bow {
                 self.set_swing_t(1.0);
+            }
+            if sel_item.is_potion() {
+                if sel_item == HotbarItem::SplashPotionHarming {
+                    let splash_origin: [f32; 3] = [
+                        eye[0] + dir[0] * 3.0,
+                        eye[1] + dir[1] * 3.0,
+                        eye[2] + dir[2] * 3.0,
+                    ];
+                    if let Some(hit) = self.get_mut_mobs().try_melee_hit(eye, dir, 7.5, 10.0) {
+                        self.handle_mob_hit_reward(hit, false);
+                    }
+                    self.get_mut_vfx()
+                        .spawn_boss_shockwave(splash_origin, [142, 34, 96]);
+                    self.consume_selected_one();
+                } else {
+                    let heal_hp: f32 = self.get_mut_status_effects().apply_potion_item(sel_item);
+                    if heal_hp > 0.0 {
+                        self.set_health((self.get_health() + heal_hp).min(20.0));
+                    }
+                    self.consume_selected_one();
+                    let _: u16 = self.collect_item(HotbarItem::GlassBottle, 1);
+                }
+                self.get_mut_audio().play(SoundEvent::EnchantChime);
+                self.get_mut_command_bar().show_toast(TOAST_POTION_DRUNK_ZH);
+                self.set_place_cooldown(0.30);
+                return;
             }
             if let Some(armor_slot) = sel_item.armor_slot() {
                 let a_idx: usize = match armor_slot {
@@ -1651,6 +2162,30 @@ impl MinecraftScene {
                     (self.get_saturation() + sel_item.food_saturation()).min(next_hunger);
                 self.set_saturation(next_sat);
                 self.set_health((self.get_health() + heal).min(20.0));
+                if sel_item == HotbarItem::GoldenApple {
+                    self.get_mut_status_effects()
+                        .apply(PotionEffectKind::Regeneration, 12.0, 2);
+                    self.get_mut_status_effects()
+                        .apply(PotionEffectKind::Resistance, 30.0, 1);
+                } else if sel_item == HotbarItem::EnchantedGoldenApple {
+                    self.get_mut_status_effects()
+                        .apply(PotionEffectKind::Regeneration, 30.0, 2);
+                    self.get_mut_status_effects()
+                        .apply(PotionEffectKind::FireResistance, 180.0, 1);
+                    self.get_mut_status_effects()
+                        .apply(PotionEffectKind::Resistance, 120.0, 2);
+                } else if sel_item == HotbarItem::ChorusFruit {
+                    let tp: [f32; 3] = [
+                        self.get_pos()[0] + dir[0] * 6.0,
+                        self.get_pos()[1] + 1.0,
+                        self.get_pos()[2] + dir[2] * 6.0,
+                    ];
+                    if !collides_aabb(tp[0], tp[1], tp[2], self.get_world()) {
+                        self.set_pos(tp);
+                        self.get_mut_vfx()
+                            .spawn_portal_vortex(tp, BlockId::EndPortal);
+                    }
+                }
                 self.get_mut_command_bar().show_toast(format!(
                     "食用了 {} (饥饿+{:.0} 生命+{:.0})",
                     sel_item.name_zh(),
@@ -1662,6 +2197,78 @@ impl MinecraftScene {
                 return;
             }
             match sel_item {
+                HotbarItem::Crossbow | HotbarItem::Trident => {
+                    let is_trident: bool = sel_item == HotbarItem::Trident;
+                    let has_ammo: bool = is_trident
+                        || !self.get_mode().is_survival_like()
+                        || self.get_mut_inventory().consume_item(HotbarItem::Arrow, 1);
+                    if !has_ammo {
+                        self.get_mut_command_bar().show_toast(TOAST_NO_ARROWS_ZH);
+                    } else {
+                        let dmg: f32 = if is_trident { 13.0 } else { 11.0 };
+                        self.get_mut_ballistics()
+                            .spawn_charged_arrow(eye, dir, 48.0, true, dmg, true);
+                        if self.get_mode().is_survival_like()
+                            && self.get_mut_inventory().damage_selected_tool()
+                        {
+                            self.get_mut_command_bar().show_toast(TOAST_TOOL_BROKE_ZH);
+                        }
+                        self.set_camera_punch(0.055);
+                        self.get_mut_audio().play(SoundEvent::WindCharge);
+                        self.set_place_cooldown(0.32);
+                    }
+                }
+                HotbarItem::EnderPearl => {
+                    let tp_dist: f32 = self
+                        .get_world()
+                        .raycast_target(eye, dir, 18.0)
+                        .map_or(14.0, |h: RaycastHit| (h.get_dist() - 1.2).max(1.5));
+                    let dst: [f32; 3] = [
+                        eye[0] + dir[0] * tp_dist,
+                        (eye[1] + dir[1] * tp_dist).max(4.0),
+                        eye[2] + dir[2] * tp_dist,
+                    ];
+                    if !collides_aabb(dst[0], dst[1], dst[2], self.get_world()) {
+                        self.set_pos(dst);
+                        self.set_vel([0.0; 3]);
+                        self.consume_selected_one();
+                        self.get_mut_vfx()
+                            .spawn_portal_vortex(dst, BlockId::EndPortal);
+                        self.get_mut_audio().play(SoundEvent::PortalWhoosh);
+                        self.set_place_cooldown(0.35);
+                    }
+                }
+                HotbarItem::FlintAndSteel | HotbarItem::FireCharge => {
+                    if let Some(hit) = self.get_target_hit() {
+                        let blk: [i32; 3] = hit.get_block();
+                        if hit.get_block_id() == BlockId::Tnt {
+                            if self.get_mut_world().ignite_tnt(blk[0], blk[1], blk[2]) {
+                                self.get_mut_audio().play(SoundEvent::WindCharge);
+                                self.set_place_cooldown(0.22);
+                            }
+                        } else {
+                            let nrm: [i32; 3] = hit.get_normal();
+                            let target: [i32; 3] =
+                                [blk[0] + nrm[0], blk[1] + nrm[1], blk[2] + nrm[2]];
+                            if self.get_mut_world().try_ignite_nether_portal(target) {
+                                let c3: [f32; 3] = [
+                                    target[0] as f32 + 0.5,
+                                    target[1] as f32 + 1.0,
+                                    target[2] as f32 + 0.5,
+                                ];
+                                self.get_mut_vfx()
+                                    .spawn_portal_vortex(c3, BlockId::NetherPortal);
+                                self.get_mut_audio().play(SoundEvent::PortalWhoosh);
+                                self.get_mut_command_bar()
+                                    .show_toast(TOAST_NETHER_PORTAL_LIT_ZH);
+                                if sel_item == HotbarItem::FireCharge {
+                                    self.consume_selected_one();
+                                }
+                                self.set_place_cooldown(0.35);
+                            }
+                        }
+                    }
+                }
                 HotbarItem::WindCharge => {
                     self.get_mut_ballistics().spawn_wind_charge(eye, dir);
                     self.consume_selected_one();
@@ -1746,7 +2353,20 @@ impl MinecraftScene {
                         let px: i32 = blk[0] + nrm[0];
                         let py: i32 = blk[1] + nrm[1];
                         let pz: i32 = blk[2] + nrm[2];
-                        if self.get_mut_world().set_block(px, py, pz, fluid) {
+                        if sel_item == HotbarItem::WaterBucket
+                            && self.get_mut_world().try_ignite_heaven_portal([px, py, pz])
+                        {
+                            let c3: [f32; 3] = [px as f32 + 0.5, py as f32 + 1.0, pz as f32 + 0.5];
+                            self.get_mut_vfx()
+                                .spawn_portal_vortex(c3, BlockId::HeavenPortal);
+                            self.get_mut_audio().play(SoundEvent::PortalWhoosh);
+                            self.get_mut_command_bar()
+                                .show_toast(TOAST_HEAVEN_PORTAL_LIT_ZH);
+                            if self.get_mode().is_survival_like() {
+                                self.set_selected_slot_item(HotbarItem::EmptyBucket, 1);
+                            }
+                            self.set_place_cooldown(0.35);
+                        } else if self.get_mut_world().set_block(px, py, pz, fluid) {
                             let mut sim: FluidSimulator = take(self.get_mut_fluid_sim());
                             sim.notify_around(self.get_world(), px, py, pz);
                             self.set_fluid_sim(sim);
@@ -1800,13 +2420,40 @@ impl MinecraftScene {
             let held: HotbarItem = self.held_item_or_hand();
             let can_harvest: bool =
                 !self.get_mode().is_survival_like() || block.can_harvest_with(held);
-            if can_harvest && let Some(drop_item) = block.drop_item_with_seed(seed) {
-                self.get_mut_ballistics()
-                    .spawn_block_drop(drop_item, drop_center, seed);
+            if block == BlockId::EndCrystal {
+                self.get_mut_vfx()
+                    .spawn_boss_shockwave(drop_center, [242, 92, 255]);
+                let p_listen: [f32; 3] = self.get_pos();
+                self.get_mut_audio()
+                    .play_at(SoundEvent::Explosion, drop_center, p_listen, 72.0);
+                self.get_mut_mobs()
+                    .damage_ender_dragon_crystal_shock(drop_center);
+                self.get_mut_command_bar()
+                    .show_toast(TOAST_CRYSTAL_SHATTERED_ZH);
+            } else if can_harvest && let Some(drop_item) = block.drop_item_with_seed(seed) {
+                let extra_drops: u16 = self
+                    .selected_stack()
+                    .map_or(0, |st: ItemStack| st.fortune_extra_rolls(seed));
+                for k in 0..=extra_drops.min(3) {
+                    self.get_mut_ballistics().spawn_block_drop(
+                        drop_item,
+                        drop_center,
+                        seed.wrapping_add(u32::from(k) * 29),
+                    );
+                }
             }
             if matches!(
                 block,
-                BlockId::Chest | BlockId::Furnace | BlockId::LitFurnace
+                BlockId::Chest
+                    | BlockId::Furnace
+                    | BlockId::LitFurnace
+                    | BlockId::BlastFurnace
+                    | BlockId::Smoker
+                    | BlockId::BrewingStand
+                    | BlockId::EnchantingTable
+                    | BlockId::Anvil
+                    | BlockId::SmithingTable
+                    | BlockId::Stonecutter
             ) {
                 let stored: Vec<ItemStack> = self.get_mut_block_entities().remove_at(pos);
                 for (i, st) in stored.into_iter().enumerate() {
@@ -1967,8 +2614,9 @@ impl MinecraftScene {
             r
         } else {
             let line1: String = format!(
-                "{} | {:.0} FPS | {}{} | {} | {} | {}",
+                "{} [{}] | {:.0} FPS | {}{} | {} | {} | {}",
                 self.get_active_world().get_name(),
+                self.get_world().active_dimension().name_zh(),
                 self.get_fps(),
                 self.get_mode().name_zh(),
                 fly_tag,
@@ -2012,7 +2660,7 @@ impl MinecraftScene {
             );
             r
         };
-        if touch_active {
+        let mobile_bounds: Option<MobileHudRects> = if touch_active {
             let tlay: TouchHudLayout = compute_touch_hud_layout(vp_w, vp_h, safe_top, safe_bottom);
             let mhud: MobileHudRects =
                 compute_mobile_hud_rects(vp_w, vp_h, safe_top, status_rect, tlay);
@@ -2096,6 +2744,7 @@ impl MinecraftScene {
                     Color::rgba(255, 242, 186, 250),
                 );
             }
+            Some(mhud)
         } else {
             if self.get_minimap_enabled() {
                 draw_compass_strip(ctx, vp_w, safe_top, self.get_yaw());
@@ -2160,7 +2809,8 @@ impl MinecraftScene {
                     },
                 );
             }
-        }
+            None
+        };
         if self.get_show_f3() {
             let stats: RenderStats = self.get_last_render_stats();
             let (sky_light, block_light): (u8, u8) = self.get_world().light_at(bx, by, bz);
@@ -2172,6 +2822,7 @@ impl MinecraftScene {
                 pitch_deg: self.get_pitch().to_degrees(),
                 facing_zh: self.facing_label_zh(),
                 biome,
+                dimension: self.get_world().active_dimension(),
                 sky_light,
                 block_light,
                 loaded_chunks: self.get_world().loaded_chunk_count(),
@@ -2188,6 +2839,69 @@ impl MinecraftScene {
                     .map(|h: RaycastHit| h.get_block_id().name_zh()),
             };
             draw_f3_overlay(ctx, vp_w, &t);
+        }
+        let active_boss: Option<BossBarSnapshot> = self.get_mobs().active_boss_bar(pos);
+        let boss_drawn_bot: f32 = if let Some(bar) = active_boss {
+            let boss_y: f32 = if let Some(mhud) = mobile_bounds {
+                if vp_w < 640.0 {
+                    let map_bot: f32 =
+                        mhud.get_minimap_rect().get_y() + mhud.get_minimap_rect().get_height();
+                    let aim_bot: f32 =
+                        mhud.get_aim_rect().get_y() + mhud.get_aim_rect().get_height();
+                    map_bot.max(aim_bot) + 8.0
+                } else {
+                    mhud.get_compass_rect().get_y() + mhud.get_compass_rect().get_height() + 8.0
+                }
+            } else {
+                safe_top + 68.0
+            };
+            draw_boss_bar_hud(
+                ctx,
+                vp_w,
+                boss_y,
+                bar.get_name_zh(),
+                bar.health_ratio(),
+                bar.get_style(),
+            );
+            boss_y + 38.0
+        } else {
+            0.0
+        };
+        if !self.get_status_effects().get_effects().is_empty() {
+            let badges: Vec<(String, [u8; 3], f32, u8)> = self
+                .get_status_effects()
+                .get_effects()
+                .iter()
+                .map(|ef: &ActivePotionEffect| {
+                    (
+                        ef.get_kind().name_zh().to_string(),
+                        ef.get_kind().badge_rgb(),
+                        ef.get_remaining_secs(),
+                        ef.get_amplifier(),
+                    )
+                })
+                .collect();
+            let toast_visible: bool = self.get_command_bar().get_toast_timer() > 0.0
+                && !self.get_command_bar().get_toast_text().is_empty();
+            let badge_y: f32 = if let Some(mhud) = mobile_bounds {
+                if vp_w < 640.0 {
+                    let base: f32 = if boss_drawn_bot > 0.0 {
+                        boss_drawn_bot + 6.0
+                    } else {
+                        let map_bot: f32 =
+                            mhud.get_minimap_rect().get_y() + mhud.get_minimap_rect().get_height();
+                        let aim_bot: f32 =
+                            mhud.get_aim_rect().get_y() + mhud.get_aim_rect().get_height();
+                        map_bot.max(aim_bot) + 8.0
+                    };
+                    if toast_visible { base + 34.0 } else { base }
+                } else {
+                    mhud.get_minimap_rect().get_y() + mhud.get_minimap_rect().get_height() + 6.0
+                }
+            } else {
+                safe_top + 220.0
+            };
+            draw_status_effects_hud(ctx, vp_w, badge_y, &badges);
         }
         let (bar_x, bar_y, bar_w, bar_h, slot_size, slot_gap): (f32, f32, f32, f32, f32, f32) =
             compute_hotbar_layout(vp_w, vp_h, safe_bottom);
@@ -2313,32 +3027,34 @@ impl MinecraftScene {
                 vitals_top_y = stat_y - 10.0;
             }
         }
-        let item_title: String = match self.selected_stack() {
-            Some(st) if self.get_mode().is_survival_like() && st.get_count() > 1 => {
-                format!("{} x{}", st.get_item().name_zh(), st.get_count())
-            }
-            Some(st) => st.get_item().name_zh().to_string(),
-            None => EMPTY_HAND_ZH.to_string(),
-        };
-        let it_font: f32 = if compact_hud { 11.5 } else { 12.5 };
-        let it_w: f32 = estimate_scene_text_width(&item_title, it_font) + 24.0;
-        let it_h: f32 = if compact_hud { 22.0 } else { 26.0 };
-        let it_x: f32 = (vp_w - it_w) * 0.5;
-        let it_y: f32 = vitals_top_y - it_h;
-        draw_voxel_panel(
-            ctx,
-            Rect::new(it_x, it_y, it_w, it_h),
-            Color::rgba(36, 40, 46, 192),
-            Color::rgba(98, 106, 116, 168),
-            Color::rgba(18, 20, 24, 214),
-            hud_out,
-        );
-        ctx.draw_text(
-            Point::new(it_x + 12.0, it_y + (it_h - it_font * 1.25) * 0.5),
-            item_title,
-            it_font,
-            Color::rgba(252, 252, 246, 250),
-        );
+        if !self.get_inventory_ui().get_open() {
+            let item_title: String = match self.selected_stack() {
+                Some(st) if self.get_mode().is_survival_like() && st.get_count() > 1 => {
+                    format!("{} x{}", st.get_item().name_zh(), st.get_count())
+                }
+                Some(st) => st.get_item().name_zh().to_string(),
+                None => EMPTY_HAND_ZH.to_string(),
+            };
+            let it_font: f32 = if compact_hud { 11.5 } else { 12.5 };
+            let it_w: f32 = estimate_scene_text_width(&item_title, it_font) + 24.0;
+            let it_h: f32 = if compact_hud { 22.0 } else { 26.0 };
+            let it_x: f32 = (vp_w - it_w) * 0.5;
+            let it_y: f32 = vitals_top_y - it_h;
+            draw_voxel_panel(
+                ctx,
+                Rect::new(it_x, it_y, it_w, it_h),
+                Color::rgba(36, 40, 46, 192),
+                Color::rgba(98, 106, 116, 168),
+                Color::rgba(18, 20, 24, 214),
+                hud_out,
+            );
+            ctx.draw_text(
+                Point::new(it_x + 12.0, it_y + (it_h - it_font * 1.25) * 0.5),
+                item_title,
+                it_font,
+                Color::rgba(252, 252, 246, 250),
+            );
+        }
         let bar_rect: Rect = Rect::new(bar_x, bar_y, bar_w, bar_h);
         draw_voxel_panel(
             ctx,
@@ -2579,15 +3295,79 @@ impl GameScene for MinecraftScene {
             self.get_mut_gpu_renderer()
                 .mark_chunks_dirty(&updated_chunks);
         }
+        let _: bool = self
+            .get_mut_block_entities()
+            .tick_all_brewing_stands(safe_dt);
+        if self.get_portal_cooldown() > 0.0 {
+            self.set_portal_cooldown((self.get_portal_cooldown() - safe_dt).max(0.0));
+        }
+        let (eff_heal, eff_dmg): (f32, f32) = self.get_mut_status_effects().tick(safe_dt);
+        if eff_heal > 0.0 {
+            self.set_health((self.get_health() + eff_heal).min(20.0));
+        }
+        if eff_dmg > 0.0 && self.get_mode().is_survival_like() {
+            self.apply_player_damage(eff_dmg, TOAST_KILLED_MOB_DEATH_ZH, true);
+        }
+        let active_dim: DimensionId = self.get_world().active_dimension();
+        let eye_now: [f32; 3] = self.eye_position();
+        self.get_mut_vfx()
+            .spawn_dimension_ambient(active_dim, eye_now, safe_dt);
+        let end_crystals: Vec<[f32; 3]> = if active_dim == DimensionId::End {
+            self.get_world().active_end_crystal_positions()
+        } else {
+            Vec::new()
+        };
+        let invisible: bool = self.get_status_effects().has_invisibility();
         let mut mobs: MobSystem = take(self.get_mut_mobs());
-        let mob_outcome: MobUpdateOutcome = mobs.update(
+        let mob_ctx: MobUpdateContext<'_> = MobUpdateContext::new(
             safe_dt,
-            self.get_world(),
             pos_now,
             self.get_time_of_day(),
-            self.get_mode().is_survival_like(),
+            self.get_mode().is_survival_like() && !self.get_showcase_mode(),
+            &end_crystals,
+            invisible,
         );
+        let mob_outcome: MobUpdateOutcome = mobs.update_with_context(self.get_world(), mob_ctx);
         self.set_mobs(mobs);
+        self.set_active_crystal_beams(mob_outcome.get_crystal_beams().clone());
+        if !self.get_showcase_mode() {
+            for &(eff_kind, eff_dur, eff_amp) in mob_outcome.get_inflicted_effects() {
+                self.get_mut_status_effects()
+                    .apply(eff_kind, eff_dur, eff_amp);
+            }
+        }
+        for proj in mob_outcome.get_projectiles() {
+            let p_vel: [f32; 3] = proj.get_vel();
+            let spd: f32 = (p_vel[0] * p_vel[0] + p_vel[1] * p_vel[1] + p_vel[2] * p_vel[2])
+                .sqrt()
+                .max(1.0);
+            let p_dir: [f32; 3] = [p_vel[0] / spd, p_vel[1] / spd, p_vel[2] / spd];
+            self.get_mut_ballistics().spawn_charged_arrow(
+                proj.get_origin(),
+                p_dir,
+                spd,
+                false,
+                proj.get_damage(),
+                false,
+            );
+            if matches!(
+                proj.get_kind(),
+                MobProjectileKind::GhastFireball
+                    | MobProjectileKind::WitherSkull
+                    | MobProjectileKind::DragonBreath
+                    | MobProjectileKind::SolarFlare
+                    | MobProjectileKind::SonicBoom
+            ) {
+                let burst_col: [u8; 3] = match proj.get_kind() {
+                    MobProjectileKind::DragonBreath => [216, 78, 255],
+                    MobProjectileKind::SolarFlare => [255, 206, 62],
+                    MobProjectileKind::SonicBoom => [52, 224, 236],
+                    _ => [255, 118, 42],
+                };
+                self.get_mut_vfx()
+                    .spawn_boss_shockwave(proj.get_origin(), burst_col);
+            }
+        }
         for &(origin, dir) in mob_outcome.get_skeleton_shots() {
             self.get_mut_ballistics()
                 .spawn_arrow(origin, dir, 22.0, false);
@@ -3139,7 +3919,63 @@ impl GameScene for MinecraftScene {
                 self.get_world(),
             )
         };
+        let speed_mul: f32 = self.get_status_effects().speed_multiplier();
+        let lev_vy: f32 = self.get_status_effects().levitation_vy();
+        let slow_fall: bool = self.get_status_effects().has_slow_falling();
+        if (speed_mul - 1.0).abs() > 0.01 {
+            vel_mut[0] *= speed_mul.min(1.45);
+            vel_mut[2] *= speed_mul.min(1.45);
+        }
+        if lev_vy > 0.0 && !self.get_fly_mode() {
+            vel_mut[1] = lev_vy;
+        } else if slow_fall && vel_mut[1] < -2.2 && !self.get_fly_mode() {
+            vel_mut[1] = -2.2;
+        }
+        if pos_mut[1] < -12.0 {
+            let safe_sp: [f32; 3] = self
+                .get_world()
+                .spawn_position_for(self.get_world().active_dimension());
+            pos_mut = safe_sp;
+            vel_mut = [0.0; 3];
+            self.get_mut_command_bar().show_toast(TOAST_VOID_RESCUE_ZH);
+        }
         self.set_pos(pos_mut);
+        let standing_block: BlockId = self.get_world().get_block(
+            pos_mut[0].floor() as i32,
+            (pos_mut[1] + 0.5).floor() as i32,
+            pos_mut[2].floor() as i32,
+        );
+        if standing_block.is_portal() && self.get_portal_cooldown() <= 0.0 {
+            let cur_dim: DimensionId = self.get_world().active_dimension();
+            let dest_dim: DimensionId = match standing_block {
+                BlockId::NetherPortal => {
+                    if cur_dim == DimensionId::Nether {
+                        DimensionId::Overworld
+                    } else {
+                        DimensionId::Nether
+                    }
+                }
+                BlockId::HeavenPortal => {
+                    if cur_dim == DimensionId::Heaven {
+                        DimensionId::Overworld
+                    } else {
+                        DimensionId::Heaven
+                    }
+                }
+                BlockId::EndPortal => {
+                    if cur_dim == DimensionId::End {
+                        DimensionId::Overworld
+                    } else {
+                        DimensionId::End
+                    }
+                }
+                _ => cur_dim,
+            };
+            if dest_dim != cur_dim {
+                self.switch_to_dimension(dest_dim);
+                return;
+            }
+        }
         let dist_spawn: f32 = (pos_mut[0] - 12.5).hypot(pos_mut[2] - 5.5);
         if dist_spawn > self.get_max_explore_dist() {
             self.set_max_explore_dist(dist_spawn);
@@ -3169,9 +4005,15 @@ impl GameScene for MinecraftScene {
             self.get_mut_audio().play(SoundEvent::Step(
                 motion.get_stepped_block().sound_material(),
             ));
-            if self.get_mode().is_survival_like() && impact > 12.5 {
-                let dmg: f32 = ((impact - 11.5) * 0.75).min(12.0);
-                self.apply_player_damage(dmg, TOAST_FALL_DEATH_ZH, false);
+            if self.get_mode().is_survival_like()
+                && impact > 12.5
+                && !self.get_status_effects().has_slow_falling()
+            {
+                let ff_red: f32 = self.get_inventory().total_feather_falling_reduction();
+                let dmg: f32 = (((impact - 11.5) * 0.75).min(12.0) * (1.0 - ff_red)).max(0.0);
+                if dmg > 0.25 {
+                    self.apply_player_damage(dmg, TOAST_FALL_DEATH_ZH, false);
+                }
             }
         }
         if motion.get_on_ground() && motion.get_moved_dist() > 1e-4 {
@@ -3206,7 +4048,7 @@ impl GameScene for MinecraftScene {
             if motion.get_jumped() {
                 hunger_drain += 0.08;
             }
-            if eyes_in_water {
+            if eyes_in_water && !self.get_status_effects().has_water_breathing() {
                 let oxy: f32 = (self.get_oxygen() - safe_dt * 1.1).max(0.0);
                 self.set_oxygen(oxy);
                 if oxy <= 0.0 {
@@ -3228,7 +4070,8 @@ impl GameScene for MinecraftScene {
                 pos_mut[2].floor() as i32,
             );
             let in_lava: bool = body_block == BlockId::Lava || feet_block == BlockId::Lava;
-            if in_water {
+            let fire_res: bool = self.get_status_effects().has_fire_resistance();
+            if in_water || fire_res {
                 self.set_burn_timer(0.0);
             } else if in_lava {
                 self.set_burn_timer(4.5);
@@ -3491,6 +4334,9 @@ impl GameScene for MinecraftScene {
         } else {
             self.get_safe_top()
         };
+        let boss_active: bool = !title_cam
+            && self.get_show_hud()
+            && self.get_mobs().active_boss_bar(self.get_pos()).is_some();
         if !title_cam && self.get_show_hud() && self.is_touch_active() {
             let tlay: TouchHudLayout =
                 compute_touch_hud_layout(vp_w, vp_h, toast_top, self.get_safe_bottom());
@@ -3502,8 +4348,24 @@ impl GameScene for MinecraftScene {
             );
             let mhud: MobileHudRects =
                 compute_mobile_hud_rects(vp_w, vp_h, toast_top, status_approx, tlay);
+            let mobile_toast_y: f32 = if boss_active {
+                if vp_w < 640.0 {
+                    let map_bot: f32 =
+                        mhud.get_minimap_rect().get_y() + mhud.get_minimap_rect().get_height();
+                    let aim_bot: f32 =
+                        mhud.get_aim_rect().get_y() + mhud.get_aim_rect().get_height();
+                    map_bot.max(aim_bot) + 52.0
+                } else {
+                    mhud.get_compass_rect().get_y() + mhud.get_compass_rect().get_height() + 52.0
+                }
+            } else {
+                mhud.get_toast_y()
+            };
             self.get_command_bar()
-                .draw_at_toast_y(ctx, vp_w, vp_h, mhud.get_toast_y());
+                .draw_at_toast_y(ctx, vp_w, vp_h, mobile_toast_y);
+        } else if boss_active {
+            self.get_command_bar()
+                .draw_at_toast_y(ctx, vp_w, vp_h, toast_top + 114.0);
         } else {
             self.get_command_bar().draw(ctx, vp_w, vp_h, toast_top);
         }

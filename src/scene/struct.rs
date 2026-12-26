@@ -184,4 +184,17 @@ pub struct MinecraftScene {
     #[get(type(copy))]
     pub(crate) touch_mode: TouchControlMode,
     pub(crate) touch_ctrl: TouchController,
+    pub(crate) status_effects: StatusEffectManager,
+    #[get(type(copy))]
+    pub(crate) dragon_defeated: bool,
+    #[get(type(copy))]
+    pub(crate) wither_defeated: bool,
+    #[get(type(copy))]
+    pub(crate) sun_spirit_defeated: bool,
+    #[get(type(copy))]
+    pub(crate) portal_cooldown: f32,
+    pub(crate) active_crystal_beams: Vec<([f32; 3], [f32; 3])>,
+    /// Whether the scene is running a deterministic visual showcase preset with player damage disabled.
+    #[get(type(copy))]
+    pub(crate) showcase_mode: bool,
 }

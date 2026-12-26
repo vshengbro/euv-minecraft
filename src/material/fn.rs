@@ -1102,6 +1102,1083 @@ fn eval_material_texel(
                 ([0.0; 3], 0, 0.0, 0.9, 0.0, [0.0; 3])
             }
         }
+        MaterialId::NetherPortal => {
+            let dx: f32 = u - 0.5;
+            let dy: f32 = v - 0.5;
+            let rad: f32 = dx.hypot(dy);
+            let ang: f32 = dy.atan2(dx);
+            let swirl: f32 = (rad * 22.0 - ang * 3.0 + f1 * 5.0).sin() * 0.5 + 0.5;
+            let rib: f32 = smoothstep((swirl * 0.72 + f2 * 0.28 - 0.30) * 1.6);
+            let col: [f32; 3] = lerp3([0.30, 0.05, 0.56], [0.88, 0.40, 1.0], rib);
+            let em: [f32; 3] = [0.42 + rib * 0.58, 0.08 + rib * 0.34, 0.72 + rib * 0.28];
+            (col, 196, 0.0, 0.14, 0.44 + rib * 0.24, em)
+        }
+        MaterialId::Netherrack => {
+            let crack: f32 = smoothstep(we * 4.2);
+            let flesh: [f32; 3] = lerp3(
+                [0.38, 0.11, 0.11],
+                [0.58, 0.20, 0.16],
+                f1 * 0.65 + f2 * 0.35,
+            );
+            let col: [f32; 3] = lerp3([0.16, 0.04, 0.05], flesh, crack);
+            (
+                col,
+                255,
+                0.0,
+                0.90,
+                0.22 + crack * 0.58 + f2 * 0.10,
+                [0.0; 3],
+            )
+        }
+        MaterialId::SoulSand => {
+            let pit: f32 = smoothstep((w1 - 0.16) * 2.8);
+            let col: [f32; 3] = lerp3(
+                [0.14, 0.10, 0.08],
+                [0.31, 0.24, 0.18],
+                pit * 0.72 + f1 * 0.28,
+            );
+            (col, 255, 0.0, 0.94, 0.18 + pit * 0.56 + f2 * 0.10, [0.0; 3])
+        }
+        MaterialId::SoulSoil => {
+            let wave: f32 = tile_fbm(u * 1.5, v * 2.5, 10, 4, seed + 19);
+            let col: [f32; 3] = lerp3(
+                [0.17, 0.13, 0.11],
+                [0.33, 0.27, 0.22],
+                wave * 0.68 + f2 * 0.32,
+            );
+            (col, 255, 0.0, 0.92, 0.30 + wave * 0.40, [0.0; 3])
+        }
+        MaterialId::Basalt => {
+            let flute: f32 = (u * TAU * 4.0 + f1 * 0.55).sin() * 0.5 + 0.5;
+            let seam: bool = (u * 4.0).fract() < 0.06;
+            let grain: f32 = tile_fbm(u * 2.0, v * 0.8, 10, 3, seed + 29);
+            let col: [f32; 3] = if seam {
+                [0.11, 0.12, 0.15]
+            } else {
+                lerp3(
+                    [0.19, 0.20, 0.24],
+                    [0.38, 0.39, 0.43],
+                    flute * 0.62 + grain * 0.38,
+                )
+            };
+            (
+                col,
+                255,
+                0.04,
+                0.78,
+                if seam { 0.22 } else { 0.42 + flute * 0.42 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::Blackstone => {
+            let edge: f32 = smoothstep(we * 3.8);
+            let speck: bool = f2 > 0.78 && w1 < 0.35;
+            let base: [f32; 3] = lerp3(
+                [0.08, 0.08, 0.11],
+                [0.22, 0.21, 0.26],
+                edge * 0.7 + f1 * 0.3,
+            );
+            let col: [f32; 3] = if speck { [0.34, 0.30, 0.36] } else { base };
+            (col, 255, 0.08, 0.68, 0.26 + edge * 0.54, [0.0; 3])
+        }
+        MaterialId::NetherBricks => {
+            let row_i: i32 = (v * 4.0).floor() as i32;
+            let shift: f32 = if row_i % 2 == 0 { 0.0 } else { 0.5 };
+            let bx: f32 = (u * 2.0 + shift).fract();
+            let by: f32 = (v * 4.0).fract();
+            let mortar: bool = bx < 0.055 || by < 0.08;
+            let col: [f32; 3] = if mortar {
+                [0.08, 0.03, 0.04]
+            } else {
+                lerp3(
+                    [0.22, 0.07, 0.09],
+                    [0.38, 0.13, 0.15],
+                    f1 * 0.72 + f2 * 0.28,
+                )
+            };
+            (
+                col,
+                255,
+                0.04,
+                if mortar { 0.92 } else { 0.76 },
+                if mortar { 0.24 } else { 0.64 + f2 * 0.12 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::MagmaBlock => {
+            let fissure: f32 = 1.0 - smoothstep(we * 4.6);
+            let heat: f32 = (fissure * 0.80 + (1.0 - f1) * 0.25 * fissure).clamp(0.0, 1.0);
+            let crust: [f32; 3] = lerp3([0.12, 0.06, 0.06], [0.26, 0.12, 0.09], f1);
+            let molten: [f32; 3] = lerp3([1.0, 0.36, 0.04], [1.0, 0.90, 0.30], heat);
+            let col: [f32; 3] = lerp3(crust, molten, heat);
+            let em: [f32; 3] = [heat, heat * 0.48, heat * 0.08];
+            (
+                col,
+                255,
+                0.0,
+                0.86 - heat * 0.52,
+                0.68 - heat * 0.42 + f2 * 0.08,
+                em,
+            )
+        }
+        MaterialId::NetherQuartzOre => {
+            let vein: bool = w1 < 0.27 && f2 > 0.47;
+            let col: [f32; 3] = if vein {
+                lerp3([0.84, 0.80, 0.76], [0.98, 0.96, 0.93], f1)
+            } else {
+                lerp3([0.34, 0.10, 0.10], [0.52, 0.18, 0.15], f1)
+            };
+            (
+                col,
+                255,
+                0.04,
+                if vein { 0.26 } else { 0.90 },
+                if vein { 0.76 } else { 0.42 + we * 0.25 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::NetherGoldOre => {
+            let vein: bool = w1 < 0.26 && f2 > 0.49;
+            let col: [f32; 3] = if vein {
+                [0.98, 0.80, 0.22]
+            } else {
+                lerp3([0.34, 0.10, 0.10], [0.52, 0.18, 0.15], f1)
+            };
+            (
+                col,
+                255,
+                if vein { 0.92 } else { 0.0 },
+                if vein { 0.22 } else { 0.90 },
+                if vein { 0.74 } else { 0.42 + we * 0.25 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::AncientDebris => {
+            let ring_d: f32 = (u - 0.5).hypot(v - 0.5);
+            let spiral: f32 = (ring_d * 18.0 + f1 * 1.4).sin() * 0.5 + 0.5;
+            let band: bool = spiral > 0.56 || (v * 5.0).fract() < 0.14;
+            let col: [f32; 3] = if band {
+                lerp3([0.46, 0.30, 0.20], [0.66, 0.46, 0.32], f2)
+            } else {
+                lerp3([0.16, 0.11, 0.10], [0.28, 0.20, 0.18], f1)
+            };
+            (
+                col,
+                255,
+                if band { 0.78 } else { 0.28 },
+                if band { 0.34 } else { 0.66 },
+                if band { 0.72 } else { 0.36 + f2 * 0.16 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::CrimsonNylium => {
+            let tuft: f32 = tile_fbm(u * 2.0, v * 2.0, 14, 3, seed + 61);
+            let spore: bool = f2 > 0.78 && w1 < 0.34;
+            let turf: [f32; 3] = lerp3(
+                [0.46, 0.07, 0.12],
+                [0.80, 0.16, 0.20],
+                tuft * 0.65 + f1 * 0.35,
+            );
+            let col: [f32; 3] = if spore { [0.96, 0.56, 0.48] } else { turf };
+            (col, 255, 0.0, 0.84, 0.36 + tuft * 0.42, [0.0; 3])
+        }
+        MaterialId::CrimsonStem => {
+            let ridge: f32 = tile_fbm(u * 3.6, v * 0.65, 8, 4, seed + 67);
+            let sinew: f32 = smoothstep((ridge - 0.55) * 3.2);
+            let col: [f32; 3] = lerp3(
+                [0.24, 0.06, 0.13],
+                [0.68, 0.16, 0.30],
+                sinew * 0.7 + f2 * 0.3,
+            );
+            (col, 255, 0.0, 0.78, 0.24 + ridge * 0.60, [0.0; 3])
+        }
+        MaterialId::NetherWartBlock => {
+            let dome: f32 = smoothstep((0.76 - w1) * 2.2);
+            let col: [f32; 3] = lerp3(
+                [0.36, 0.03, 0.07],
+                [0.74, 0.11, 0.15],
+                dome * 0.74 + f2 * 0.26,
+            );
+            (col, 255, 0.0, 0.76, 0.22 + dome * 0.64, [0.0; 3])
+        }
+        MaterialId::WarpedNylium => {
+            let tuft: f32 = tile_fbm(u * 2.0, v * 2.0, 14, 3, seed + 71);
+            let spore: bool = f2 > 0.76 && w1 < 0.34;
+            let turf: [f32; 3] = lerp3(
+                [0.07, 0.38, 0.42],
+                [0.18, 0.80, 0.72],
+                tuft * 0.65 + f1 * 0.35,
+            );
+            let col: [f32; 3] = if spore { [0.54, 0.98, 0.90] } else { turf };
+            (col, 255, 0.0, 0.82, 0.36 + tuft * 0.42, [0.0; 3])
+        }
+        MaterialId::WarpedStem => {
+            let ridge: f32 = tile_fbm(u * 3.6, v * 0.65, 8, 4, seed + 73);
+            let vein: f32 = smoothstep((ridge - 0.52) * 3.0);
+            let col: [f32; 3] = lerp3(
+                [0.06, 0.20, 0.26],
+                [0.18, 0.72, 0.68],
+                vein * 0.72 + f2 * 0.28,
+            );
+            (col, 255, 0.0, 0.76, 0.24 + ridge * 0.60, [0.0; 3])
+        }
+        MaterialId::WarpedWartBlock => {
+            let dome: f32 = smoothstep((0.76 - w1) * 2.2);
+            let col: [f32; 3] = lerp3(
+                [0.04, 0.30, 0.38],
+                [0.16, 0.74, 0.70],
+                dome * 0.74 + f2 * 0.26,
+            );
+            (col, 255, 0.0, 0.74, 0.22 + dome * 0.64, [0.0; 3])
+        }
+        MaterialId::SoulTorch => {
+            let in_stick: bool = (u - 0.5).abs() < 0.12 && v > 0.28;
+            let in_flame: bool = (u - 0.5).abs() < 0.17 && (0.05..=0.35).contains(&v);
+            if in_flame {
+                let core: f32 =
+                    (1.0 - ((u - 0.5).abs() * 5.8 + (v - 0.20).abs() * 4.0)).clamp(0.0, 1.0);
+                let col: [f32; 3] = lerp3([0.12, 0.78, 0.96], [0.86, 1.0, 1.0], core);
+                (col, 255, 0.0, 0.18, 0.72, [0.22 + core * 0.78, 0.90, 1.0])
+            } else if in_stick {
+                let col: [f32; 3] = lerp3([0.22, 0.16, 0.12], [0.34, 0.26, 0.20], f1);
+                (col, 255, 0.0, 0.84, 0.55, [0.0; 3])
+            } else {
+                ([0.0; 3], 0, 0.0, 0.9, 0.0, [0.0; 3])
+            }
+        }
+        MaterialId::HeavenPortal => {
+            let ripple: f32 = ((u * 4.0 + v * 3.0 + f1 * 2.2) * TAU).sin() * 0.5 + 0.5;
+            let gold_ribbon: f32 = smoothstep((ripple * 0.65 + f2 * 0.35 - 0.52) * 2.8);
+            let col: [f32; 3] = lerp3([0.26, 0.84, 0.98], [1.0, 0.90, 0.52], gold_ribbon);
+            let em: [f32; 3] = lerp3([0.36, 0.90, 1.0], [1.0, 0.92, 0.56], gold_ribbon);
+            (col, 190, 0.0, 0.10, 0.48 + ripple * 0.16, em)
+        }
+        MaterialId::AetherGrassTop => {
+            let blade: f32 = tile_fbm(u * 2.0, v * 2.0, 16, 3, seed + 79);
+            let col: [f32; 3] = lerp3(
+                [0.24, 0.72, 0.66],
+                [0.52, 0.94, 0.84],
+                f1 * 0.55 + blade * 0.45,
+            );
+            (
+                col,
+                255,
+                0.0,
+                0.78 - blade * 0.06,
+                0.44 + blade * 0.34,
+                [0.0; 3],
+            )
+        }
+        MaterialId::AetherGrassSide => {
+            let edge: f32 = 0.22 + f1 * 0.10;
+            if v < edge {
+                let col: [f32; 3] = lerp3([0.26, 0.74, 0.68], [0.50, 0.92, 0.84], f2);
+                (col, 255, 0.0, 0.80, 0.64 + f2 * 0.20, [0.0; 3])
+            } else {
+                let col: [f32; 3] = lerp3([0.44, 0.48, 0.56], [0.60, 0.65, 0.74], f1);
+                (col, 255, 0.0, 0.88, 0.38 + f2 * 0.24, [0.0; 3])
+            }
+        }
+        MaterialId::AetherDirt => {
+            let col: [f32; 3] = lerp3(
+                [0.43, 0.47, 0.55],
+                [0.61, 0.66, 0.74],
+                f1 * 0.66 + f2 * 0.34,
+            );
+            (col, 255, 0.0, 0.88, 0.38 + f1 * 0.32, [0.0; 3])
+        }
+        MaterialId::Holystone => {
+            let pearl: f32 = smoothstep((f2 - 0.66) * 4.0);
+            let base: [f32; 3] = lerp3(
+                [0.70, 0.73, 0.78],
+                [0.88, 0.90, 0.94],
+                f1 * 0.68 + we * 0.32,
+            );
+            let col: [f32; 3] = lerp3(base, [0.98, 0.96, 0.88], pearl * 0.45);
+            (
+                col,
+                255,
+                0.08 * pearl,
+                0.66 - pearl * 0.16,
+                0.40 + f1 * 0.30,
+                [0.0; 3],
+            )
+        }
+        MaterialId::HolystoneBricks => {
+            let row_i: i32 = (v * 4.0).floor() as i32;
+            let shift: f32 = if row_i % 2 == 0 { 0.0 } else { 0.5 };
+            let bx: f32 = (u * 2.0 + shift).fract();
+            let by: f32 = (v * 4.0).fract();
+            let mortar: bool = bx < 0.04 || by < 0.06;
+            let col: [f32; 3] = if mortar {
+                [0.54, 0.57, 0.64]
+            } else {
+                lerp3(
+                    [0.78, 0.82, 0.88],
+                    [0.94, 0.96, 0.98],
+                    f1 * 0.68 + f2 * 0.32,
+                )
+            };
+            (
+                col,
+                255,
+                0.06,
+                if mortar { 0.84 } else { 0.58 },
+                if mortar { 0.30 } else { 0.64 + f2 * 0.12 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::GoldenOakBark => {
+            let groove: f32 = tile_fbm(u * 3.2, v * 0.65, 8, 4, seed + 83);
+            let sap: bool = groove < 0.32 && f2 > 0.48;
+            let col: [f32; 3] = if sap {
+                [0.98, 0.82, 0.28]
+            } else {
+                lerp3([0.42, 0.30, 0.13], [0.64, 0.48, 0.20], groove)
+            };
+            (
+                col,
+                255,
+                if sap { 0.80 } else { 0.08 },
+                if sap { 0.28 } else { 0.80 },
+                0.26 + groove * 0.56,
+                [0.0; 3],
+            )
+        }
+        MaterialId::GoldenOakPlanks => {
+            let seam: bool = (v * 4.0).fract() < 0.045;
+            let grain: f32 = tile_fbm(u * 0.8, v * 4.0, 8, 3, seed + 89);
+            let col: [f32; 3] = if seam {
+                [0.48, 0.34, 0.12]
+            } else {
+                lerp3([0.72, 0.55, 0.22], [0.94, 0.78, 0.36], grain)
+            };
+            (
+                col,
+                255,
+                0.24,
+                0.56,
+                if seam { 0.30 } else { 0.58 + grain * 0.16 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::GoldenOakLeaves => {
+            let leaf: f32 = smoothstep((0.77 - w1) * 2.6);
+            let canopy: f32 = (leaf * 0.64 + f2 * 0.36).clamp(0.0, 1.0);
+            let pore: bool = w1 > 0.75 && f2 < 0.28;
+            let deep: [f32; 3] = lerp3([0.60, 0.40, 0.08], [0.92, 0.72, 0.18], canopy);
+            let col: [f32; 3] = lerp3(deep, [1.0, 0.92, 0.46], f1 * leaf);
+            (
+                col,
+                if pore { 0 } else { 255 },
+                0.14,
+                0.58,
+                0.32 + canopy * 0.52,
+                [0.0; 3],
+            )
+        }
+        MaterialId::SkyrootBark => {
+            let groove: f32 = tile_fbm(u * 2.8, v * 0.7, 8, 4, seed + 97);
+            let col: [f32; 3] = lerp3([0.60, 0.63, 0.58], [0.84, 0.86, 0.80], groove);
+            (col, 255, 0.0, 0.78, 0.30 + groove * 0.48, [0.0; 3])
+        }
+        MaterialId::SkyrootLeaves => {
+            let leaf: f32 = smoothstep((0.76 - w1) * 2.6);
+            let canopy: f32 = (leaf * 0.62 + f2 * 0.38).clamp(0.0, 1.0);
+            let pore: bool = w1 > 0.74 && f2 < 0.30;
+            let col: [f32; 3] = lerp3([0.22, 0.60, 0.56], [0.58, 0.90, 0.84], canopy);
+            (
+                col,
+                if pore { 0 } else { 255 },
+                0.0,
+                0.66,
+                0.32 + canopy * 0.50,
+                [0.0; 3],
+            )
+        }
+        MaterialId::BlueAercloud => {
+            let puff: f32 = f1 * 0.68 + f2 * 0.32;
+            let col: [f32; 3] = lerp3([0.52, 0.82, 0.99], [0.86, 0.96, 1.0], puff);
+            (col, 178, 0.0, 0.62, 0.44 + puff * 0.22, [0.0; 3])
+        }
+        MaterialId::GoldAercloud => {
+            let puff: f32 = f1 * 0.68 + f2 * 0.32;
+            let col: [f32; 3] = lerp3([0.96, 0.80, 0.38], [1.0, 0.96, 0.74], puff);
+            (col, 186, 0.06, 0.54, 0.44 + puff * 0.22, [0.0; 3])
+        }
+        MaterialId::AmbrosiumOre => {
+            let vein: bool = w1 < 0.27 && f2 > 0.48;
+            let col: [f32; 3] = if vein {
+                [1.0, 0.84, 0.22]
+            } else {
+                lerp3([0.70, 0.73, 0.78], [0.86, 0.88, 0.92], f1)
+            };
+            let em: [f32; 3] = if vein { [1.0, 0.78, 0.18] } else { [0.0; 3] };
+            (
+                col,
+                255,
+                0.10,
+                if vein { 0.24 } else { 0.68 },
+                if vein { 0.76 } else { 0.44 + f1 * 0.22 },
+                em,
+            )
+        }
+        MaterialId::ZaniteOre => {
+            let gem: bool = w1 < 0.26 && f2 > 0.50;
+            let col: [f32; 3] = if gem {
+                [0.62, 0.24, 0.90]
+            } else {
+                lerp3([0.70, 0.73, 0.78], [0.86, 0.88, 0.92], f1)
+            };
+            (
+                col,
+                255,
+                if gem { 0.22 } else { 0.0 },
+                if gem { 0.16 } else { 0.68 },
+                if gem { 0.78 } else { 0.44 + f1 * 0.22 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::GravititeOre => {
+            let vein: bool = w1 < 0.25 && f2 > 0.50;
+            let col: [f32; 3] = if vein {
+                [0.96, 0.44, 0.72]
+            } else {
+                lerp3([0.70, 0.73, 0.78], [0.86, 0.88, 0.92], f1)
+            };
+            (
+                col,
+                255,
+                if vein { 0.76 } else { 0.0 },
+                if vein { 0.20 } else { 0.68 },
+                if vein { 0.78 } else { 0.44 + f1 * 0.22 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::AetherMarble => {
+            let diag: f32 = ((u * 2.0 + v * 2.0 + f1 * 1.4) * PI).sin().abs();
+            let gold_vein: f32 = smoothstep((0.14 - diag) * 12.0);
+            let marble: [f32; 3] =
+                lerp3([0.88, 0.90, 0.93], [0.98, 0.98, 0.99], f1 * 0.7 + f2 * 0.3);
+            let col: [f32; 3] = lerp3(marble, [0.94, 0.80, 0.40], gold_vein * 0.85);
+            (
+                col,
+                255,
+                gold_vein * 0.68,
+                0.18 + f2 * 0.08,
+                0.56 - gold_vein * 0.08,
+                [0.0; 3],
+            )
+        }
+        MaterialId::Sunstone => {
+            let dx: f32 = u - 0.5;
+            let dy: f32 = v - 0.5;
+            let rad: f32 = dx.hypot(dy);
+            let ang: f32 = dy.atan2(dx);
+            let rays: f32 = (ang * 8.0).cos() * 0.5 + 0.5;
+            let border: bool = dx.abs() > 0.42 || dy.abs() > 0.42;
+            let core: f32 = smoothstep((0.32 - rad) * 4.5);
+            let flare: f32 = (core + rays * smoothstep((0.44 - rad) * 3.5) * 0.55).clamp(0.0, 1.0);
+            if border {
+                (
+                    [0.86, 0.68, 0.24],
+                    255,
+                    0.78,
+                    0.30,
+                    0.74,
+                    [0.24, 0.16, 0.04],
+                )
+            } else {
+                let col: [f32; 3] = lerp3([0.94, 0.58, 0.14], [1.0, 0.96, 0.72], flare);
+                (
+                    col,
+                    255,
+                    0.18,
+                    0.24,
+                    0.46 + flare * 0.32,
+                    [1.0, 0.82 * flare + 0.16, 0.36 * flare + 0.06],
+                )
+            }
+        }
+        MaterialId::EndPortal => {
+            let sx: i32 = (u * 32.0).floor() as i32;
+            let sy: i32 = (v * 32.0).floor() as i32;
+            let star_h: f32 = hash2i(sx, sy, seed + 101);
+            let star: bool = star_h > 0.935;
+            let neb: f32 = smoothstep((f1 - 0.50) * 3.0);
+            let void_col: [f32; 3] = lerp3([0.02, 0.01, 0.08], [0.16, 0.06, 0.34], neb * 0.65);
+            if star {
+                let tint: [f32; 3] = if star_h > 0.975 {
+                    [0.72, 0.96, 1.0]
+                } else if star_h > 0.955 {
+                    [1.0, 0.86, 1.0]
+                } else {
+                    [0.98, 0.94, 0.72]
+                };
+                (tint, 240, 0.0, 0.08, 0.64, tint)
+            } else {
+                let em: [f32; 3] = [0.04 + neb * 0.22, 0.02 + neb * 0.08, 0.14 + neb * 0.36];
+                (void_col, 236, 0.0, 0.12, 0.45 + f2 * 0.08, em)
+            }
+        }
+        MaterialId::EndStone => {
+            let pore: f32 = smoothstep((w1 - 0.24) * 3.4);
+            let col: [f32; 3] = lerp3(
+                [0.66, 0.68, 0.46],
+                [0.90, 0.92, 0.72],
+                pore * 0.65 + f1 * 0.35,
+            );
+            (
+                col,
+                255,
+                0.0,
+                0.86,
+                0.28 + pore * 0.46 + f2 * 0.10,
+                [0.0; 3],
+            )
+        }
+        MaterialId::EndStoneBricks => {
+            let row_i: i32 = (v * 4.0).floor() as i32;
+            let shift: f32 = if row_i % 2 == 0 { 0.0 } else { 0.5 };
+            let bx: f32 = (u * 2.0 + shift).fract();
+            let by: f32 = (v * 4.0).fract();
+            let mortar: bool = bx < 0.04 || by < 0.06;
+            let col: [f32; 3] = if mortar {
+                [0.54, 0.56, 0.38]
+            } else {
+                lerp3(
+                    [0.78, 0.80, 0.58],
+                    [0.92, 0.94, 0.74],
+                    f1 * 0.65 + f2 * 0.35,
+                )
+            };
+            (
+                col,
+                255,
+                0.0,
+                if mortar { 0.90 } else { 0.78 },
+                if mortar { 0.28 } else { 0.62 + f2 * 0.12 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::PurpurBlock => {
+            let tx: f32 = (u * 2.0).fract();
+            let ty: f32 = (v * 2.0).fract();
+            let seam_x: bool = !(0.045..=0.955).contains(&tx);
+            let seam_y: bool = !(0.045..=0.955).contains(&ty);
+            let seam: bool = seam_x || seam_y;
+            let bevel: f32 = smoothstep(tx.min(1.0 - tx).min(ty.min(1.0 - ty)) * 9.0);
+            let col: [f32; 3] = if seam {
+                [0.36, 0.20, 0.42]
+            } else {
+                lerp3(
+                    [0.56, 0.36, 0.62],
+                    [0.78, 0.58, 0.82],
+                    bevel * 0.55 + f1 * 0.45,
+                )
+            };
+            (
+                col,
+                255,
+                0.04,
+                0.56,
+                if seam { 0.26 } else { 0.56 + bevel * 0.22 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::ChorusPlant => {
+            let scale: f32 = smoothstep(we * 3.6);
+            let ring: bool = (v * 4.0).fract() < 0.07;
+            let col: [f32; 3] = if ring {
+                [0.16, 0.07, 0.22]
+            } else {
+                lerp3(
+                    [0.24, 0.11, 0.32],
+                    [0.46, 0.24, 0.54],
+                    scale * 0.65 + f2 * 0.35,
+                )
+            };
+            (
+                col,
+                255,
+                0.0,
+                0.76,
+                if ring { 0.30 } else { 0.44 + scale * 0.34 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::ChorusFlower => {
+            let dx: f32 = (u - 0.5).abs();
+            let dy: f32 = (v - 0.5).abs();
+            let center: bool = dx < 0.22 && dy < 0.22;
+            let petal: bool = dx < 0.38 && dy < 0.38;
+            if center {
+                let glow: f32 = 0.72 + f2 * 0.28;
+                (
+                    [0.74, 0.34, 0.92],
+                    255,
+                    0.04,
+                    0.38,
+                    0.74,
+                    [glow * 0.74, glow * 0.34, glow],
+                )
+            } else if petal {
+                let col: [f32; 3] = lerp3([0.84, 0.78, 0.90], [0.97, 0.94, 1.0], f1);
+                (col, 255, 0.0, 0.62, 0.62, [0.36, 0.26, 0.48])
+            } else {
+                let col: [f32; 3] = lerp3([0.36, 0.16, 0.44], [0.56, 0.30, 0.64], f1);
+                (col, 255, 0.0, 0.72, 0.46, [0.08, 0.04, 0.14])
+            }
+        }
+        MaterialId::EndRod => {
+            let cap: bool = v > 0.80;
+            if cap {
+                let col: [f32; 3] = lerp3([0.40, 0.22, 0.46], [0.58, 0.36, 0.66], f1);
+                (col, 255, 0.18, 0.46, 0.70, [0.0; 3])
+            } else {
+                let col: [f32; 3] = lerp3([0.92, 0.88, 0.98], [1.0, 0.98, 1.0], f2);
+                (col, 255, 0.0, 0.20, 0.62, [0.94, 0.88, 1.0])
+            }
+        }
+        MaterialId::EndPortalFrame | MaterialId::EndPortalFrameLit => {
+            let lit: bool = matches!(mat, MaterialId::EndPortalFrameLit);
+            let eye_r: f32 = (u - 0.5).hypot(v - 0.26);
+            let jade_top: bool = v < 0.42;
+            let border: bool = (u - 0.5).abs() > 0.42 || (v - 0.5).abs() > 0.44;
+            if lit && eye_r < 0.18 {
+                let slit: bool = (u - 0.5).abs() < 0.035 && (v - 0.26).abs() < 0.12;
+                let col: [f32; 3] = if slit {
+                    [0.88, 1.0, 0.72]
+                } else {
+                    [0.16, 0.90, 0.56]
+                };
+                (col, 255, 0.12, 0.14, 0.84, [0.24, 0.98, 0.62])
+            } else if jade_top {
+                let col: [f32; 3] = if border {
+                    [0.12, 0.34, 0.34]
+                } else {
+                    lerp3([0.16, 0.48, 0.46], [0.28, 0.68, 0.62], f1 * 0.6 + f2 * 0.4)
+                };
+                (
+                    col,
+                    255,
+                    0.16,
+                    0.44,
+                    if border { 0.44 } else { 0.68 },
+                    [0.0; 3],
+                )
+            } else {
+                let col: [f32; 3] = lerp3([0.70, 0.72, 0.50], [0.86, 0.88, 0.66], f1);
+                (col, 255, 0.0, 0.80, 0.50 + f2 * 0.14, [0.0; 3])
+            }
+        }
+        MaterialId::EndCrystal => {
+            let dx: f32 = (u - 0.5).abs();
+            let dy: f32 = (v - 0.5).abs();
+            let border: bool = dx > 0.40 || dy > 0.40;
+            let cage: bool = border || (dx - dy).abs() < 0.045;
+            if cage {
+                (
+                    [0.16, 0.10, 0.22],
+                    255,
+                    0.74,
+                    0.28,
+                    0.76,
+                    [0.14, 0.04, 0.22],
+                )
+            } else {
+                let facet: f32 = smoothstep(we * 3.0);
+                let col: [f32; 3] = lerp3([0.92, 0.30, 0.98], [1.0, 0.92, 1.0], facet);
+                (
+                    col,
+                    255,
+                    0.12,
+                    0.12,
+                    0.52 + facet * 0.30,
+                    [1.0, 0.44 + facet * 0.52, 1.0],
+                )
+            }
+        }
+        MaterialId::DragonEgg => {
+            let spot: bool = w1 < 0.24 && f2 > 0.44;
+            let col: [f32; 3] = if spot {
+                [0.40, 0.14, 0.58]
+            } else {
+                lerp3([0.04, 0.02, 0.08], [0.12, 0.07, 0.18], f1)
+            };
+            (
+                col,
+                255,
+                0.06,
+                if spot { 0.48 } else { 0.64 },
+                0.42 + we * 0.34,
+                [0.0; 3],
+            )
+        }
+        MaterialId::Sculk => {
+            let tendril: f32 = 1.0 - smoothstep(we * 5.2);
+            let star: bool = w1 < 0.16 && f2 > 0.56;
+            let glow: f32 = if star { 1.0 } else { tendril * 0.68 };
+            let base: [f32; 3] = lerp3([0.02, 0.05, 0.09], [0.06, 0.14, 0.18], f1);
+            let col: [f32; 3] = lerp3(base, [0.08, 0.90, 0.94], glow);
+            let em: [f32; 3] = [0.04 * glow, 0.78 * glow, 0.88 * glow];
+            (
+                col,
+                255,
+                0.06,
+                0.42 + (1.0 - glow) * 0.34,
+                0.38 + glow * 0.32,
+                em,
+            )
+        }
+        MaterialId::MossBlock => {
+            let tuft: f32 = tile_fbm(u * 2.5, v * 2.5, 16, 3, seed + 109);
+            let col: [f32; 3] = lerp3(
+                [0.16, 0.42, 0.11],
+                [0.44, 0.74, 0.22],
+                tuft * 0.62 + f1 * 0.38,
+            );
+            (col, 255, 0.0, 0.90, 0.34 + tuft * 0.46, [0.0; 3])
+        }
+        MaterialId::Bookshelf => {
+            let outer_shelf: bool = v < 0.11 || v > 0.89;
+            let shelf: bool = outer_shelf || (v - 0.50).abs() < 0.05;
+            if shelf {
+                let col: [f32; 3] = lerp3([0.46, 0.33, 0.19], [0.62, 0.47, 0.29], f1);
+                (col, 255, 0.0, 0.76, 0.66, [0.0; 3])
+            } else {
+                let book_id: i32 = (u * 10.0).floor() as i32 + if v > 0.5 { 13 } else { 0 };
+                let bx: f32 = (u * 10.0).fract();
+                let gap: bool = bx < 0.08 || (v < 0.16) || (v > 0.55 && v < 0.60);
+                let foil: bool = ((v - 0.25).abs() < 0.025 || (v - 0.72).abs() < 0.025) && !gap;
+                if gap {
+                    ([0.14, 0.10, 0.07], 255, 0.0, 0.92, 0.24, [0.0; 3])
+                } else if foil {
+                    ([0.92, 0.78, 0.32], 255, 0.82, 0.30, 0.62, [0.0; 3])
+                } else {
+                    let palette: [[f32; 3]; 6] = [
+                        [0.68, 0.16, 0.16],
+                        [0.18, 0.36, 0.68],
+                        [0.18, 0.52, 0.28],
+                        [0.72, 0.52, 0.18],
+                        [0.52, 0.22, 0.62],
+                        [0.20, 0.54, 0.58],
+                    ];
+                    let base: [f32; 3] = palette[(book_id.rem_euclid(6)) as usize];
+                    let col: [f32; 3] = lerp3(base, [0.92, 0.88, 0.78], f2 * 0.16);
+                    (col, 255, 0.0, 0.74, 0.54, [0.0; 3])
+                }
+            }
+        }
+        MaterialId::EnchantingTable => {
+            let cloth: bool = (u - 0.5).abs() < 0.34 && (v - 0.5).abs() < 0.34;
+            let trim: bool = cloth && ((u - 0.5).abs() > 0.29 || (v - 0.5).abs() > 0.29);
+            let corner_gem: bool = (u - 0.5).abs() > 0.36 && (v - 0.5).abs() > 0.36;
+            if corner_gem {
+                (
+                    [0.28, 0.88, 0.96],
+                    255,
+                    0.24,
+                    0.14,
+                    0.76,
+                    [0.18, 0.72, 0.88],
+                )
+            } else if trim {
+                (
+                    [0.96, 0.80, 0.30],
+                    255,
+                    0.84,
+                    0.28,
+                    0.68,
+                    [0.56, 0.42, 0.12],
+                )
+            } else if cloth {
+                let col: [f32; 3] = lerp3([0.52, 0.06, 0.12], [0.74, 0.12, 0.18], f1);
+                (col, 255, 0.0, 0.84, 0.60, [0.0; 3])
+            } else {
+                let col: [f32; 3] = lerp3([0.07, 0.05, 0.13], [0.18, 0.12, 0.26], f1);
+                (col, 255, 0.08, 0.28, 0.46, [0.0; 3])
+            }
+        }
+        MaterialId::BrewingStand => {
+            let base: bool = v > 0.78;
+            let rod: bool = (u - 0.5).abs() < 0.07 && v > 0.14 && v <= 0.78;
+            let arm: bool = (v - 0.38).abs() < 0.055 && u > 0.18 && u < 0.82;
+            let flask_l: bool = (u - 0.24).hypot(v - 0.60) < 0.13;
+            let flask_r: bool = (u - 0.76).hypot(v - 0.60) < 0.13;
+            if rod || arm {
+                ([0.82, 0.64, 0.26], 255, 0.86, 0.28, 0.76, [0.0; 3])
+            } else if flask_l {
+                ([0.92, 0.26, 0.52], 255, 0.08, 0.16, 0.68, [0.0; 3])
+            } else if flask_r {
+                ([0.24, 0.78, 0.94], 255, 0.08, 0.16, 0.68, [0.0; 3])
+            } else if base {
+                let col: [f32; 3] = lerp3([0.30, 0.32, 0.36], [0.46, 0.48, 0.52], f1);
+                (col, 255, 0.12, 0.76, 0.60, [0.0; 3])
+            } else {
+                let col: [f32; 3] = lerp3([0.16, 0.17, 0.20], [0.24, 0.25, 0.28], f2);
+                (col, 255, 0.22, 0.62, 0.34, [0.0; 3])
+            }
+        }
+        MaterialId::Anvil => {
+            let top_lip: bool = v < 0.24;
+            let waist: bool = v > 0.38 && v < 0.72 && (u - 0.5).abs() > 0.28;
+            let col: [f32; 3] = if top_lip {
+                lerp3([0.26, 0.28, 0.32], [0.40, 0.42, 0.46], f2)
+            } else if waist {
+                [0.10, 0.11, 0.13]
+            } else {
+                lerp3([0.16, 0.17, 0.20], [0.28, 0.30, 0.34], f1)
+            };
+            (
+                col,
+                255,
+                0.86,
+                0.38 + f2 * 0.12,
+                if waist { 0.26 } else { 0.66 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::SmithingTable => {
+            let plate: bool = v < 0.30;
+            let rivet: bool = plate
+                && ((u - 0.14).abs() < 0.04 || (u - 0.86).abs() < 0.04)
+                && (v - 0.15).abs() < 0.04;
+            let hammer: bool = !plate && (u - 0.5).abs() < 0.12 && v > 0.44 && v < 0.76;
+            if rivet {
+                ([0.62, 0.66, 0.72], 255, 0.90, 0.24, 0.80, [0.0; 3])
+            } else if plate {
+                let col: [f32; 3] = lerp3([0.18, 0.20, 0.25], [0.30, 0.33, 0.39], f1);
+                (col, 255, 0.82, 0.36, 0.72, [0.0; 3])
+            } else if hammer {
+                ([0.52, 0.56, 0.62], 255, 0.80, 0.34, 0.66, [0.0; 3])
+            } else {
+                let col: [f32; 3] = lerp3([0.26, 0.12, 0.14], [0.38, 0.19, 0.20], f1);
+                (col, 255, 0.0, 0.78, 0.52, [0.0; 3])
+            }
+        }
+        MaterialId::Stonecutter => {
+            let blade_r: f32 = (u - 0.5).hypot(v - 0.42);
+            let tooth: f32 = ((v - 0.42).atan2(u - 0.5) * 16.0).sin() * 0.025;
+            let in_blade: bool = v <= 0.44 && blade_r < 0.28 + tooth;
+            if in_blade {
+                let col: [f32; 3] = lerp3([0.66, 0.70, 0.76], [0.90, 0.94, 0.98], f2);
+                (col, 255, 0.92, 0.22, 0.80, [0.0; 3])
+            } else if v > 0.42 {
+                let seam: bool = (v - 0.46).abs() < 0.03;
+                let col: [f32; 3] = if seam {
+                    [0.34, 0.35, 0.38]
+                } else {
+                    lerp3([0.48, 0.49, 0.52], [0.64, 0.65, 0.68], f1)
+                };
+                (col, 255, 0.0, 0.80, 0.60, [0.0; 3])
+            } else {
+                let col: [f32; 3] = lerp3([0.36, 0.37, 0.40], [0.48, 0.49, 0.52], f1);
+                (col, 255, 0.14, 0.72, 0.40, [0.0; 3])
+            }
+        }
+        MaterialId::BlastFurnace => {
+            let louver: bool =
+                u > 0.18 && u < 0.82 && v > 0.14 && v < 0.36 && ((v * 18.0).fract() < 0.45);
+            let grate: bool = u > 0.18 && u < 0.82 && v > 0.52 && v < 0.86;
+            let bar: bool = grate && ((u * 10.0).fract() < 0.28);
+            if grate && !bar {
+                let glow: f32 = 0.78 + f2 * 0.22;
+                (
+                    [1.0, 0.58, 0.14],
+                    255,
+                    0.0,
+                    0.28,
+                    0.22,
+                    [glow, glow * 0.54, glow * 0.12],
+                )
+            } else if louver {
+                ([0.12, 0.13, 0.15], 255, 0.54, 0.52, 0.26, [0.0; 3])
+            } else {
+                let col: [f32; 3] = lerp3([0.22, 0.24, 0.27], [0.36, 0.38, 0.42], f1);
+                (col, 255, 0.74, 0.42, 0.66, [0.0; 3])
+            }
+        }
+        MaterialId::Smoker => {
+            let timber_frame: bool = (u - 0.5).abs() > 0.38 || v < 0.14;
+            let hearth: bool = u > 0.22 && u < 0.78 && v > 0.50 && v < 0.86;
+            if hearth {
+                let glow: f32 = 0.68 + f2 * 0.32;
+                (
+                    [0.98, 0.42, 0.12],
+                    255,
+                    0.0,
+                    0.36,
+                    0.24,
+                    [glow, glow * 0.42, glow * 0.10],
+                )
+            } else if timber_frame {
+                let col: [f32; 3] = lerp3([0.30, 0.20, 0.12], [0.46, 0.32, 0.19], f1);
+                (col, 255, 0.0, 0.82, 0.68, [0.0; 3])
+            } else {
+                let col: [f32; 3] = lerp3([0.36, 0.37, 0.39], [0.52, 0.53, 0.55], f1);
+                (col, 255, 0.0, 0.86, 0.56, [0.0; 3])
+            }
+        }
+        MaterialId::Beacon => {
+            let glass_frame: bool = (u - 0.5).abs() > 0.42 || (v - 0.5).abs() > 0.42;
+            let plinth: bool = v > 0.76 && (u - 0.5).abs() < 0.36;
+            let core_d: f32 = (u - 0.5).hypot(v - 0.44);
+            if plinth {
+                ([0.08, 0.06, 0.14], 255, 0.12, 0.28, 0.66, [0.0; 3])
+            } else if glass_frame {
+                (
+                    [0.64, 0.90, 0.98],
+                    255,
+                    0.24,
+                    0.10,
+                    0.72,
+                    [0.22, 0.54, 0.66],
+                )
+            } else {
+                let core: f32 = smoothstep((0.34 - core_d) * 3.8);
+                let col: [f32; 3] = lerp3([0.28, 0.84, 0.94], [0.96, 1.0, 1.0], core);
+                (
+                    col,
+                    255,
+                    0.10,
+                    0.12,
+                    0.52 + core * 0.30,
+                    [0.46 + core * 0.54, 0.94, 1.0],
+                )
+            }
+        }
+        MaterialId::EnderChest => {
+            let rim: bool =
+                (u - 0.5).abs() > 0.42 || (v - 0.5).abs() > 0.42 || (v - 0.34).abs() < 0.03;
+            let clasp: bool = (u - 0.5).abs() < 0.085 && v > 0.25 && v < 0.48;
+            if clasp {
+                (
+                    [0.22, 0.94, 0.74],
+                    255,
+                    0.34,
+                    0.18,
+                    0.82,
+                    [0.24, 0.96, 0.78],
+                )
+            } else if rim {
+                ([0.04, 0.08, 0.10], 255, 0.32, 0.38, 0.44, [0.0; 3])
+            } else {
+                let col: [f32; 3] = lerp3([0.06, 0.14, 0.17], [0.14, 0.27, 0.30], f1);
+                (col, 255, 0.16, 0.44, 0.58 + f2 * 0.10, [0.02, 0.12, 0.14])
+            }
+        }
+        MaterialId::ShulkerBox => {
+            let lid_seam: bool = (v - 0.48).abs() < 0.035;
+            let border: bool = (u - 0.5).abs() > 0.40 || (v - 0.5).abs() > 0.40;
+            let motif: bool = ((u - 0.5).abs() - 0.24).abs() < 0.035 && (v - 0.5).abs() < 0.26;
+            let col: [f32; 3] = if lid_seam {
+                [0.24, 0.10, 0.34]
+            } else if border || motif {
+                lerp3([0.56, 0.28, 0.68], [0.72, 0.44, 0.82], f2)
+            } else {
+                lerp3([0.44, 0.19, 0.56], [0.60, 0.32, 0.72], f1)
+            };
+            (
+                col,
+                255,
+                0.10,
+                0.52,
+                if lid_seam { 0.24 } else { 0.62 },
+                [0.0; 3],
+            )
+        }
+        MaterialId::Campfire => {
+            let log_h: bool =
+                (v > 0.66 && v < 0.90) || (v > 0.38 && v < 0.56 && (u - 0.5).abs() > 0.14);
+            let flame: f32 = smoothstep((0.36 - (u - 0.5).hypot((v - 0.34) * 0.75)) * 3.8);
+            if log_h {
+                let charred: bool = (u - 0.5).abs() < 0.22;
+                let col: [f32; 3] = if charred {
+                    [0.14, 0.10, 0.09]
+                } else {
+                    lerp3([0.30, 0.19, 0.11], [0.46, 0.31, 0.18], f1)
+                };
+                (col, 255, 0.0, 0.86, 0.68, [0.0; 3])
+            } else if flame > 0.15 {
+                let col: [f32; 3] = lerp3([1.0, 0.36, 0.06], [1.0, 0.92, 0.46], flame);
+                (
+                    col,
+                    255,
+                    0.0,
+                    0.24,
+                    0.48 + flame * 0.26,
+                    [flame, flame * 0.66, flame * 0.16],
+                )
+            } else {
+                let coal: [f32; 3] = lerp3([0.16, 0.06, 0.04], [0.84, 0.24, 0.05], f2 * 0.6);
+                (coal, 255, 0.0, 0.78, 0.34, [0.42 * f2, 0.12 * f2, 0.02])
+            }
+        }
+        MaterialId::RedstoneBlock => {
+            let bevel: f32 = smoothstep(u.min(1.0 - u).min(v.min(1.0 - v)) * 8.0);
+            let pulse: f32 = smoothstep(we * 3.2);
+            let col: [f32; 3] = lerp3(
+                [0.48, 0.04, 0.04],
+                [0.98, 0.20, 0.14],
+                bevel * 0.65 + pulse * 0.35,
+            );
+            let em: [f32; 3] = [0.62 + pulse * 0.38, 0.08 + pulse * 0.08, 0.05];
+            (col, 255, 0.14, 0.30, 0.38 + bevel * 0.38, em)
+        }
+        MaterialId::Piston => {
+            if v < 0.22 {
+                let col: [f32; 3] = lerp3([0.50, 0.36, 0.20], [0.66, 0.50, 0.30], f1);
+                (col, 255, 0.0, 0.76, 0.66, [0.0; 3])
+            } else if v < 0.34 {
+                let col: [f32; 3] = lerp3([0.46, 0.48, 0.52], [0.64, 0.68, 0.72], f2);
+                (col, 255, 0.84, 0.34, 0.74, [0.0; 3])
+            } else {
+                let slot: bool = (u - 0.5).abs() < 0.08 && v > 0.48 && v < 0.82;
+                let col: [f32; 3] = if slot {
+                    [0.18, 0.18, 0.20]
+                } else {
+                    lerp3([0.36, 0.37, 0.39], [0.54, 0.55, 0.58], f1)
+                };
+                (
+                    col,
+                    255,
+                    0.12,
+                    0.82,
+                    if slot { 0.30 } else { 0.58 },
+                    [0.0; 3],
+                )
+            }
+        }
+        MaterialId::Rail => {
+            let steel: bool = (u - 0.22).abs() < 0.065 || (u - 0.78).abs() < 0.065;
+            let tie: bool = (v * 4.0).fract() < 0.34 && u > 0.08 && u < 0.92;
+            if steel {
+                let col: [f32; 3] = lerp3([0.62, 0.66, 0.72], [0.88, 0.92, 0.96], f2);
+                (col, 255, 0.90, 0.26, 0.80, [0.0; 3])
+            } else if tie {
+                let col: [f32; 3] = lerp3([0.38, 0.26, 0.14], [0.54, 0.39, 0.23], f1);
+                (col, 255, 0.0, 0.80, 0.54, [0.0; 3])
+            } else {
+                ([0.0; 3], 0, 0.0, 0.9, 0.0, [0.0; 3])
+            }
+        }
+        MaterialId::EmeraldOre => {
+            let gem: bool = w1 < 0.24 && f2 > 0.52;
+            let col: [f32; 3] = if gem {
+                [0.10, 0.86, 0.36]
+            } else {
+                lerp3([0.40, 0.41, 0.43], [0.54, 0.55, 0.57], f1)
+            };
+            (
+                col,
+                255,
+                if gem { 0.16 } else { 0.0 },
+                if gem { 0.12 } else { 0.84 },
+                if gem { 0.78 } else { 0.45 + f1 * 0.20 },
+                [0.0; 3],
+            )
+        }
     }
 }
 
@@ -1122,13 +2199,28 @@ fn synthesize_material(mat: MaterialId) -> RawPbrSet {
     let mut height: Vec<f32> = vec![0.5_f32; s * s];
     let seed: u32 = (mat.index() as u32 + 1) * 7919;
     let normal_strength: f32 = match mat {
-        MaterialId::Water => 0.06,
-        MaterialId::Glass | MaterialId::Ice | MaterialId::Snow => 0.28,
+        MaterialId::Water | MaterialId::HeavenPortal => 0.08,
+        MaterialId::Glass
+        | MaterialId::Ice
+        | MaterialId::Snow
+        | MaterialId::BlueAercloud
+        | MaterialId::GoldAercloud
+        | MaterialId::EndPortal => 0.28,
         MaterialId::OakLeaves
         | MaterialId::CherryLeaves
         | MaterialId::BirchLeaves
-        | MaterialId::SpruceLeaves => 1.15,
-        MaterialId::Cobblestone | MaterialId::Deepslate | MaterialId::TuffBricks => 1.55,
+        | MaterialId::SpruceLeaves
+        | MaterialId::GoldenOakLeaves
+        | MaterialId::SkyrootLeaves => 1.15,
+        MaterialId::Cobblestone
+        | MaterialId::Deepslate
+        | MaterialId::TuffBricks
+        | MaterialId::Netherrack
+        | MaterialId::Basalt
+        | MaterialId::NetherBricks
+        | MaterialId::HolystoneBricks
+        | MaterialId::EndStoneBricks
+        | MaterialId::AncientDebris => 1.55,
         _ => 1.05,
     };
     for y in 0..s {
@@ -1205,9 +2297,27 @@ fn build_principled_material(mat: MaterialId) -> GpuMaterialData3D {
             MaterialId::Glowstone => 3.8,
             MaterialId::Lantern => 5.2,
             MaterialId::Torch => 5.6,
-            MaterialId::FurnaceLitFront => 3.4,
+            MaterialId::SoulTorch => 5.4,
+            MaterialId::FurnaceLitFront | MaterialId::BlastFurnace => 3.6,
+            MaterialId::Smoker => 3.0,
             MaterialId::RedstoneOre => 1.4,
+            MaterialId::RedstoneBlock => 2.4,
             MaterialId::Amethyst => 1.6,
+            MaterialId::NetherPortal => 4.2,
+            MaterialId::HeavenPortal => 4.6,
+            MaterialId::EndPortal => 3.8,
+            MaterialId::MagmaBlock => 4.2,
+            MaterialId::Sunstone => 5.4,
+            MaterialId::Beacon => 5.8,
+            MaterialId::EndCrystal => 5.6,
+            MaterialId::EndRod => 4.8,
+            MaterialId::Campfire => 4.4,
+            MaterialId::EndPortalFrameLit => 3.2,
+            MaterialId::AmbrosiumOre => 2.8,
+            MaterialId::ChorusFlower => 2.6,
+            MaterialId::Sculk => 2.2,
+            MaterialId::EnderChest => 2.0,
+            MaterialId::EnchantingTable => 1.8,
             _ => 2.2,
         });
         m.set_emissive_texture(Some(TextureSlot3D::from_index(base + 4, 0)));
@@ -1242,13 +2352,30 @@ fn build_principled_material(mat: MaterialId) -> GpuMaterialData3D {
     } else {
         m.set_alpha_mode(AlphaMode3D::Opaque);
         m.set_ior(match mat {
-            MaterialId::Amethyst | MaterialId::DiamondOre => 1.62,
-            MaterialId::Copper | MaterialId::GoldOre => 1.80,
+            MaterialId::Amethyst
+            | MaterialId::DiamondOre
+            | MaterialId::EmeraldOre
+            | MaterialId::ZaniteOre
+            | MaterialId::EndCrystal
+            | MaterialId::Beacon => 1.62,
+            MaterialId::Copper
+            | MaterialId::GoldOre
+            | MaterialId::NetherGoldOre
+            | MaterialId::GravititeOre
+            | MaterialId::AncientDebris => 1.80,
             _ => 1.50,
         });
         if matches!(
             mat,
-            MaterialId::Amethyst | MaterialId::Copper | MaterialId::Obsidian
+            MaterialId::Amethyst
+                | MaterialId::Copper
+                | MaterialId::Obsidian
+                | MaterialId::AetherMarble
+                | MaterialId::EndCrystal
+                | MaterialId::Beacon
+                | MaterialId::ZaniteOre
+                | MaterialId::GravititeOre
+                | MaterialId::EmeraldOre
         ) {
             m.set_clearcoat_factor(0.48);
             m.set_clearcoat_roughness_factor(0.14);

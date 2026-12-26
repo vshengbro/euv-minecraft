@@ -216,6 +216,241 @@ pub(crate) fn compute_atmosphere_for_preset(
     }
 }
 
+/// Computes dimension-specific sky, lighting, fog, exposure, and L2 SH9 IBL across all four realms.
+///
+/// # Arguments
+///
+/// - `DimensionId` - Active sandbox dimension (`Overworld`, `Nether`, `Heaven`, or `End`).
+/// - `f32` - Normalized time of day in `[0.0, 1.0]`.
+/// - `WeatherKind` - Active Overworld weather condition.
+/// - `ShaderPreset` - Active color-grading and tone-mapping preset.
+/// - `f32` - Instantaneous thunderstorm lightning flash pulse in `[0.0, 1.0]`.
+///
+/// # Returns
+///
+/// - `AtmosphereParams` - Calibrated atmospheric parameters for the active dimension.
+pub(crate) fn compute_atmosphere_for_dimension(
+    dim: DimensionId,
+    time_of_day: f32,
+    weather: WeatherKind,
+    preset: ShaderPreset,
+    lightning_flash: f32,
+) -> AtmosphereParams {
+    match dim {
+        DimensionId::Overworld => {
+            compute_atmosphere_for_preset(time_of_day, weather, false, preset, lightning_flash)
+        }
+        DimensionId::Nether => {
+            let sky_zenith: [f32; 3] = [0.22, 0.03, 0.02];
+            let sky_horizon: [f32; 3] = [0.54, 0.12, 0.04];
+            let raw_dir: [f32; 3] = [0.38, 0.72, 0.58];
+            let dir_len: f32 =
+                (raw_dir[0] * raw_dir[0] + raw_dir[1] * raw_dir[1] + raw_dir[2] * raw_dir[2])
+                    .sqrt();
+            let sun_dir: [f32; 3] = [
+                raw_dir[0] / dir_len,
+                raw_dir[1] / dir_len,
+                raw_dir[2] / dir_len,
+            ];
+            let preset_mul: f32 = match preset {
+                ShaderPreset::NaturalAgx => 1.0,
+                ShaderPreset::FilmicAces => 0.94,
+                ShaderPreset::CrispDaylight => 1.06,
+            };
+            let sun_color: [f32; 3] = [1.68 * preset_mul, 0.68 * preset_mul, 0.30 * preset_mul];
+            let exposure: f32 = match preset {
+                ShaderPreset::NaturalAgx => 1.16,
+                ShaderPreset::FilmicAces => 1.06,
+                ShaderPreset::CrispDaylight => 1.14,
+            };
+            let ground_bounce: [f32; 3] = [0.76, 0.24, 0.07];
+            let ibl_sh: [[f32; 4]; 9] =
+                build_dimension_ibl_sh(sky_zenith, sky_horizon, ground_bounce, sun_dir, sun_color);
+            AtmosphereParams {
+                sun_dir,
+                sun_color,
+                ambient_strength: 0.36,
+                sky_zenith,
+                sky_horizon,
+                fog_density: 0.0042,
+                exposure,
+                use_agx: preset.uses_agx(),
+                ibl_sh,
+            }
+        }
+        DimensionId::Heaven => {
+            let sky_zenith: [f32; 3] = [0.14, 0.48, 0.98];
+            let sky_horizon: [f32; 3] = [0.78, 0.92, 1.00];
+            let sun_angle: f32 = time_of_day * TAU;
+            let raw_dir: [f32; 3] = [sun_angle.cos() * 0.42, 0.76 + sun_angle.sin() * 0.14, 0.36];
+            let dir_len: f32 =
+                (raw_dir[0] * raw_dir[0] + raw_dir[1] * raw_dir[1] + raw_dir[2] * raw_dir[2])
+                    .sqrt();
+            let sun_dir: [f32; 3] = [
+                raw_dir[0] / dir_len,
+                raw_dir[1] / dir_len,
+                raw_dir[2] / dir_len,
+            ];
+            let sun_gain: f32 = match preset {
+                ShaderPreset::NaturalAgx => 2.85,
+                ShaderPreset::FilmicAces => 2.68,
+                ShaderPreset::CrispDaylight => 2.96,
+            };
+            let sun_color: [f32; 3] = [1.0 * sun_gain, 0.94 * sun_gain, 0.78 * sun_gain];
+            let exposure: f32 = match preset {
+                ShaderPreset::NaturalAgx => 1.20,
+                ShaderPreset::FilmicAces => 1.08,
+                ShaderPreset::CrispDaylight => 1.18,
+            };
+            let ground_bounce: [f32; 3] = [0.68, 0.78, 0.88];
+            let ibl_sh: [[f32; 4]; 9] =
+                build_dimension_ibl_sh(sky_zenith, sky_horizon, ground_bounce, sun_dir, sun_color);
+            AtmosphereParams {
+                sun_dir,
+                sun_color,
+                ambient_strength: 0.54,
+                sky_zenith,
+                sky_horizon,
+                fog_density: 0.0012,
+                exposure,
+                use_agx: preset.uses_agx(),
+                ibl_sh,
+            }
+        }
+        DimensionId::End => {
+            let sky_zenith: [f32; 3] = [0.04, 0.02, 0.11];
+            let sky_horizon: [f32; 3] = [0.20, 0.08, 0.32];
+            let raw_dir: [f32; 3] = [-0.48, 0.68, -0.55];
+            let dir_len: f32 =
+                (raw_dir[0] * raw_dir[0] + raw_dir[1] * raw_dir[1] + raw_dir[2] * raw_dir[2])
+                    .sqrt();
+            let sun_dir: [f32; 3] = [
+                raw_dir[0] / dir_len,
+                raw_dir[1] / dir_len,
+                raw_dir[2] / dir_len,
+            ];
+            let preset_mul: f32 = match preset {
+                ShaderPreset::NaturalAgx => 1.0,
+                ShaderPreset::FilmicAces => 0.94,
+                ShaderPreset::CrispDaylight => 1.08,
+            };
+            let sun_color: [f32; 3] = [1.42 * preset_mul, 0.96 * preset_mul, 1.85 * preset_mul];
+            let exposure: f32 = match preset {
+                ShaderPreset::NaturalAgx => 1.18,
+                ShaderPreset::FilmicAces => 1.08,
+                ShaderPreset::CrispDaylight => 1.15,
+            };
+            let ground_bounce: [f32; 3] = [0.22, 0.19, 0.26];
+            let ibl_sh: [[f32; 4]; 9] =
+                build_dimension_ibl_sh(sky_zenith, sky_horizon, ground_bounce, sun_dir, sun_color);
+            AtmosphereParams {
+                sun_dir,
+                sun_color,
+                ambient_strength: 0.28,
+                sky_zenith,
+                sky_horizon,
+                fog_density: 0.0016,
+                exposure,
+                use_agx: preset.uses_agx(),
+                ibl_sh,
+            }
+        }
+    }
+}
+
+/// Computes dimension-specific atmosphere parameters with optional Overworld underwater attenuation.
+///
+/// # Arguments
+///
+/// - `DimensionId` - Active sandbox dimension (`Overworld`, `Nether`, `Heaven`, or `End`).
+/// - `f32` - Normalized time of day in `[0.0, 1.0]`.
+/// - `WeatherKind` - Active Overworld weather condition.
+/// - `bool` - Whether the camera eye is submerged underwater.
+/// - `ShaderPreset` - Active color-grading and tone-mapping preset.
+/// - `f32` - Instantaneous thunderstorm lightning flash pulse in `[0.0, 1.0]`.
+///
+/// # Returns
+///
+/// - `AtmosphereParams` - Calibrated atmospheric parameters for `GpuPbrScenePass`.
+pub(crate) fn compute_atmosphere_for_dimension_underwater(
+    dim: DimensionId,
+    time_of_day: f32,
+    weather: WeatherKind,
+    underwater: bool,
+    preset: ShaderPreset,
+    lightning_flash: f32,
+) -> AtmosphereParams {
+    if underwater && dim == DimensionId::Overworld {
+        compute_atmosphere_for_preset(time_of_day, weather, true, preset, lightning_flash)
+    } else {
+        compute_atmosphere_for_dimension(dim, time_of_day, weather, preset, lightning_flash)
+    }
+}
+
+/// Constructs nine-band L2 spherical harmonic irradiance coefficients from dimension sky, bounce, and key light.
+///
+/// # Arguments
+///
+/// - `[f32; 3]` - Zenith sky color.
+/// - `[f32; 3]` - Horizon haze color.
+/// - `[f32; 3]` - Ground or lava/cloud bounce radiance.
+/// - `[f32; 3]` - Unit directional light vector.
+/// - `[f32; 3]` - Directional light HDR radiance.
+///
+/// # Returns
+///
+/// - `[[f32; 4]; 9]` - L2 spherical harmonic irradiance table.
+fn build_dimension_ibl_sh(
+    sky_zenith: [f32; 3],
+    sky_horizon: [f32; 3],
+    ground_bounce: [f32; 3],
+    light_dir: [f32; 3],
+    sun_color: [f32; 3],
+) -> [[f32; 4]; 9] {
+    let l0: [f32; 4] = [
+        sky_zenith[0] * 0.28
+            + sky_horizon[0] * 0.42
+            + ground_bounce[0] * 0.30
+            + sun_color[0] * 0.04,
+        sky_zenith[1] * 0.28
+            + sky_horizon[1] * 0.42
+            + ground_bounce[1] * 0.30
+            + sun_color[1] * 0.04,
+        sky_zenith[2] * 0.28
+            + sky_horizon[2] * 0.42
+            + ground_bounce[2] * 0.30
+            + sun_color[2] * 0.04,
+        0.0,
+    ];
+    let l1_y: [f32; 4] = [
+        (sky_zenith[0] - ground_bounce[0]) * 0.48,
+        (sky_zenith[1] - ground_bounce[1]) * 0.48,
+        (sky_zenith[2] - ground_bounce[2]) * 0.48,
+        0.0,
+    ];
+    let l1_x: [f32; 4] = [
+        light_dir[0] * sun_color[0] * 0.15,
+        light_dir[0] * sun_color[1] * 0.15,
+        light_dir[0] * sun_color[2] * 0.15,
+        0.0,
+    ];
+    let l1_z: [f32; 4] = [
+        light_dir[2] * sun_color[0] * 0.15,
+        light_dir[2] * sun_color[1] * 0.15,
+        light_dir[2] * sun_color[2] * 0.15,
+        0.0,
+    ];
+    let l2_z2: [f32; 4] = [
+        (sky_zenith[0] - sky_horizon[0]) * 0.10,
+        (sky_zenith[1] - sky_horizon[1]) * 0.10,
+        (sky_zenith[2] - sky_horizon[2]) * 0.10,
+        0.0,
+    ];
+    [
+        l0, l1_y, l1_z, l1_x, [0.0; 4], [0.0; 4], l2_z2, [0.0; 4], [0.0; 4],
+    ]
+}
+
 /// Blends an RGB triplet toward its Rec.709 luminance by `amount` for natural overcast skies.
 ///
 /// # Arguments
@@ -265,11 +500,29 @@ pub(crate) fn collect_dynamic_lights(
         let (col, range, intensity): ([f32; 3], f32, f32) = match block {
             BlockId::Lantern => ([1.0, 0.76, 0.36], 24.0, 18.5 * flicker),
             BlockId::Torch => ([1.0, 0.72, 0.30], 20.0, 14.5 * flicker),
-            BlockId::LitFurnace => ([1.0, 0.58, 0.20], 17.0, 11.5 * flicker),
+            BlockId::SoulTorch => ([0.20, 0.88, 0.98], 20.0, 14.5 * flicker),
+            BlockId::Campfire => ([1.0, 0.64, 0.24], 22.0, 16.5 * flicker),
+            BlockId::LitFurnace | BlockId::BlastFurnace | BlockId::Smoker => {
+                ([1.0, 0.58, 0.20], 17.0, 11.5 * flicker)
+            }
             BlockId::Glowstone => ([1.0, 0.90, 0.58], 24.0, 16.0),
+            BlockId::Sunstone => ([1.0, 0.88, 0.44], 28.0, 22.0),
+            BlockId::Beacon => ([0.62, 0.96, 1.0], 30.0, 24.0),
+            BlockId::EndRod => ([0.96, 0.92, 1.0], 20.0, 14.0),
+            BlockId::EndCrystal => ([0.96, 0.44, 1.0], 24.0, 18.0 * flicker),
             BlockId::Lava => ([1.0, 0.36, 0.08], 16.0, 9.0 * flicker),
+            BlockId::MagmaBlock => ([1.0, 0.38, 0.08], 12.0, 6.8 * flicker),
+            BlockId::NetherPortal => ([0.78, 0.26, 1.0], 18.0, 12.5 * flicker),
+            BlockId::HeavenPortal => ([0.40, 0.90, 1.0], 20.0, 14.0 * flicker),
+            BlockId::EndPortal => ([0.34, 0.20, 0.74], 18.0, 11.0),
+            BlockId::EndPortalFrameLit => ([0.24, 0.92, 0.62], 12.0, 7.5),
+            BlockId::AmbrosiumOre => ([1.0, 0.82, 0.24], 10.0, 4.8),
+            BlockId::ChorusFlower => ([0.78, 0.42, 0.96], 10.0, 4.2),
             BlockId::Amethyst => ([0.62, 0.30, 0.94], 10.0, 3.6),
+            BlockId::RedstoneBlock => ([0.96, 0.18, 0.14], 10.0, 4.5),
             BlockId::RedstoneOre => ([0.92, 0.18, 0.16], 7.0, 2.2),
+            BlockId::Sculk => ([0.08, 0.78, 0.86], 8.0, 3.0),
+            BlockId::EnderChest | BlockId::EnchantingTable => ([0.28, 0.82, 0.76], 11.0, 4.8),
             _ => continue,
         };
         candidates.push((d2, [cx, cy, cz], col, range, intensity));

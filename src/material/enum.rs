@@ -1,4 +1,4 @@
-/// Dedicated PBR material identifier for every distinct block surface.
+/// Dedicated PBR material identifier for every distinct block surface across all four dimensions.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[repr(u8)]
 pub enum MaterialId {
@@ -112,4 +112,134 @@ pub enum MaterialId {
     Poppy = 53,
     /// Wild golden dandelion flower cutout.
     Dandelion = 54,
+    /// Glowing swirling violet Nether portal energy sheet.
+    NetherPortal = 55,
+    /// Shimmering celestial cyan-gold Heaven portal sheet.
+    HeavenPortal = 56,
+    /// Cosmic starfield dark-indigo End portal surface.
+    EndPortal = 57,
+    /// Cracked crimson volcanic Netherrack stone.
+    Netherrack = 58,
+    /// Haunted dark brown pitted Soul Sand.
+    SoulSand = 59,
+    /// Compact volcanic dark Soul Soil.
+    SoulSoil = 60,
+    /// Ribbed volcanic charcoal Basalt columns.
+    Basalt = 61,
+    /// Deep matte obsidian-grey Nether Blackstone.
+    Blackstone = 62,
+    /// Dark maroon fired Nether Brick masonry.
+    NetherBricks = 63,
+    /// Incandescent fissured volcanic Magma Block.
+    MagmaBlock = 64,
+    /// White crystalline quartz embedded in Netherrack.
+    NetherQuartzOre = 65,
+    /// Shimmering gold flecks embedded in Netherrack.
+    NetherGoldOre = 66,
+    /// Spiral-banded bronze-obsidian Ancient Debris.
+    AncientDebris = 67,
+    /// Vivid crimson fungal Nylium turf.
+    CrimsonNylium = 68,
+    /// Striated scarlet giant Nether fungus stem.
+    CrimsonStem = 69,
+    /// Dense crimson bulbous Nether Wart canopy.
+    NetherWartBlock = 70,
+    /// Luminous cyan-teal Warped Nylium turf.
+    WarpedNylium = 71,
+    /// Striated glowing cyan Warped fungus stem.
+    WarpedStem = 72,
+    /// Dense teal Warped Wart canopy.
+    WarpedWartBlock = 73,
+    /// Radiant turquoise-mint Aether grass top face.
+    AetherGrassTop = 74,
+    /// Turquoise Aether grass over celestial soil side face.
+    AetherGrassSide = 75,
+    /// Soft sky-grey Aether island dirt.
+    AetherDirt = 76,
+    /// Pale pearlescent Aether Holystone rock.
+    Holystone = 77,
+    /// Dressed luminous Aether Holystone masonry bricks.
+    HolystoneBricks = 78,
+    /// Gilded furrowed Golden Oak bark.
+    GoldenOakBark = 79,
+    /// Warm amber-gold Golden Oak timber planks.
+    GoldenOakPlanks = 80,
+    /// Shimmering sunlit Golden Oak foliage.
+    GoldenOakLeaves = 81,
+    /// Pale ivory Aether Skyroot bark.
+    SkyrootBark = 82,
+    /// Soft seafoam Aether Skyroot foliage.
+    SkyrootLeaves = 83,
+    /// Translucent bouncy sky-blue Aercloud mist.
+    BlueAercloud = 84,
+    /// Translucent luminous golden Aercloud cushion.
+    GoldAercloud = 85,
+    /// Glowing amber Ambrosium veins in Holystone.
+    AmbrosiumOre = 86,
+    /// Faceted violet Zanite veins in Holystone.
+    ZaniteOre = 87,
+    /// Rose-gold anti-gravity Gravitite veins in Holystone.
+    GravititeOre = 88,
+    /// Polished white-gold veined Aether sanctuary marble.
+    AetherMarble = 89,
+    /// Blazing golden carved celestial Sunstone.
+    Sunstone = 90,
+    /// Pale creamy porous End Stone rock.
+    EndStone = 91,
+    /// Carved pale End Stone Brick masonry.
+    EndStoneBricks = 92,
+    /// Sculpted lavender End City Purpur masonry.
+    PurpurBlock = 93,
+    /// Segmented dark-purple Chorus Plant stalk.
+    ChorusPlant = 94,
+    /// Glowing ivory-violet Chorus Flower blossom.
+    ChorusFlower = 95,
+    /// Radiant alabaster-violet End Rod light shaft.
+    EndRod = 96,
+    /// Teal-jade Stronghold End Portal Frame stone.
+    EndPortalFrame = 97,
+    /// Socketed glowing green-eyed End Portal Frame.
+    EndPortalFrameLit = 98,
+    /// Luminous magenta-white pulsing End Crystal prism.
+    EndCrystal = 99,
+    /// Matte obsidian-violet mottled Ender Dragon Egg.
+    DragonEgg = 100,
+    /// Bioluminescent cyan-speckled Deep Dark Sculk.
+    Sculk = 101,
+    /// Vibrant emerald Lush Cave Moss carpet block.
+    MossBlock = 102,
+    /// Oak cabinet stocked with colorful arcane Bookshelf spines.
+    Bookshelf = 103,
+    /// Obsidian table draped in crimson velvet and open Enchanting tome.
+    EnchantingTable = 104,
+    /// Alchemical brass Brewing Stand tripod with flasks.
+    BrewingStand = 105,
+    /// Forged dark-iron blacksmith Anvil.
+    Anvil = 106,
+    /// Iron-plated dark timber Smithing Table workbench.
+    SmithingTable = 107,
+    /// Stone masonry bench with spinning sawblade Stonecutter.
+    Stonecutter = 108,
+    /// Armored industrial Blast Furnace hearth.
+    BlastFurnace = 109,
+    /// Timber-framed culinary Smoker oven.
+    Smoker = 110,
+    /// Crystalline glass-encased blazing Nether Star Beacon.
+    Beacon = 111,
+    /// Obsidian-emerald dimensional Ender Chest.
+    EnderChest = 112,
+    /// Sculpted purple End City Shulker Box shell.
+    ShulkerBox = 113,
+    /// Eerie cyan-flamed Soul Torch post.
+    SoulTorch = 114,
+    /// Glowing charred log outdoor Campfire.
+    Campfire = 115,
+    /// Brilliant glowing crimson Redstone Block.
+    RedstoneBlock = 116,
+    /// Timber-iron mechanical Piston housing.
+    Piston = 117,
+    /// Metallic minecart Rail track ties.
+    Rail = 118,
+    /// Sparkling green mountain Emerald Ore vein.
+    EmeraldOre = 119,
 }

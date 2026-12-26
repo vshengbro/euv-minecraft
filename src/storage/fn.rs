@@ -97,7 +97,7 @@ pub(crate) fn push_u32_hex(out: &mut String, val: u32) {
     }
 }
 
-/// Wraps a payload body inside a versioned, CRC32-authenticated envelope (`v1|<crc_hex>|<body>`).
+/// Wraps a payload body inside a versioned, CRC32-authenticated envelope (`v2|<crc_hex>|<body>`).
 ///
 /// # Arguments
 ///
@@ -118,7 +118,7 @@ pub(crate) fn wrap_envelope(body: &str) -> String {
     out
 }
 
-/// Validates envelope schema version and IEEE CRC32 checksum, returning the inner body slice.
+/// Validates envelope schema version (`v1` or `v2`) and IEEE CRC32 checksum, returning `(version, body)`.
 ///
 /// # Arguments
 ///
@@ -126,8 +126,8 @@ pub(crate) fn wrap_envelope(body: &str) -> String {
 ///
 /// # Returns
 ///
-/// - `Result<&str, StorageError>` - Verified payload body, or a typed corruption/version error.
-pub(crate) fn unwrap_envelope(raw: &str) -> Result<&str, StorageError> {
+/// - `Result<(u32, &str), StorageError>` - Verified schema version and payload body slice.
+pub(crate) fn unwrap_envelope_versioned(raw: &str) -> Result<(u32, &str), StorageError> {
     let Some(rest) = raw.strip_prefix(VERSION_PREFIX) else {
         return Err(StorageError::MalformedData);
     };
@@ -137,7 +137,7 @@ pub(crate) fn unwrap_envelope(raw: &str) -> Result<&str, StorageError> {
     let Ok(version) = ver_str.parse::<u32>() else {
         return Err(StorageError::MalformedData);
     };
-    if version != STORAGE_SCHEMA_VERSION {
+    if !(MIN_SUPPORTED_SCHEMA_VERSION..=STORAGE_SCHEMA_VERSION).contains(&version) {
         return Err(StorageError::UnsupportedVersion);
     }
     let Some((crc_hex, body)) = after_ver.split_once(PIPE_SEP) else {
@@ -153,6 +153,20 @@ pub(crate) fn unwrap_envelope(raw: &str) -> Result<&str, StorageError> {
     if actual_crc != expected_crc {
         return Err(StorageError::CorruptedChecksum);
     }
+    Ok((version, body))
+}
+
+/// Validates envelope schema version (`v1` or `v2`) and IEEE CRC32 checksum, returning the inner body slice.
+///
+/// # Arguments
+///
+/// - `&str` - Raw envelope payload read from storage.
+///
+/// # Returns
+///
+/// - `Result<&str, StorageError>` - Verified payload body, or a typed corruption/version error.
+pub(crate) fn unwrap_envelope(raw: &str) -> Result<&str, StorageError> {
+    let (_, body): (u32, &str) = unwrap_envelope_versioned(raw)?;
     Ok(body)
 }
 
@@ -374,7 +388,96 @@ pub(crate) const fn decode_shader_preset_strict(raw: u8) -> Result<ShaderPreset,
     Ok(ShaderPreset::decode_u8(raw))
 }
 
-/// Encodes an optional [`ItemStack`] as `"-"` or `"<item_code>:<count>:<durability>"`.
+/// Decodes a persisted `u8` tag into a [`DimensionId`], rejecting out-of-range discriminants.
+///
+/// # Arguments
+///
+/// - `u8` - Numeric dimension tag (`0..=3`).
+///
+/// # Returns
+///
+/// - `Result<DimensionId, StorageError>` - Decoded dimension, or `MalformedData`.
+pub(crate) const fn decode_dimension_strict(raw: u8) -> Result<DimensionId, StorageError> {
+    if raw > MAX_DIMENSION_RAW {
+        return Err(StorageError::MalformedData);
+    }
+    Ok(DimensionId::decode_u8(raw))
+}
+
+/// Decodes a persisted `u8` tag into a [`FurnaceKind`], rejecting out-of-range discriminants.
+///
+/// # Arguments
+///
+/// - `u8` - Numeric furnace kind tag (`0..=2`).
+///
+/// # Returns
+///
+/// - `Result<FurnaceKind, StorageError>` - Decoded furnace kind, or `MalformedData`.
+pub(crate) const fn decode_furnace_kind_strict(raw: u8) -> Result<FurnaceKind, StorageError> {
+    if raw > MAX_FURNACE_KIND_RAW {
+        return Err(StorageError::MalformedData);
+    }
+    Ok(FurnaceKind::decode_u8(raw))
+}
+
+/// Encodes an [`ItemEnchantments`] set as `<kind>+<lvl>/<kind>+<lvl>` (empty when unenchanted).
+///
+/// # Arguments
+///
+/// - `ItemEnchantments` - Enchantment set to encode.
+///
+/// # Returns
+///
+/// - `String` - Compact encoded enchantment token.
+pub(crate) fn encode_enchants_token(enchants: ItemEnchantments) -> String {
+    let mut out: String = String::new();
+    for entry in enchants.get_entries().iter().flatten() {
+        if !out.is_empty() {
+            out.push(ENCH_LIST_SEP);
+        }
+        push_u32_dec(&mut out, entry.get_kind().encode_u8() as u32);
+        out.push(ENCH_PAIR_SEP);
+        push_u32_dec(&mut out, entry.get_level() as u32);
+    }
+    out
+}
+
+/// Decodes an enchantment token produced by [`encode_enchants_token`].
+///
+/// # Arguments
+///
+/// - `&str` - Encoded enchantment token string.
+///
+/// # Returns
+///
+/// - `Result<ItemEnchantments, StorageError>` - Decoded enchantment set, or `MalformedData`.
+pub(crate) fn decode_enchants_token(raw: &str) -> Result<ItemEnchantments, StorageError> {
+    let mut out: ItemEnchantments = ItemEnchantments::default();
+    if raw.is_empty() {
+        return Ok(out);
+    }
+    for pair in raw.split(ENCH_LIST_SEP) {
+        let Some((kind_str, lvl_str)) = pair.split_once(ENCH_PAIR_SEP) else {
+            return Err(StorageError::MalformedData);
+        };
+        let Ok(kind_raw) = kind_str.parse::<u8>() else {
+            return Err(StorageError::MalformedData);
+        };
+        let Some(kind) = EnchantmentKind::decode_u8(kind_raw) else {
+            return Err(StorageError::MalformedData);
+        };
+        let Ok(level) = lvl_str.parse::<u8>() else {
+            return Err(StorageError::MalformedData);
+        };
+        if level == 0 || level > kind.max_level() {
+            return Err(StorageError::MalformedData);
+        }
+        let _: bool = out.add_or_upgrade(kind, level);
+    }
+    Ok(out)
+}
+
+/// Encodes an optional [`ItemStack`] as `"-"`, `"<code>:<count>:<dur>"`, or `"<code>:<count>:<dur>:<ench>"`.
 ///
 /// # Arguments
 ///
@@ -387,18 +490,22 @@ pub(crate) fn encode_opt_stack(stack: Option<ItemStack>) -> String {
     match stack {
         None => TAG_NONE.to_string(),
         Some(s) => {
-            let mut out: String = String::with_capacity(16);
+            let mut out: String = String::with_capacity(20);
             push_u32_dec(&mut out, s.get_item().encode_u16() as u32);
             out.push(COLON_SEP);
             push_u32_dec(&mut out, s.get_count() as u32);
             out.push(COLON_SEP);
             push_u32_dec(&mut out, s.get_durability() as u32);
+            if s.is_enchanted() {
+                out.push(COLON_SEP);
+                out.push_str(&encode_enchants_token(s.get_enchants()));
+            }
             out
         }
     }
 }
 
-/// Decodes an optional [`ItemStack`] token produced by [`encode_opt_stack`].
+/// Decodes an optional [`ItemStack`] token (accepting both v1 3-field and v2 4-field enchanted tokens).
 ///
 /// # Arguments
 ///
@@ -411,11 +518,11 @@ pub(crate) fn decode_opt_stack(raw: &str) -> Result<Option<ItemStack>, StorageEr
     if raw == TAG_NONE {
         return Ok(None);
     }
-    let mut parts: Vec<&str> = Vec::with_capacity(3);
+    let mut parts: Vec<&str> = Vec::with_capacity(4);
     for part in raw.split(COLON_SEP) {
         parts.push(part);
     }
-    if parts.len() != 3 {
+    if parts.len() != 3 && parts.len() != 4 {
         return Err(StorageError::MalformedData);
     }
     let Ok(code) = parts[0].parse::<u16>() else {
@@ -433,10 +540,15 @@ pub(crate) fn decode_opt_stack(raw: &str) -> Result<Option<ItemStack>, StorageEr
     let Some(item) = HotbarItem::decode_u16(code) else {
         return Err(StorageError::MalformedData);
     };
-    Ok(Some(ItemStack::new_with_durability(item, count, dur)))
+    let enchants: ItemEnchantments = if parts.len() == 4 {
+        decode_enchants_token(parts[3])?
+    } else {
+        ItemEnchantments::default()
+    };
+    Ok(Some(ItemStack::new_enchanted(item, count, dur, enchants)))
 }
 
-/// Encodes occupied entries of a slot slice sparsely as `<idx>:<code>:<count>:<dur>` separated by `sep`.
+/// Encodes occupied entries of a slot slice sparsely with optional trailing enchantment token.
 ///
 /// # Arguments
 ///
@@ -460,12 +572,16 @@ pub(crate) fn encode_sparse_slots(slots: &[Option<ItemStack>], sep: char) -> Str
             push_u32_dec(&mut out, stack.get_count() as u32);
             out.push(COLON_SEP);
             push_u32_dec(&mut out, stack.get_durability() as u32);
+            if stack.is_enchanted() {
+                out.push(COLON_SEP);
+                out.push_str(&encode_enchants_token(stack.get_enchants()));
+            }
         }
     }
     out
 }
 
-/// Decodes a sparse slot list produced by [`encode_sparse_slots`] into `slots`.
+/// Decodes a sparse slot list (accepting both v1 4-field and v2 5-field enchanted entries) into `slots`.
 ///
 /// # Arguments
 ///
@@ -485,11 +601,11 @@ pub(crate) fn decode_sparse_slots(
         return Ok(());
     }
     for entry in raw.split(sep) {
-        let mut parts: Vec<&str> = Vec::with_capacity(4);
+        let mut parts: Vec<&str> = Vec::with_capacity(5);
         for part in entry.split(COLON_SEP) {
             parts.push(part);
         }
-        if parts.len() != 4 {
+        if parts.len() != 4 && parts.len() != 5 {
             return Err(StorageError::MalformedData);
         }
         let Ok(idx) = parts[0].parse::<usize>() else {
@@ -513,12 +629,81 @@ pub(crate) fn decode_sparse_slots(
         let Some(item) = HotbarItem::decode_u16(code) else {
             return Err(StorageError::MalformedData);
         };
-        slots[idx] = Some(ItemStack::new_with_durability(item, count, dur));
+        let enchants: ItemEnchantments = if parts.len() == 5 {
+            decode_enchants_token(parts[4])?
+        } else {
+            ItemEnchantments::default()
+        };
+        slots[idx] = Some(ItemStack::new_enchanted(item, count, dur, enchants));
     }
     Ok(())
 }
 
-/// Encodes block deltas into a deterministic sorted RLE body string without an outer envelope.
+/// Encodes active status effects as `<kind>:<rem_hex>:<amp>` records separated by `;`.
+///
+/// # Arguments
+///
+/// - `&[ActivePotionEffect]` - Active status effects slice.
+///
+/// # Returns
+///
+/// - `String` - Serialized status effects body.
+pub(crate) fn encode_status_effects(effects: &[ActivePotionEffect]) -> String {
+    let mut out: String = String::new();
+    for effect in effects {
+        if !out.is_empty() {
+            out.push(SEMI_SEP);
+        }
+        push_u32_dec(&mut out, effect.get_kind().encode_u8() as u32);
+        out.push(COLON_SEP);
+        out.push_str(&encode_f32_hex(effect.get_remaining_secs()));
+        out.push(COLON_SEP);
+        push_u32_dec(&mut out, effect.get_amplifier() as u32);
+    }
+    out
+}
+
+/// Decodes serialized status effects produced by [`encode_status_effects`].
+///
+/// # Arguments
+///
+/// - `&str` - Serialized status effects body.
+///
+/// # Returns
+///
+/// - `Result<StatusEffectManager, StorageError>` - Restored status effect manager, or `MalformedData`.
+pub(crate) fn decode_status_effects(raw: &str) -> Result<StatusEffectManager, StorageError> {
+    let mut mgr: StatusEffectManager = StatusEffectManager::default();
+    if raw.is_empty() {
+        return Ok(mgr);
+    }
+    for entry in raw.split(SEMI_SEP) {
+        let mut parts: Vec<&str> = Vec::with_capacity(3);
+        for part in entry.split(COLON_SEP) {
+            parts.push(part);
+        }
+        if parts.len() != 3 {
+            return Err(StorageError::MalformedData);
+        }
+        let Ok(kind_raw) = parts[0].parse::<u8>() else {
+            return Err(StorageError::MalformedData);
+        };
+        let Some(kind) = PotionEffectKind::decode_u8(kind_raw) else {
+            return Err(StorageError::MalformedData);
+        };
+        let rem: f32 = decode_f32_hex(parts[1])?;
+        let Ok(amp) = parts[2].parse::<u8>() else {
+            return Err(StorageError::MalformedData);
+        };
+        if amp == 0 {
+            return Err(StorageError::MalformedData);
+        }
+        mgr.apply(kind, rem, amp);
+    }
+    Ok(mgr)
+}
+
+/// Encodes per-dimension block deltas into a deterministic sorted RLE body string without an outer envelope.
 ///
 /// # Arguments
 ///
@@ -532,10 +717,18 @@ pub(crate) fn encode_deltas_body(deltas: &[BlockDelta]) -> String {
         return String::new();
     }
     let mut sorted: Vec<BlockDelta> = deltas.to_vec();
-    sorted.sort_by_key(|d: &BlockDelta| (d.get_y(), d.get_z(), d.get_x()));
+    sorted.sort_by_key(|d: &BlockDelta| {
+        (
+            d.get_dimension().encode_u8(),
+            d.get_y(),
+            d.get_z(),
+            d.get_x(),
+        )
+    });
     let mut deduped: Vec<BlockDelta> = Vec::with_capacity(sorted.len());
     for delta in sorted {
         if let Some(last) = deduped.last_mut()
+            && last.get_dimension() == delta.get_dimension()
             && last.get_x() == delta.get_x()
             && last.get_y() == delta.get_y()
             && last.get_z() == delta.get_z()
@@ -554,6 +747,7 @@ pub(crate) fn encode_deltas_body(deltas: &[BlockDelta]) -> String {
             let next: BlockDelta = deduped[idx + run_len];
             let expected_x: Option<i32> = start.get_x().checked_add(run_len as i32);
             if expected_x == Some(next.get_x())
+                && next.get_dimension() == start.get_dimension()
                 && next.get_y() == start.get_y()
                 && next.get_z() == start.get_z()
                 && next.get_block() == start.get_block()
@@ -576,6 +770,10 @@ pub(crate) fn encode_deltas_body(deltas: &[BlockDelta]) -> String {
         push_u32_dec(&mut out, start.get_block() as u32);
         out.push(COLON_SEP);
         push_u32_dec(&mut out, start.get_fluid_level() as u32);
+        if start.get_dimension() != DimensionId::Overworld {
+            out.push(COLON_SEP);
+            push_u32_dec(&mut out, start.get_dimension().encode_u8() as u32);
+        }
         if run_len > 1 {
             out.push(RUN_SEP);
             push_u32_dec(&mut out, run_len as u32);
@@ -585,7 +783,7 @@ pub(crate) fn encode_deltas_body(deltas: &[BlockDelta]) -> String {
     out
 }
 
-/// Decodes a sorted RLE delta body produced by [`encode_deltas_body`] with strict bounds checks.
+/// Decodes a sorted RLE delta body (accepting both 5-field Overworld and 6-field multi-dimension records).
 ///
 /// # Arguments
 ///
@@ -612,11 +810,11 @@ pub(crate) fn decode_deltas_body(raw: &str) -> Result<Vec<BlockDelta>, StorageEr
             }
             None => (entry, 1),
         };
-        let mut parts: Vec<&str> = Vec::with_capacity(5);
+        let mut parts: Vec<&str> = Vec::with_capacity(6);
         for part in core.split(COLON_SEP) {
             parts.push(part);
         }
-        if parts.len() != 5 {
+        if parts.len() != 5 && parts.len() != 6 {
             return Err(StorageError::MalformedData);
         }
         let Ok(x) = parts[0].parse::<i32>() else {
@@ -637,6 +835,14 @@ pub(crate) fn decode_deltas_body(raw: &str) -> Result<Vec<BlockDelta>, StorageEr
         let Ok(fluid) = parts[4].parse::<u8>() else {
             return Err(StorageError::MalformedData);
         };
+        let dimension: DimensionId = if parts.len() == 6 {
+            let Ok(dim_raw) = parts[5].parse::<u8>() else {
+                return Err(StorageError::MalformedData);
+            };
+            decode_dimension_strict(dim_raw)?
+        } else {
+            DimensionId::Overworld
+        };
         if out.len().saturating_add(run_len) > MAX_TOTAL_DELTAS {
             return Err(StorageError::MalformedData);
         }
@@ -645,7 +851,9 @@ pub(crate) fn decode_deltas_body(raw: &str) -> Result<Vec<BlockDelta>, StorageEr
             let Some(nx) = x.checked_add(offset as i32) else {
                 return Err(StorageError::MalformedData);
             };
-            out.push(BlockDelta::new(nx, y, z, block, fluid));
+            out.push(BlockDelta::new_in_dimension(
+                dimension, nx, y, z, block, fluid,
+            ));
         }
     }
     Ok(out)

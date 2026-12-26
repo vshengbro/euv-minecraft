@@ -55,4 +55,33 @@ pub(crate) const QUEST_REWARD_3_ZH: &str = "★ 成就达成[荒野猎手]: 奖�
 pub(crate) const QUEST_REWARD_4_ZH: &str = "★ 成就达成[秘宝猎人]: 奖励 钻石 x4 + 2级经验";
 pub(crate) const QUEST_REWARD_5_ZH: &str = "★ 成就达成[建筑大师]: 全状态回复 + 3级经验";
 pub(crate) const EMPTY_HAND_ZH: &str = "空手";
+pub(crate) const TOAST_NETHER_PORTAL_LIT_ZH: &str = "★ 地狱黑曜石传送门已点燃！步入紫光前往下界";
+pub(crate) const TOAST_HEAVEN_PORTAL_LIT_ZH: &str = "★ 天堂萤石传送门已开启！步入圣光飞升天境";
+pub(crate) const TOAST_END_PORTAL_LIT_ZH: &str = "★ 末地传送门已激活！跃入星渊迎战末影龙";
+pub(crate) const TOAST_END_EYE_PLACED_ZH: &str = "已嵌入末影之眼，继续激活其余框架开启末地传送门";
+pub(crate) const TOAST_ENTER_OVERWORLD_ZH: &str = "已返回主世界 · 阳光与微风迎面而来";
+pub(crate) const TOAST_ENTER_NETHER_ZH: &str = "已踏入地狱 / 下界 · 岩浆、灵魂沙与烈焰要塞";
+pub(crate) const TOAST_ENTER_HEAVEN_ZH: &str = "已飞升天堂 / 天境 · 浮空圣岛、弹云与太阳神殿";
+pub(crate) const TOAST_ENTER_END_ZH: &str = "已降临末地 · 黑曜石柱、末地水晶与末影龙";
+pub(crate) const TOAST_WOLF_TAMED_ZH: &str = "★ 已用骨头驯服孤狼！它将与你并肩作战";
+pub(crate) const TOAST_DRAGON_DEFEATED_ZH: &str =
+    "★ 传奇胜利！末影龙已被击败，中央返回传送门与龙蛋已开启！";
+pub(crate) const TOAST_WITHER_DEFEATED_ZH: &str = "★ 凋灵 Boss 已被讨伐！获得下界之星！";
+pub(crate) const TOAST_SUN_SPIRIT_DEFEATED_ZH: &str =
+    "★ 天境太阳之灵已被击败！获得重力圣锭与烈阳圣物！";
+pub(crate) const TOAST_CRYSTAL_SHATTERED_ZH: &str = "★ 末地水晶已摧毁！末影龙治疗被阻断并遭受反噬";
+pub(crate) const TOAST_TOTEM_SAVED_ZH: &str = "★ 不死图腾发动！抵御致命伤害并赋予再生与抗火";
+pub(crate) const TOAST_POTION_DRUNK_ZH: &str = "已饮用药水，状态增益生效";
+pub(crate) const TOAST_ENCHANT_OK_ZH: &str = "★ 附魔成功！装备焕发奥术微光";
+pub(crate) const TOAST_ENCHANT_FAIL_ZH: &str = "经验等级或青金石不足，无法附魔";
+pub(crate) const TOAST_TRADE_OK_ZH: &str = "★ 与村民交易成交！";
+pub(crate) const TOAST_TRADE_FAIL_ZH: &str = "交易所需绿宝石或材料不足";
+pub(crate) const TOAST_VOID_RESCUE_ZH: &str = "坠入虚空已紧急传回当前维度安全点";
+pub(crate) const TOAST_HORSE_BOOST_ZH: &str = "★ 驾驭骏马疾驰！获得临时迅捷加速";
+pub(crate) const SHOWCASE_NETHER: &str = "nether";
+pub(crate) const SHOWCASE_HEAVEN: &str = "heaven";
+pub(crate) const SHOWCASE_END: &str = "end";
+pub(crate) const SHOWCASE_ENCHANT: &str = "enchant";
+pub(crate) const SHOWCASE_BREWING: &str = "brewing";
+pub(crate) const SHOWCASE_CRAFTING: &str = "crafting";
 pub(crate) const IS_MOBILE_OS: bool = cfg!(any(target_os = "ios", target_os = "android"));

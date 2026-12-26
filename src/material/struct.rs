@@ -1,6 +1,6 @@
 use super::*;
 
-/// Raw 5-map RGBA8 PBR buffers for a single seamless 512x512 material.
+/// Raw 5-map RGBA8 PBR buffers for a single seamless procedural material.
 #[derive(CustomDebug, Data, New)]
 pub(crate) struct RawPbrSet {
     /// sRGB base color RGBA8 buffer.
@@ -15,6 +15,6 @@ pub(crate) struct RawPbrSet {
     pub(crate) emissive: Vec<u8>,
 }
 
-/// Namespace for synthesizing all 29 seamless 512x512 PBR material assets.
+/// Namespace for synthesizing all 120 seamless procedural PBR material assets.
 #[derive(Clone, Copy, CustomDebug, Default)]
 pub struct PbrMaterialLibrary;

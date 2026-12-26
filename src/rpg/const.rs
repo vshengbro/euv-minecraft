@@ -8,14 +8,24 @@ pub const BACKPACK_SLOTS: usize = 27;
 pub const INVENTORY_SLOTS: usize = 36;
 /// Number of wearable armor slots (`0=Helmet, 1=Chestplate, 2=Leggings, 3=Boots`).
 pub const ARMOR_SLOTS: usize = 4;
-/// Number of storage slots inside a single oak chest.
+/// Number of storage slots inside a single oak chest or Ender Chest.
 pub const CHEST_SLOTS: usize = 27;
-/// Duration in seconds required for a furnace to smelt one item.
+/// Duration in seconds required for a standard furnace to smelt one item.
 pub const FURNACE_SMELT_SECS: f32 = 8.0;
+/// Duration in seconds required for a Brewing Stand to complete one brew cycle.
+pub const BREW_DURATION_SECS: f32 = 5.0;
+/// Number of bottom potion bottle slots inside a Brewing Stand.
+pub const BREW_BOTTLE_SLOTS: usize = 3;
+/// Number of brew operations powered by consuming one Blaze Powder.
+pub const BREW_FUEL_CHARGES_PER_POWDER: u8 = 20;
+/// Maximum nearby Bookshelf blocks contributing to Enchanting Table power.
+pub const MAX_ENCHANT_BOOKSHELVES: u8 = 15;
 /// Maximum tracked furnace block entities stored simultaneously.
 pub const MAX_FURNACES: usize = 128;
 /// Maximum tracked chest block entities stored simultaneously.
 pub const MAX_CHESTS: usize = 128;
+/// Maximum tracked brewing stand block entities stored simultaneously.
+pub const MAX_BREWING_STANDS: usize = 64;
 
 /// Total crafting grid cell count (`3x3`).
 pub(crate) const CRAFT_GRID_SLOTS: usize = 9;
@@ -23,20 +33,67 @@ pub(crate) const CRAFT_GRID_SLOTS: usize = 9;
 pub(crate) const GRID_2X2_INDICES: [usize; 4] = [0, 1, 3, 4];
 /// Active crafting grid indices for a full `3x3` crafting table.
 pub(crate) const GRID_3X3_INDICES: [usize; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
-/// Maximum cumulative armor defense points.
+/// Maximum cumulative base armor defense points.
 pub(crate) const MAX_ARMOR_POINTS: f32 = 20.0;
-/// Maximum fractional damage reduction provided by full armor (`80%`).
+/// Maximum fractional damage reduction provided by unenchanted armor (`80%`).
 pub(crate) const MAX_ARMOR_REDUCTION: f32 = 0.80;
 /// Damage reduction fraction granted per single armor defense point (`4%`).
 pub(crate) const ARMOR_POINT_REDUCTION: f32 = 0.04;
-/// Minimum damage multiplier remaining at maximum armor protection (`20%`).
+/// Minimum damage multiplier remaining at maximum unenchanted armor protection (`20%`).
 pub(crate) const MIN_ARMOR_DAMAGE_MULT: f32 = 0.20;
+/// Minimum damage multiplier remaining when Protection enchantments stack with full armor.
+pub(crate) const MIN_ENCHANTED_ARMOR_DAMAGE_MULT: f32 = 0.12;
+/// Extra damage reduction per Protection enchantment level on remaining damage (`4%`).
+pub(crate) const PROTECTION_REDUCTION_PER_LVL: f32 = 0.04;
+/// Maximum extra damage reduction contributed by Protection enchantments (`64%`).
+pub(crate) const MAX_PROTECTION_EXTRA_REDUCTION: f32 = 0.64;
+/// Bonus armor protection rating added per Protection level on a piece.
+pub(crate) const PROTECTION_POINTS_PER_LVL: f32 = 1.0;
+/// Bonus melee damage added per Sharpness level (`+1.25`).
+pub(crate) const SHARPNESS_DMG_PER_LVL: f32 = 1.25;
+/// Bonus mining speed multiplier added per Efficiency level (`+28%`).
+pub(crate) const EFFICIENCY_SPEED_PER_LVL: f32 = 0.28;
+/// Fall damage reduction added per Feather Falling level (`12%`).
+pub(crate) const FEATHER_FALLING_REDUCTION_PER_LVL: f32 = 0.12;
+/// Maximum fall damage reduction granted by Feather Falling (`48%`).
+pub(crate) const MAX_FEATHER_FALLING_REDUCTION: f32 = 0.48;
+/// Health restored per second per amplifier level of Regeneration.
+pub(crate) const REGEN_HP_PER_SEC: f32 = 1.2;
+/// Damage dealt per second per amplifier level of Poison.
+pub(crate) const POISON_DMG_PER_SEC: f32 = 0.85;
+/// Damage dealt per second per amplifier level of Wither.
+pub(crate) const WITHER_DMG_PER_SEC: f32 = 1.15;
+/// Movement speed bonus per amplifier level of Swiftness (`+20%`).
+pub(crate) const SWIFTNESS_BONUS_PER_AMP: f32 = 0.20;
+/// Melee attack damage bonus per amplifier level of Strength (`+3.0`).
+pub(crate) const STRENGTH_DMG_PER_AMP: f32 = 3.0;
+/// Incoming damage reduction per amplifier level of Resistance (`20%`).
+pub(crate) const RESISTANCE_REDUCTION_PER_AMP: f32 = 0.20;
+/// Upward velocity per amplifier level of Levitation in blocks per second.
+pub(crate) const LEVITATION_VY_PER_AMP: f32 = 1.4;
+/// Instant health restored by drinking a Potion of Healing.
+pub(crate) const POTION_HEALING_INSTANT_HP: f32 = 8.0;
+/// Instant health restored by eating a Golden Apple.
+pub(crate) const GOLDEN_APPLE_INSTANT_HP: f32 = 4.0;
+/// Standard long potion duration in seconds (`3` minutes).
+pub(crate) const POTION_DURATION_LONG_SECS: f32 = 180.0;
+/// Standard medium potion duration in seconds (`90` seconds).
+pub(crate) const POTION_DURATION_MED_SECS: f32 = 90.0;
+/// Standard regeneration potion duration in seconds (`45` seconds).
+pub(crate) const POTION_DURATION_REGEN_SECS: f32 = 45.0;
+/// Floating-point threshold below which timed status effects expire.
+pub(crate) const EFFECT_EPSILON: f32 = 1e-4;
+/// Fraction of maximum durability restored per material unit at an Anvil (`35%`).
+pub(crate) const ANVIL_REPAIR_FRACTION: f32 = 0.35;
+/// Default deterministic seed assigned to newly placed Enchanting Tables.
+pub(crate) const DEFAULT_ENCHANT_SEED: u32 = 0x5EED_1234;
 /// Smelting progress decay rate per second when a furnace stops smelting.
 pub(crate) const FURNACE_COOLDOWN_RATE: f32 = 2.0;
 /// Floating-point epsilon used when clamping furnace burn and smelt completion.
 pub(crate) const FURNACE_EPSILON: f32 = 1e-5;
 /// Unused recipe input placeholder slot with zero required count.
 pub(crate) const EMPTY_INPUT: (HotbarItem, u16) = (HotbarItem::Stick, 0);
+
 /// Localized category label for basic materials.
 pub(crate) const CAT_BASICS_ZH: &str = "基础材料";
 /// Localized category label for harvesting tools.
@@ -49,107 +106,116 @@ pub(crate) const CAT_ARMOR_ZH: &str = "防具护甲";
 pub(crate) const CAT_BLOCKS_ZH: &str = "建筑方块";
 /// Localized category label for interactive crafting and storage stations.
 pub(crate) const CAT_STATIONS_ZH: &str = "功能设施";
-/// Localized recipe name for oak planks.
-pub(crate) const RECIPE_OAK_PLANKS_ZH: &str = "橡木木板";
-/// Localized recipe name for birch planks.
-pub(crate) const RECIPE_BIRCH_PLANKS_ZH: &str = "白桦木板";
-/// Localized recipe name for spruce planks.
-pub(crate) const RECIPE_SPRUCE_PLANKS_ZH: &str = "云杉木板";
-/// Localized recipe name for cherry planks.
-pub(crate) const RECIPE_CHERRY_PLANKS_ZH: &str = "樱花木板";
-/// Localized recipe name for wooden sticks.
-pub(crate) const RECIPE_STICKS_ZH: &str = "木棍";
-/// Localized recipe name for crafting table.
-pub(crate) const RECIPE_CRAFTING_TABLE_ZH: &str = "工作台";
-/// Localized recipe name for furnace.
-pub(crate) const RECIPE_FURNACE_ZH: &str = "熔炉";
-/// Localized recipe name for oak chest.
-pub(crate) const RECIPE_CHEST_ZH: &str = "储物箱";
-/// Localized recipe name for bed.
-pub(crate) const RECIPE_BED_ZH: &str = "床";
-/// Localized recipe name for torches.
-pub(crate) const RECIPE_TORCH_ZH: &str = "火把";
-/// Localized recipe name for lanterns.
-pub(crate) const RECIPE_LANTERN_ZH: &str = "灯笼";
-/// Localized recipe name for tuff bricks.
-pub(crate) const RECIPE_TUFF_BRICKS_ZH: &str = "凝灰岩砖";
-/// Localized recipe name for sandstone.
-pub(crate) const RECIPE_SANDSTONE_ZH: &str = "砂岩";
-/// Localized recipe name for wooden pickaxe.
-pub(crate) const RECIPE_WOOD_PICKAXE_ZH: &str = "木镐";
-/// Localized recipe name for wooden axe.
-pub(crate) const RECIPE_WOOD_AXE_ZH: &str = "木斧";
-/// Localized recipe name for wooden shovel.
-pub(crate) const RECIPE_WOOD_SHOVEL_ZH: &str = "木铲";
-/// Localized recipe name for wooden sword.
-pub(crate) const RECIPE_WOOD_SWORD_ZH: &str = "木剑";
-/// Localized recipe name for stone pickaxe.
-pub(crate) const RECIPE_STONE_PICKAXE_ZH: &str = "石镐";
-/// Localized recipe name for stone axe.
-pub(crate) const RECIPE_STONE_AXE_ZH: &str = "石斧";
-/// Localized recipe name for stone shovel.
-pub(crate) const RECIPE_STONE_SHOVEL_ZH: &str = "石铲";
-/// Localized recipe name for stone sword.
-pub(crate) const RECIPE_STONE_SWORD_ZH: &str = "石剑";
-/// Localized recipe name for iron pickaxe.
-pub(crate) const RECIPE_IRON_PICKAXE_ZH: &str = "铁镐";
-/// Localized recipe name for iron axe.
-pub(crate) const RECIPE_IRON_AXE_ZH: &str = "铁斧";
-/// Localized recipe name for iron shovel.
-pub(crate) const RECIPE_IRON_SHOVEL_ZH: &str = "铁铲";
-/// Localized recipe name for iron sword.
-pub(crate) const RECIPE_IRON_SWORD_ZH: &str = "铁剑";
-/// Localized recipe name for diamond pickaxe.
-pub(crate) const RECIPE_DIAMOND_PICKAXE_ZH: &str = "钻石镐";
-/// Localized recipe name for diamond axe.
-pub(crate) const RECIPE_DIAMOND_AXE_ZH: &str = "钻石斧";
-/// Localized recipe name for diamond shovel.
-pub(crate) const RECIPE_DIAMOND_SHOVEL_ZH: &str = "钻石铲";
-/// Localized recipe name for diamond sword.
-pub(crate) const RECIPE_DIAMOND_SWORD_ZH: &str = "钻石剑";
-/// Localized recipe name for wooden bow.
-pub(crate) const RECIPE_BOW_ZH: &str = "长弓";
-/// Localized recipe name for arrows.
-pub(crate) const RECIPE_ARROW_ZH: &str = "箭矢";
-/// Localized recipe name for leather helmet.
-pub(crate) const RECIPE_LEATHER_HELMET_ZH: &str = "皮革头盔";
-/// Localized recipe name for leather chestplate.
-pub(crate) const RECIPE_LEATHER_CHEST_ZH: &str = "皮革胸甲";
-/// Localized recipe name for leather leggings.
-pub(crate) const RECIPE_LEATHER_LEGS_ZH: &str = "皮革护腿";
-/// Localized recipe name for leather boots.
-pub(crate) const RECIPE_LEATHER_BOOTS_ZH: &str = "皮革靴子";
-/// Localized recipe name for iron helmet.
-pub(crate) const RECIPE_IRON_HELMET_ZH: &str = "铁头盔";
-/// Localized recipe name for iron chestplate.
-pub(crate) const RECIPE_IRON_CHEST_ZH: &str = "铁胸甲";
-/// Localized recipe name for iron leggings.
-pub(crate) const RECIPE_IRON_LEGS_ZH: &str = "铁护腿";
-/// Localized recipe name for iron boots.
-pub(crate) const RECIPE_IRON_BOOTS_ZH: &str = "铁靴子";
-/// Localized recipe name for diamond helmet.
-pub(crate) const RECIPE_DIAMOND_HELMET_ZH: &str = "钻石头盔";
-/// Localized recipe name for diamond chestplate.
-pub(crate) const RECIPE_DIAMOND_CHEST_ZH: &str = "钻石胸甲";
-/// Localized recipe name for diamond leggings.
-pub(crate) const RECIPE_DIAMOND_LEGS_ZH: &str = "钻石护腿";
-/// Localized recipe name for diamond boots.
-pub(crate) const RECIPE_DIAMOND_BOOTS_ZH: &str = "钻石靴子";
-/// Localized recipe name for empty iron bucket.
-pub(crate) const RECIPE_IRON_BUCKET_ZH: &str = "空铁桶";
-/// Localized recipe name for TNT explosive block.
-pub(crate) const RECIPE_TNT_ZH: &str = "TNT 炸药";
-/// Localized recipe name for bread loaf.
-pub(crate) const RECIPE_BREAD_ZH: &str = "面包";
-/// Localized recipe name for glowstone.
-pub(crate) const RECIPE_GLOWSTONE_ZH: &str = "萤石";
-/// Localized recipe name for glass block.
-pub(crate) const RECIPE_GLASS_ZH: &str = "玻璃";
-/// Master recipe book catalog spanning basics, stations, tools, combat, armor, and blocks.
+/// Localized category label for brewing alchemy items and golden consumables.
+pub(crate) const CAT_BREWING_ZH: &str = "炼药酿造";
+/// Localized category label for dimension portal relics and realm masonry.
+pub(crate) const CAT_DIMENSIONS_ZH: &str = "维度秘宝";
+
+/// Ordered catalog of all eight recipe book category tabs.
+pub(crate) const ALL_RECIPE_CATEGORIES: &[RecipeCategory] = &[
+    RecipeCategory::Basics,
+    RecipeCategory::Tools,
+    RecipeCategory::Combat,
+    RecipeCategory::Armor,
+    RecipeCategory::Blocks,
+    RecipeCategory::Stations,
+    RecipeCategory::Brewing,
+    RecipeCategory::Dimensions,
+];
+
+/// Localized enchantment display names.
+pub(crate) const ENCH_SHARPNESS_ZH: &str = "锋利";
+pub(crate) const ENCH_EFFICIENCY_ZH: &str = "效率";
+pub(crate) const ENCH_UNBREAKING_ZH: &str = "耐久";
+pub(crate) const ENCH_FORTUNE_ZH: &str = "时运";
+pub(crate) const ENCH_PROTECTION_ZH: &str = "保护";
+pub(crate) const ENCH_FEATHER_FALLING_ZH: &str = "摔落保护";
+pub(crate) const ENCH_FIRE_ASPECT_ZH: &str = "火焰附加";
+pub(crate) const ENCH_POWER_ZH: &str = "力量";
+pub(crate) const ENCH_LOOTING_ZH: &str = "抢夺";
+pub(crate) const ENCH_MENDING_ZH: &str = "经验修补";
+
+/// Localized status effect display names.
+pub(crate) const EFF_SWIFTNESS_ZH: &str = "迅捷";
+pub(crate) const EFF_STRENGTH_ZH: &str = "力量";
+pub(crate) const EFF_FIRE_RESISTANCE_ZH: &str = "抗火";
+pub(crate) const EFF_NIGHT_VISION_ZH: &str = "夜视";
+pub(crate) const EFF_REGENERATION_ZH: &str = "生命恢复";
+pub(crate) const EFF_SLOW_FALLING_ZH: &str = "缓降";
+pub(crate) const EFF_WATER_BREATHING_ZH: &str = "水下呼吸";
+pub(crate) const EFF_INVISIBILITY_ZH: &str = "隐身";
+pub(crate) const EFF_POISON_ZH: &str = "中毒";
+pub(crate) const EFF_WITHER_ZH: &str = "凋零";
+pub(crate) const EFF_LEVITATION_ZH: &str = "飘浮";
+pub(crate) const EFF_RESISTANCE_ZH: &str = "抗性提升";
+
+/// Applicable enchantment pool for melee swords.
+pub(crate) const ENCH_POOL_SWORD: &[EnchantmentKind] = &[
+    EnchantmentKind::Sharpness,
+    EnchantmentKind::FireAspect,
+    EnchantmentKind::Looting,
+    EnchantmentKind::Unbreaking,
+    EnchantmentKind::Mending,
+];
+/// Applicable enchantment pool for pickaxes and shovels.
+pub(crate) const ENCH_POOL_DIGGER: &[EnchantmentKind] = &[
+    EnchantmentKind::Efficiency,
+    EnchantmentKind::Fortune,
+    EnchantmentKind::Unbreaking,
+    EnchantmentKind::Mending,
+];
+/// Applicable enchantment pool for axes.
+pub(crate) const ENCH_POOL_AXE: &[EnchantmentKind] = &[
+    EnchantmentKind::Sharpness,
+    EnchantmentKind::Efficiency,
+    EnchantmentKind::Unbreaking,
+    EnchantmentKind::Mending,
+];
+/// Applicable enchantment pool for ranged bows and crossbows.
+pub(crate) const ENCH_POOL_BOW: &[EnchantmentKind] = &[
+    EnchantmentKind::Power,
+    EnchantmentKind::Unbreaking,
+    EnchantmentKind::Mending,
+];
+/// Applicable enchantment pool for tridents.
+pub(crate) const ENCH_POOL_TRIDENT: &[EnchantmentKind] = &[
+    EnchantmentKind::Sharpness,
+    EnchantmentKind::Looting,
+    EnchantmentKind::Unbreaking,
+    EnchantmentKind::Mending,
+];
+/// Applicable enchantment pool for boots.
+pub(crate) const ENCH_POOL_BOOTS: &[EnchantmentKind] = &[
+    EnchantmentKind::Protection,
+    EnchantmentKind::FeatherFalling,
+    EnchantmentKind::Unbreaking,
+    EnchantmentKind::Mending,
+];
+/// Applicable enchantment pool for helmets, chestplates, and leggings.
+pub(crate) const ENCH_POOL_ARMOR: &[EnchantmentKind] = &[
+    EnchantmentKind::Protection,
+    EnchantmentKind::Unbreaking,
+    EnchantmentKind::Mending,
+];
+/// Applicable enchantment pool for plain books transformed into Enchanted Books.
+pub(crate) const ENCH_POOL_BOOK: &[EnchantmentKind] = &[
+    EnchantmentKind::Sharpness,
+    EnchantmentKind::Efficiency,
+    EnchantmentKind::Unbreaking,
+    EnchantmentKind::Fortune,
+    EnchantmentKind::Protection,
+    EnchantmentKind::FeatherFalling,
+    EnchantmentKind::FireAspect,
+    EnchantmentKind::Power,
+    EnchantmentKind::Looting,
+    EnchantmentKind::Mending,
+];
+
+/// Master recipe book catalog spanning all eight categories across Overworld, Nether, Heaven, and End.
 pub(crate) const RECIPES: &[CraftRecipe] = &[
     CraftRecipe {
         id: 0,
-        name_zh: RECIPE_OAK_PLANKS_ZH,
+        name_zh: "橡木木板",
         category: RecipeCategory::Basics,
         requires_table: false,
         inputs: [
@@ -163,7 +229,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 1,
-        name_zh: RECIPE_BIRCH_PLANKS_ZH,
+        name_zh: "白桦木板",
         category: RecipeCategory::Basics,
         requires_table: false,
         inputs: [
@@ -177,7 +243,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 2,
-        name_zh: RECIPE_SPRUCE_PLANKS_ZH,
+        name_zh: "云杉木板",
         category: RecipeCategory::Basics,
         requires_table: false,
         inputs: [
@@ -191,7 +257,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 3,
-        name_zh: RECIPE_CHERRY_PLANKS_ZH,
+        name_zh: "樱花木板",
         category: RecipeCategory::Basics,
         requires_table: false,
         inputs: [
@@ -205,7 +271,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 4,
-        name_zh: RECIPE_STICKS_ZH,
+        name_zh: "木棍",
         category: RecipeCategory::Basics,
         requires_table: false,
         inputs: [
@@ -219,7 +285,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 5,
-        name_zh: RECIPE_CRAFTING_TABLE_ZH,
+        name_zh: "工作台",
         category: RecipeCategory::Stations,
         requires_table: false,
         inputs: [
@@ -233,7 +299,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 6,
-        name_zh: RECIPE_FURNACE_ZH,
+        name_zh: "熔炉",
         category: RecipeCategory::Stations,
         requires_table: true,
         inputs: [
@@ -247,7 +313,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 7,
-        name_zh: RECIPE_CHEST_ZH,
+        name_zh: "储物箱",
         category: RecipeCategory::Stations,
         requires_table: true,
         inputs: [
@@ -261,7 +327,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 8,
-        name_zh: RECIPE_BED_ZH,
+        name_zh: "床",
         category: RecipeCategory::Stations,
         requires_table: true,
         inputs: [
@@ -275,7 +341,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 9,
-        name_zh: RECIPE_TORCH_ZH,
+        name_zh: "火把",
         category: RecipeCategory::Basics,
         requires_table: false,
         inputs: [(HotbarItem::Coal, 1), (HotbarItem::Stick, 1), EMPTY_INPUT],
@@ -285,7 +351,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 10,
-        name_zh: RECIPE_LANTERN_ZH,
+        name_zh: "灯笼",
         category: RecipeCategory::Blocks,
         requires_table: true,
         inputs: [
@@ -299,7 +365,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 11,
-        name_zh: RECIPE_TUFF_BRICKS_ZH,
+        name_zh: "凝灰岩砖",
         category: RecipeCategory::Blocks,
         requires_table: false,
         inputs: [
@@ -313,7 +379,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 12,
-        name_zh: RECIPE_SANDSTONE_ZH,
+        name_zh: "砂岩",
         category: RecipeCategory::Blocks,
         requires_table: false,
         inputs: [
@@ -327,7 +393,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 13,
-        name_zh: RECIPE_WOOD_PICKAXE_ZH,
+        name_zh: "木镐",
         category: RecipeCategory::Tools,
         requires_table: true,
         inputs: [
@@ -341,7 +407,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 14,
-        name_zh: RECIPE_WOOD_AXE_ZH,
+        name_zh: "木斧",
         category: RecipeCategory::Tools,
         requires_table: true,
         inputs: [
@@ -355,7 +421,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 15,
-        name_zh: RECIPE_WOOD_SHOVEL_ZH,
+        name_zh: "木铲",
         category: RecipeCategory::Tools,
         requires_table: true,
         inputs: [
@@ -369,7 +435,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 16,
-        name_zh: RECIPE_WOOD_SWORD_ZH,
+        name_zh: "木剑",
         category: RecipeCategory::Combat,
         requires_table: true,
         inputs: [
@@ -383,7 +449,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 17,
-        name_zh: RECIPE_STONE_PICKAXE_ZH,
+        name_zh: "石镐",
         category: RecipeCategory::Tools,
         requires_table: true,
         inputs: [
@@ -397,7 +463,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 18,
-        name_zh: RECIPE_STONE_AXE_ZH,
+        name_zh: "石斧",
         category: RecipeCategory::Tools,
         requires_table: true,
         inputs: [
@@ -411,7 +477,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 19,
-        name_zh: RECIPE_STONE_SHOVEL_ZH,
+        name_zh: "石铲",
         category: RecipeCategory::Tools,
         requires_table: true,
         inputs: [
@@ -425,7 +491,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 20,
-        name_zh: RECIPE_STONE_SWORD_ZH,
+        name_zh: "石剑",
         category: RecipeCategory::Combat,
         requires_table: true,
         inputs: [
@@ -439,7 +505,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 21,
-        name_zh: RECIPE_IRON_PICKAXE_ZH,
+        name_zh: "铁镐",
         category: RecipeCategory::Tools,
         requires_table: true,
         inputs: [
@@ -453,7 +519,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 22,
-        name_zh: RECIPE_IRON_AXE_ZH,
+        name_zh: "铁斧",
         category: RecipeCategory::Tools,
         requires_table: true,
         inputs: [
@@ -467,7 +533,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 23,
-        name_zh: RECIPE_IRON_SHOVEL_ZH,
+        name_zh: "铁铲",
         category: RecipeCategory::Tools,
         requires_table: true,
         inputs: [
@@ -481,7 +547,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 24,
-        name_zh: RECIPE_IRON_SWORD_ZH,
+        name_zh: "铁剑",
         category: RecipeCategory::Combat,
         requires_table: true,
         inputs: [
@@ -495,7 +561,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 25,
-        name_zh: RECIPE_DIAMOND_PICKAXE_ZH,
+        name_zh: "钻石镐",
         category: RecipeCategory::Tools,
         requires_table: true,
         inputs: [
@@ -509,7 +575,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 26,
-        name_zh: RECIPE_DIAMOND_AXE_ZH,
+        name_zh: "钻石斧",
         category: RecipeCategory::Tools,
         requires_table: true,
         inputs: [
@@ -523,7 +589,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 27,
-        name_zh: RECIPE_DIAMOND_SHOVEL_ZH,
+        name_zh: "钻石铲",
         category: RecipeCategory::Tools,
         requires_table: true,
         inputs: [
@@ -537,7 +603,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 28,
-        name_zh: RECIPE_DIAMOND_SWORD_ZH,
+        name_zh: "钻石剑",
         category: RecipeCategory::Combat,
         requires_table: true,
         inputs: [
@@ -551,7 +617,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 29,
-        name_zh: RECIPE_BOW_ZH,
+        name_zh: "长弓",
         category: RecipeCategory::Combat,
         requires_table: true,
         inputs: [
@@ -565,7 +631,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 30,
-        name_zh: RECIPE_ARROW_ZH,
+        name_zh: "箭矢",
         category: RecipeCategory::Combat,
         requires_table: false,
         inputs: [(HotbarItem::Flint, 1), (HotbarItem::Stick, 1), EMPTY_INPUT],
@@ -575,7 +641,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 31,
-        name_zh: RECIPE_LEATHER_HELMET_ZH,
+        name_zh: "皮革头盔",
         category: RecipeCategory::Armor,
         requires_table: true,
         inputs: [(HotbarItem::Leather, 5), EMPTY_INPUT, EMPTY_INPUT],
@@ -585,7 +651,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 32,
-        name_zh: RECIPE_LEATHER_CHEST_ZH,
+        name_zh: "皮革胸甲",
         category: RecipeCategory::Armor,
         requires_table: true,
         inputs: [(HotbarItem::Leather, 8), EMPTY_INPUT, EMPTY_INPUT],
@@ -595,7 +661,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 33,
-        name_zh: RECIPE_LEATHER_LEGS_ZH,
+        name_zh: "皮革护腿",
         category: RecipeCategory::Armor,
         requires_table: true,
         inputs: [(HotbarItem::Leather, 7), EMPTY_INPUT, EMPTY_INPUT],
@@ -605,7 +671,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 34,
-        name_zh: RECIPE_LEATHER_BOOTS_ZH,
+        name_zh: "皮革靴子",
         category: RecipeCategory::Armor,
         requires_table: true,
         inputs: [(HotbarItem::Leather, 4), EMPTY_INPUT, EMPTY_INPUT],
@@ -615,7 +681,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 35,
-        name_zh: RECIPE_IRON_HELMET_ZH,
+        name_zh: "铁头盔",
         category: RecipeCategory::Armor,
         requires_table: true,
         inputs: [(HotbarItem::IronIngot, 5), EMPTY_INPUT, EMPTY_INPUT],
@@ -625,7 +691,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 36,
-        name_zh: RECIPE_IRON_CHEST_ZH,
+        name_zh: "铁胸甲",
         category: RecipeCategory::Armor,
         requires_table: true,
         inputs: [(HotbarItem::IronIngot, 8), EMPTY_INPUT, EMPTY_INPUT],
@@ -635,7 +701,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 37,
-        name_zh: RECIPE_IRON_LEGS_ZH,
+        name_zh: "铁护腿",
         category: RecipeCategory::Armor,
         requires_table: true,
         inputs: [(HotbarItem::IronIngot, 7), EMPTY_INPUT, EMPTY_INPUT],
@@ -645,7 +711,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 38,
-        name_zh: RECIPE_IRON_BOOTS_ZH,
+        name_zh: "铁靴子",
         category: RecipeCategory::Armor,
         requires_table: true,
         inputs: [(HotbarItem::IronIngot, 4), EMPTY_INPUT, EMPTY_INPUT],
@@ -655,7 +721,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 39,
-        name_zh: RECIPE_DIAMOND_HELMET_ZH,
+        name_zh: "钻石头盔",
         category: RecipeCategory::Armor,
         requires_table: true,
         inputs: [(HotbarItem::Diamond, 5), EMPTY_INPUT, EMPTY_INPUT],
@@ -665,7 +731,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 40,
-        name_zh: RECIPE_DIAMOND_CHEST_ZH,
+        name_zh: "钻石胸甲",
         category: RecipeCategory::Armor,
         requires_table: true,
         inputs: [(HotbarItem::Diamond, 8), EMPTY_INPUT, EMPTY_INPUT],
@@ -675,7 +741,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 41,
-        name_zh: RECIPE_DIAMOND_LEGS_ZH,
+        name_zh: "钻石护腿",
         category: RecipeCategory::Armor,
         requires_table: true,
         inputs: [(HotbarItem::Diamond, 7), EMPTY_INPUT, EMPTY_INPUT],
@@ -685,7 +751,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 42,
-        name_zh: RECIPE_DIAMOND_BOOTS_ZH,
+        name_zh: "钻石靴子",
         category: RecipeCategory::Armor,
         requires_table: true,
         inputs: [(HotbarItem::Diamond, 4), EMPTY_INPUT, EMPTY_INPUT],
@@ -695,7 +761,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 43,
-        name_zh: RECIPE_IRON_BUCKET_ZH,
+        name_zh: "空铁桶",
         category: RecipeCategory::Tools,
         requires_table: true,
         inputs: [(HotbarItem::IronIngot, 3), EMPTY_INPUT, EMPTY_INPUT],
@@ -705,7 +771,7 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 44,
-        name_zh: RECIPE_TNT_ZH,
+        name_zh: "TNT 炸药",
         category: RecipeCategory::Blocks,
         requires_table: true,
         inputs: [
@@ -719,31 +785,27 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
     },
     CraftRecipe {
         id: 45,
-        name_zh: RECIPE_BREAD_ZH,
+        name_zh: "面包",
         category: RecipeCategory::Basics,
-        requires_table: false,
-        inputs: [(HotbarItem::Apple, 2), EMPTY_INPUT, EMPTY_INPUT],
+        requires_table: true,
+        inputs: [(HotbarItem::Wheat, 3), EMPTY_INPUT, EMPTY_INPUT],
         input_count: 1,
         output_item: HotbarItem::Bread,
         output_count: 1,
     },
     CraftRecipe {
         id: 46,
-        name_zh: RECIPE_GLOWSTONE_ZH,
+        name_zh: "萤石",
         category: RecipeCategory::Blocks,
-        requires_table: true,
-        inputs: [
-            (HotbarItem::GoldIngot, 1),
-            (HotbarItem::Block(BlockId::Torch), 2),
-            EMPTY_INPUT,
-        ],
-        input_count: 2,
+        requires_table: false,
+        inputs: [(HotbarItem::GlowstoneDust, 4), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
         output_item: HotbarItem::Block(BlockId::Glowstone),
-        output_count: 2,
+        output_count: 1,
     },
     CraftRecipe {
         id: 47,
-        name_zh: RECIPE_GLASS_ZH,
+        name_zh: "玻璃",
         category: RecipeCategory::Blocks,
         requires_table: true,
         inputs: [
@@ -754,5 +816,1561 @@ pub(crate) const RECIPES: &[CraftRecipe] = &[
         input_count: 2,
         output_item: HotbarItem::Block(BlockId::Glass),
         output_count: 2,
+    },
+    CraftRecipe {
+        id: 48,
+        name_zh: "金镐",
+        category: RecipeCategory::Tools,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::GoldIngot, 3),
+            (HotbarItem::Stick, 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::GoldPickaxe,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 49,
+        name_zh: "金斧",
+        category: RecipeCategory::Tools,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::GoldIngot, 3),
+            (HotbarItem::Stick, 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::GoldAxe,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 50,
+        name_zh: "金铲",
+        category: RecipeCategory::Tools,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::GoldIngot, 1),
+            (HotbarItem::Stick, 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::GoldShovel,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 51,
+        name_zh: "金剑",
+        category: RecipeCategory::Combat,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::GoldIngot, 2),
+            (HotbarItem::Stick, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::GoldSword,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 52,
+        name_zh: "金头盔",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [(HotbarItem::GoldIngot, 5), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::GoldHelmet,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 53,
+        name_zh: "金胸甲",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [(HotbarItem::GoldIngot, 8), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::GoldChestplate,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 54,
+        name_zh: "金护腿",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [(HotbarItem::GoldIngot, 7), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::GoldLeggings,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 55,
+        name_zh: "金靴子",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [(HotbarItem::GoldIngot, 4), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::GoldBoots,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 56,
+        name_zh: "紫晶镐",
+        category: RecipeCategory::Tools,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::ZaniteGem, 3),
+            (HotbarItem::Stick, 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::ZanitePickaxe,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 57,
+        name_zh: "紫晶斧",
+        category: RecipeCategory::Tools,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::ZaniteGem, 3),
+            (HotbarItem::Stick, 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::ZaniteAxe,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 58,
+        name_zh: "紫晶铲",
+        category: RecipeCategory::Tools,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::ZaniteGem, 1),
+            (HotbarItem::Stick, 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::ZaniteShovel,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 59,
+        name_zh: "紫晶剑",
+        category: RecipeCategory::Combat,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::ZaniteGem, 2),
+            (HotbarItem::Stick, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::ZaniteSword,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 60,
+        name_zh: "紫晶头盔",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [(HotbarItem::ZaniteGem, 5), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::ZaniteHelmet,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 61,
+        name_zh: "紫晶胸甲",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [(HotbarItem::ZaniteGem, 8), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::ZaniteChestplate,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 62,
+        name_zh: "紫晶护腿",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [(HotbarItem::ZaniteGem, 7), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::ZaniteLeggings,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 63,
+        name_zh: "紫晶靴子",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [(HotbarItem::ZaniteGem, 4), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::ZaniteBoots,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 64,
+        name_zh: "重力圣镐",
+        category: RecipeCategory::Tools,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::GravititeIngot, 3),
+            (HotbarItem::Stick, 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::GravititePickaxe,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 65,
+        name_zh: "重力圣斧",
+        category: RecipeCategory::Tools,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::GravititeIngot, 3),
+            (HotbarItem::Stick, 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::GravititeAxe,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 66,
+        name_zh: "重力圣铲",
+        category: RecipeCategory::Tools,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::GravititeIngot, 1),
+            (HotbarItem::Stick, 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::GravititeShovel,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 67,
+        name_zh: "重力圣剑",
+        category: RecipeCategory::Combat,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::GravititeIngot, 2),
+            (HotbarItem::Stick, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::GravititeSword,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 68,
+        name_zh: "重力圣盔",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [(HotbarItem::GravititeIngot, 5), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::GravititeHelmet,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 69,
+        name_zh: "重力圣甲",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [(HotbarItem::GravititeIngot, 8), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::GravititeChestplate,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 70,
+        name_zh: "重力护腿",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [(HotbarItem::GravititeIngot, 7), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::GravititeLeggings,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 71,
+        name_zh: "重力圣靴",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [(HotbarItem::GravititeIngot, 4), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::GravititeBoots,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 72,
+        name_zh: "下界合金锭",
+        category: RecipeCategory::Dimensions,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::NetheriteScrap, 4),
+            (HotbarItem::GoldIngot, 4),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::NetheriteIngot,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 73,
+        name_zh: "下界合金镐",
+        category: RecipeCategory::Tools,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::DiamondPickaxe, 1),
+            (HotbarItem::NetheriteIngot, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::NetheritePickaxe,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 74,
+        name_zh: "下界合金斧",
+        category: RecipeCategory::Tools,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::DiamondAxe, 1),
+            (HotbarItem::NetheriteIngot, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::NetheriteAxe,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 75,
+        name_zh: "下界合金铲",
+        category: RecipeCategory::Tools,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::DiamondShovel, 1),
+            (HotbarItem::NetheriteIngot, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::NetheriteShovel,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 76,
+        name_zh: "下界合金剑",
+        category: RecipeCategory::Combat,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::DiamondSword, 1),
+            (HotbarItem::NetheriteIngot, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::NetheriteSword,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 77,
+        name_zh: "下界合金头盔",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::DiamondHelmet, 1),
+            (HotbarItem::NetheriteIngot, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::NetheriteHelmet,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 78,
+        name_zh: "下界合金胸甲",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::DiamondChestplate, 1),
+            (HotbarItem::NetheriteIngot, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::NetheriteChestplate,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 79,
+        name_zh: "下界合金护腿",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::DiamondLeggings, 1),
+            (HotbarItem::NetheriteIngot, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::NetheriteLeggings,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 80,
+        name_zh: "下界合金靴子",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::DiamondBoots, 1),
+            (HotbarItem::NetheriteIngot, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::NetheriteBoots,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 81,
+        name_zh: "弩",
+        category: RecipeCategory::Combat,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Stick, 3),
+            (HotbarItem::StringItem, 2),
+            (HotbarItem::IronIngot, 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::Crossbow,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 82,
+        name_zh: "三叉戟",
+        category: RecipeCategory::Combat,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::PrismarineShard, 3),
+            (HotbarItem::Diamond, 2),
+            (HotbarItem::BlazeRod, 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::Trident,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 83,
+        name_zh: "盾牌",
+        category: RecipeCategory::Combat,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::OakPlanks), 6),
+            (HotbarItem::IronIngot, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Shield,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 84,
+        name_zh: "鞘翅",
+        category: RecipeCategory::Armor,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::PhantomMembrane, 4),
+            (HotbarItem::DragonBreath, 1),
+            (HotbarItem::GravititeIngot, 2),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::Elytra,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 85,
+        name_zh: "打火石",
+        category: RecipeCategory::Tools,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::IronIngot, 1),
+            (HotbarItem::Flint, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::FlintAndSteel,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 86,
+        name_zh: "末影之眼",
+        category: RecipeCategory::Dimensions,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::EnderPearl, 1),
+            (HotbarItem::BlazePowder, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::EyeOfEnder,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 87,
+        name_zh: "火焰弹",
+        category: RecipeCategory::Combat,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::BlazePowder, 1),
+            (HotbarItem::Coal, 1),
+            (HotbarItem::Gunpowder, 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::FireCharge,
+        output_count: 3,
+    },
+    CraftRecipe {
+        id: 88,
+        name_zh: "指南针",
+        category: RecipeCategory::Tools,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::IronIngot, 4),
+            (HotbarItem::Redstone, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Compass,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 89,
+        name_zh: "时钟",
+        category: RecipeCategory::Tools,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::GoldIngot, 4),
+            (HotbarItem::Redstone, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Clock,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 90,
+        name_zh: "风弹",
+        category: RecipeCategory::Combat,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::Feather, 1),
+            (HotbarItem::Gunpowder, 1),
+            (HotbarItem::Redstone, 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::WindCharge,
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 91,
+        name_zh: "羽箭束",
+        category: RecipeCategory::Combat,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Flint, 1),
+            (HotbarItem::Stick, 1),
+            (HotbarItem::Feather, 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::Arrow,
+        output_count: 8,
+    },
+    CraftRecipe {
+        id: 92,
+        name_zh: "不死图腾",
+        category: RecipeCategory::Combat,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::GoldIngot, 4),
+            (HotbarItem::Emerald, 2),
+            (HotbarItem::SunRelic, 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::TotemOfUndying,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 93,
+        name_zh: "玻璃瓶",
+        category: RecipeCategory::Brewing,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::Glass), 3),
+            EMPTY_INPUT,
+            EMPTY_INPUT,
+        ],
+        input_count: 1,
+        output_item: HotbarItem::GlassBottle,
+        output_count: 3,
+    },
+    CraftRecipe {
+        id: 94,
+        name_zh: "水瓶",
+        category: RecipeCategory::Brewing,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::GlassBottle, 3),
+            (HotbarItem::WaterBucket, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::WaterBottle,
+        output_count: 3,
+    },
+    CraftRecipe {
+        id: 95,
+        name_zh: "冰融水瓶",
+        category: RecipeCategory::Brewing,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::GlassBottle, 1),
+            (HotbarItem::Block(BlockId::Ice), 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::WaterBottle,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 96,
+        name_zh: "烈焰粉",
+        category: RecipeCategory::Brewing,
+        requires_table: false,
+        inputs: [(HotbarItem::BlazeRod, 1), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::BlazePowder,
+        output_count: 2,
+    },
+    CraftRecipe {
+        id: 97,
+        name_zh: "岩浆膏",
+        category: RecipeCategory::Brewing,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::BlazePowder, 1),
+            (HotbarItem::Slimeball, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::MagmaCream,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 98,
+        name_zh: "发酵蛛眼",
+        category: RecipeCategory::Brewing,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::SpiderEye, 1),
+            (HotbarItem::Sugar, 1),
+            (HotbarItem::Redstone, 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::FermentedSpiderEye,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 99,
+        name_zh: "金苹果",
+        category: RecipeCategory::Brewing,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::GoldIngot, 8),
+            (HotbarItem::Apple, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::GoldenApple,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 100,
+        name_zh: "附魔金苹果",
+        category: RecipeCategory::Brewing,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::GoldIngot, 7),
+            (HotbarItem::GoldenApple, 1),
+            (HotbarItem::Diamond, 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::EnchantedGoldenApple,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 101,
+        name_zh: "金胡萝卜",
+        category: RecipeCategory::Brewing,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::GoldIngot, 4),
+            (HotbarItem::Carrot, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::GoldenCarrot,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 102,
+        name_zh: "闪烁的西瓜片",
+        category: RecipeCategory::Brewing,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::GoldIngot, 4),
+            (HotbarItem::MelonSlice, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::GlisteringMelon,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 103,
+        name_zh: "萤石粉",
+        category: RecipeCategory::Brewing,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::Block(BlockId::Glowstone), 1),
+            EMPTY_INPUT,
+            EMPTY_INPUT,
+        ],
+        input_count: 1,
+        output_item: HotbarItem::GlowstoneDust,
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 104,
+        name_zh: "白糖",
+        category: RecipeCategory::Brewing,
+        requires_table: false,
+        inputs: [(HotbarItem::MelonSlice, 1), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::Sugar,
+        output_count: 2,
+    },
+    CraftRecipe {
+        id: 105,
+        name_zh: "蜂糖",
+        category: RecipeCategory::Brewing,
+        requires_table: false,
+        inputs: [(HotbarItem::Honeycomb, 1), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::Sugar,
+        output_count: 3,
+    },
+    CraftRecipe {
+        id: 106,
+        name_zh: "纸张",
+        category: RecipeCategory::Basics,
+        requires_table: false,
+        inputs: [(HotbarItem::Wheat, 2), (HotbarItem::Sugar, 1), EMPTY_INPUT],
+        input_count: 2,
+        output_item: HotbarItem::Paper,
+        output_count: 3,
+    },
+    CraftRecipe {
+        id: 107,
+        name_zh: "书本",
+        category: RecipeCategory::Basics,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::Paper, 3),
+            (HotbarItem::Leather, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Book,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 108,
+        name_zh: "蛋糕",
+        category: RecipeCategory::Basics,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Wheat, 3),
+            (HotbarItem::Sugar, 2),
+            (HotbarItem::Apple, 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::Cake,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 109,
+        name_zh: "蘑菇煲",
+        category: RecipeCategory::Basics,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::Block(BlockId::OakPlanks), 2),
+            (HotbarItem::Block(BlockId::Poppy), 1),
+            (HotbarItem::Block(BlockId::Dandelion), 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::MushroomStew,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 110,
+        name_zh: "木炭火把",
+        category: RecipeCategory::Basics,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::Charcoal, 1),
+            (HotbarItem::Stick, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::Torch),
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 111,
+        name_zh: "圣火火把",
+        category: RecipeCategory::Basics,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::AmbrosiumShard, 1),
+            (HotbarItem::Stick, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::Torch),
+        output_count: 6,
+    },
+    CraftRecipe {
+        id: 112,
+        name_zh: "纺线",
+        category: RecipeCategory::Basics,
+        requires_table: false,
+        inputs: [(HotbarItem::Wool, 1), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::StringItem,
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 113,
+        name_zh: "羊毛",
+        category: RecipeCategory::Basics,
+        requires_table: false,
+        inputs: [(HotbarItem::StringItem, 4), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::Wool,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 114,
+        name_zh: "天根木板",
+        category: RecipeCategory::Basics,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::Block(BlockId::SkyrootLog), 1),
+            EMPTY_INPUT,
+            EMPTY_INPUT,
+        ],
+        input_count: 1,
+        output_item: HotbarItem::Block(BlockId::OakPlanks),
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 115,
+        name_zh: "高炉",
+        category: RecipeCategory::Stations,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::IronIngot, 5),
+            (HotbarItem::Block(BlockId::Furnace), 1),
+            (HotbarItem::Block(BlockId::Stone), 3),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::Block(BlockId::BlastFurnace),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 116,
+        name_zh: "烟熏炉",
+        category: RecipeCategory::Stations,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::OakLog), 4),
+            (HotbarItem::Block(BlockId::Furnace), 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::Smoker),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 117,
+        name_zh: "末影箱",
+        category: RecipeCategory::Stations,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::Obsidian), 8),
+            (HotbarItem::EyeOfEnder, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::EnderChest),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 118,
+        name_zh: "潜影盒",
+        category: RecipeCategory::Stations,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::ShulkerShell, 2),
+            (HotbarItem::Block(BlockId::Chest), 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::ShulkerBox),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 119,
+        name_zh: "附魔台",
+        category: RecipeCategory::Stations,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Book, 1),
+            (HotbarItem::Diamond, 2),
+            (HotbarItem::Block(BlockId::Obsidian), 4),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::Block(BlockId::EnchantingTable),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 120,
+        name_zh: "酿造台",
+        category: RecipeCategory::Stations,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::BlazeRod, 1),
+            (HotbarItem::Block(BlockId::Cobblestone), 3),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::BrewingStand),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 121,
+        name_zh: "铁砧",
+        category: RecipeCategory::Stations,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::IronIngot, 7),
+            (HotbarItem::Block(BlockId::Stone), 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::Anvil),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 122,
+        name_zh: "锻造台",
+        category: RecipeCategory::Stations,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::IronIngot, 2),
+            (HotbarItem::Block(BlockId::OakPlanks), 4),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::SmithingTable),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 123,
+        name_zh: "切石机",
+        category: RecipeCategory::Stations,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::IronIngot, 1),
+            (HotbarItem::Block(BlockId::Stone), 3),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::Stonecutter),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 124,
+        name_zh: "信标",
+        category: RecipeCategory::Stations,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::Glass), 5),
+            (HotbarItem::NetherStar, 1),
+            (HotbarItem::Block(BlockId::Obsidian), 3),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::Block(BlockId::Beacon),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 125,
+        name_zh: "书架",
+        category: RecipeCategory::Blocks,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::OakPlanks), 6),
+            (HotbarItem::Book, 3),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::Bookshelf),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 126,
+        name_zh: "营火",
+        category: RecipeCategory::Blocks,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::OakLog), 3),
+            (HotbarItem::Stick, 3),
+            (HotbarItem::Coal, 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::Block(BlockId::Campfire),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 127,
+        name_zh: "灵魂火把",
+        category: RecipeCategory::Blocks,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Coal, 1),
+            (HotbarItem::Stick, 1),
+            (HotbarItem::Block(BlockId::SoulSand), 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::Block(BlockId::SoulTorch),
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 128,
+        name_zh: "红石块",
+        category: RecipeCategory::Blocks,
+        requires_table: true,
+        inputs: [(HotbarItem::Redstone, 9), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::Block(BlockId::RedstoneBlock),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 129,
+        name_zh: "分解红石粉",
+        category: RecipeCategory::Blocks,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::Block(BlockId::RedstoneBlock), 1),
+            EMPTY_INPUT,
+            EMPTY_INPUT,
+        ],
+        input_count: 1,
+        output_item: HotbarItem::Redstone,
+        output_count: 9,
+    },
+    CraftRecipe {
+        id: 130,
+        name_zh: "活塞",
+        category: RecipeCategory::Blocks,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::OakPlanks), 3),
+            (HotbarItem::Block(BlockId::Cobblestone), 4),
+            (HotbarItem::Redstone, 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::Block(BlockId::Piston),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 131,
+        name_zh: "铁轨",
+        category: RecipeCategory::Blocks,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::IronIngot, 6),
+            (HotbarItem::Stick, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::Rail),
+        output_count: 16,
+    },
+    CraftRecipe {
+        id: 132,
+        name_zh: "精铁灯笼",
+        category: RecipeCategory::Blocks,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::IronIngot, 4),
+            (HotbarItem::Block(BlockId::Torch), 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::Lantern),
+        output_count: 2,
+    },
+    CraftRecipe {
+        id: 133,
+        name_zh: "红砖块",
+        category: RecipeCategory::Blocks,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::Block(BlockId::Clay), 4),
+            EMPTY_INPUT,
+            EMPTY_INPUT,
+        ],
+        input_count: 1,
+        output_item: HotbarItem::Block(BlockId::Brick),
+        output_count: 2,
+    },
+    CraftRecipe {
+        id: 134,
+        name_zh: "铜块",
+        category: RecipeCategory::Blocks,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::IronIngot, 2),
+            (HotbarItem::Redstone, 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::CopperBlock),
+        output_count: 2,
+    },
+    CraftRecipe {
+        id: 135,
+        name_zh: "深板岩",
+        category: RecipeCategory::Blocks,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::Cobblestone), 4),
+            (HotbarItem::Coal, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::Deepslate),
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 136,
+        name_zh: "紫水晶块",
+        category: RecipeCategory::Blocks,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::LapisLazuli, 4),
+            (HotbarItem::Block(BlockId::Glass), 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::Amethyst),
+        output_count: 2,
+    },
+    CraftRecipe {
+        id: 137,
+        name_zh: "苔藓块",
+        category: RecipeCategory::Blocks,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::Block(BlockId::Dirt), 2),
+            (HotbarItem::Block(BlockId::OakLeaves), 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::MossBlock),
+        output_count: 2,
+    },
+    CraftRecipe {
+        id: 138,
+        name_zh: "末地水晶",
+        category: RecipeCategory::Dimensions,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::Glass), 7),
+            (HotbarItem::EyeOfEnder, 1),
+            (HotbarItem::GhastTear, 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::Block(BlockId::EndCrystal),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 139,
+        name_zh: "末地烛",
+        category: RecipeCategory::Dimensions,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::BlazeRod, 1),
+            (HotbarItem::PoppedChorusFruit, 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::EndRod),
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 140,
+        name_zh: "下界砖块",
+        category: RecipeCategory::Dimensions,
+        requires_table: false,
+        inputs: [(HotbarItem::NetherBrickItem, 4), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::Block(BlockId::NetherBricks),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 141,
+        name_zh: "紫珀块",
+        category: RecipeCategory::Dimensions,
+        requires_table: false,
+        inputs: [(HotbarItem::PoppedChorusFruit, 4), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::Block(BlockId::PurpurBlock),
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 142,
+        name_zh: "末地石砖",
+        category: RecipeCategory::Dimensions,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::Block(BlockId::EndStone), 4),
+            EMPTY_INPUT,
+            EMPTY_INPUT,
+        ],
+        input_count: 1,
+        output_item: HotbarItem::Block(BlockId::EndStoneBricks),
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 143,
+        name_zh: "圣石砖",
+        category: RecipeCategory::Dimensions,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::Block(BlockId::Holystone), 4),
+            EMPTY_INPUT,
+            EMPTY_INPUT,
+        ],
+        input_count: 1,
+        output_item: HotbarItem::Block(BlockId::HolystoneBricks),
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 144,
+        name_zh: "金橡木板",
+        category: RecipeCategory::Dimensions,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::Block(BlockId::GoldenOakLog), 1),
+            EMPTY_INPUT,
+            EMPTY_INPUT,
+        ],
+        input_count: 1,
+        output_item: HotbarItem::Block(BlockId::GoldenOakPlanks),
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 145,
+        name_zh: "天境大理石",
+        category: RecipeCategory::Dimensions,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::Holystone), 4),
+            (HotbarItem::NetherQuartz, 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::AetherMarble),
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 146,
+        name_zh: "太阳神石",
+        category: RecipeCategory::Dimensions,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::Glowstone), 4),
+            (HotbarItem::GoldIngot, 2),
+            (HotbarItem::AmbrosiumShard, 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::Block(BlockId::Sunstone),
+        output_count: 2,
+    },
+    CraftRecipe {
+        id: 147,
+        name_zh: "锻造黑曜石",
+        category: RecipeCategory::Dimensions,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::Blackstone), 4),
+            (HotbarItem::Block(BlockId::MagmaBlock), 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::Obsidian),
+        output_count: 2,
+    },
+    CraftRecipe {
+        id: 148,
+        name_zh: "岩浆块",
+        category: RecipeCategory::Dimensions,
+        requires_table: false,
+        inputs: [(HotbarItem::MagmaCream, 4), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::Block(BlockId::MagmaBlock),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 149,
+        name_zh: "下界疣块",
+        category: RecipeCategory::Dimensions,
+        requires_table: false,
+        inputs: [(HotbarItem::NetherWart, 4), EMPTY_INPUT, EMPTY_INPUT],
+        input_count: 1,
+        output_item: HotbarItem::Block(BlockId::NetherWartBlock),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 150,
+        name_zh: "蓝天云块",
+        category: RecipeCategory::Dimensions,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::Snow), 4),
+            (HotbarItem::AmbrosiumShard, 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::BlueAercloud),
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 151,
+        name_zh: "金天云块",
+        category: RecipeCategory::Dimensions,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::BlueAercloud), 4),
+            (HotbarItem::GoldIngot, 2),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::Block(BlockId::GoldAercloud),
+        output_count: 4,
+    },
+    CraftRecipe {
+        id: 152,
+        name_zh: "末地传送门框",
+        category: RecipeCategory::Dimensions,
+        requires_table: true,
+        inputs: [
+            (HotbarItem::Block(BlockId::EndStone), 4),
+            (HotbarItem::Block(BlockId::Obsidian), 2),
+            (HotbarItem::EyeOfEnder, 1),
+        ],
+        input_count: 3,
+        output_item: HotbarItem::Block(BlockId::EndPortalFrame),
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 153,
+        name_zh: "熔冰取水桶",
+        category: RecipeCategory::Tools,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::EmptyBucket, 1),
+            (HotbarItem::Block(BlockId::Ice), 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::WaterBucket,
+        output_count: 1,
+    },
+    CraftRecipe {
+        id: 154,
+        name_zh: "熔岩装桶",
+        category: RecipeCategory::Tools,
+        requires_table: false,
+        inputs: [
+            (HotbarItem::EmptyBucket, 1),
+            (HotbarItem::Block(BlockId::MagmaBlock), 1),
+            EMPTY_INPUT,
+        ],
+        input_count: 2,
+        output_item: HotbarItem::LavaBucket,
+        output_count: 1,
+    },
+];
+
+/// Complete 16-entry Villager Emerald trading catalog spanning currency exchange, supplies, enchanted gear, and books.
+pub(crate) const VILLAGER_TRADES: &[VillagerTrade] = &[
+    VillagerTrade {
+        cost_item: HotbarItem::Coal,
+        cost_count: 20,
+        reward_item: HotbarItem::Emerald,
+        reward_count: 1,
+        reward_enchant: None,
+        label_zh: "煤炭换绿宝石",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::Wheat,
+        cost_count: 16,
+        reward_item: HotbarItem::Emerald,
+        reward_count: 1,
+        reward_enchant: None,
+        label_zh: "小麦换绿宝石",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::IronIngot,
+        cost_count: 4,
+        reward_item: HotbarItem::Emerald,
+        reward_count: 1,
+        reward_enchant: None,
+        label_zh: "铁锭换绿宝石",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::Emerald,
+        cost_count: 1,
+        reward_item: HotbarItem::Bread,
+        reward_count: 6,
+        reward_enchant: None,
+        label_zh: "新鲜面包 x6",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::Emerald,
+        cost_count: 1,
+        reward_item: HotbarItem::CookedSteak,
+        reward_count: 4,
+        reward_enchant: None,
+        label_zh: "炙烤牛排 x4",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::Emerald,
+        cost_count: 2,
+        reward_item: HotbarItem::Arrow,
+        reward_count: 16,
+        reward_enchant: None,
+        label_zh: "精制箭矢 x16",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::Emerald,
+        cost_count: 3,
+        reward_item: HotbarItem::LapisLazuli,
+        reward_count: 4,
+        reward_enchant: None,
+        label_zh: "青金石 x4",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::Emerald,
+        cost_count: 4,
+        reward_item: HotbarItem::GoldenApple,
+        reward_count: 1,
+        reward_enchant: None,
+        label_zh: "金苹果",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::Emerald,
+        cost_count: 5,
+        reward_item: HotbarItem::EnderPearl,
+        reward_count: 2,
+        reward_enchant: None,
+        label_zh: "末影珍珠 x2",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::Emerald,
+        cost_count: 6,
+        reward_item: HotbarItem::DiamondPickaxe,
+        reward_count: 1,
+        reward_enchant: Some(EnchantEntry {
+            kind: EnchantmentKind::Efficiency,
+            level: 2,
+        }),
+        label_zh: "效率 II 钻石镐",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::Emerald,
+        cost_count: 7,
+        reward_item: HotbarItem::DiamondSword,
+        reward_count: 1,
+        reward_enchant: Some(EnchantEntry {
+            kind: EnchantmentKind::Sharpness,
+            level: 2,
+        }),
+        label_zh: "锋利 II 钻石剑",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::Emerald,
+        cost_count: 8,
+        reward_item: HotbarItem::EnchantedBook,
+        reward_count: 1,
+        reward_enchant: Some(EnchantEntry {
+            kind: EnchantmentKind::Mending,
+            level: 1,
+        }),
+        label_zh: "经验修补附魔书",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::Emerald,
+        cost_count: 6,
+        reward_item: HotbarItem::EnchantedBook,
+        reward_count: 1,
+        reward_enchant: Some(EnchantEntry {
+            kind: EnchantmentKind::Fortune,
+            level: 2,
+        }),
+        label_zh: "时运 II 附魔书",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::Emerald,
+        cost_count: 5,
+        reward_item: HotbarItem::EnchantedBook,
+        reward_count: 1,
+        reward_enchant: Some(EnchantEntry {
+            kind: EnchantmentKind::Protection,
+            level: 3,
+        }),
+        label_zh: "保护 III 附魔书",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::Emerald,
+        cost_count: 5,
+        reward_item: HotbarItem::EnchantedBook,
+        reward_count: 1,
+        reward_enchant: Some(EnchantEntry {
+            kind: EnchantmentKind::FeatherFalling,
+            level: 3,
+        }),
+        label_zh: "摔落保护 III 附魔书",
+    },
+    VillagerTrade {
+        cost_item: HotbarItem::Emerald,
+        cost_count: 10,
+        reward_item: HotbarItem::TotemOfUndying,
+        reward_count: 1,
+        reward_enchant: None,
+        label_zh: "不死图腾",
     },
 ];

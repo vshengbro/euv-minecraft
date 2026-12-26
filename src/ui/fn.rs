@@ -1119,10 +1119,10 @@ pub(crate) fn pause_menu_layout(
 ) -> (Rect, [(Rect, &'static str, MenuAction, bool); 5]) {
     let short: bool = vp_h < 480.0;
     let cw: f32 = (vp_w - 28.0).clamp(280.0, 384.0);
-    let bh: f32 = if short { 34.0 } else { 44.0 };
-    let gap: f32 = if short { 7.0 } else { 11.0 };
-    let header_h: f32 = if short { 68.0 } else { 96.0 };
-    let footer_h: f32 = if short { 26.0 } else { 44.0 };
+    let bh: f32 = if short { 32.0 } else { 40.0 };
+    let gap: f32 = if short { 6.0 } else { 9.0 };
+    let header_h: f32 = if short { 96.0 } else { 132.0 };
+    let footer_h: f32 = if short { 20.0 } else { 36.0 };
     let ch: f32 = (header_h + bh * 5.0 + gap * 4.0 + footer_h).min(vp_h - 16.0);
     let cx: f32 = (vp_w - cw) * 0.5;
     let cy: f32 = (vp_h - ch) * 0.5;
@@ -1163,6 +1163,52 @@ pub(crate) fn pause_menu_layout(
         ),
     ];
     (Rect::new(cx, cy, cw, ch), btns)
+}
+
+/// Computes the four horizontal quick-dimension portal buttons inside the Pause Menu card.
+///
+/// # Arguments
+///
+/// - `Rect` - Pause menu card bounding rectangle.
+/// - `f32` - Viewport height in logical points.
+///
+/// # Returns
+///
+/// - `[(Rect, &'static str, DimensionId); 4]` - Four clickable dimension travel buttons.
+pub(crate) fn pause_dimension_buttons(
+    card: Rect,
+    vp_h: f32,
+) -> [(Rect, &'static str, DimensionId); 4] {
+    let short: bool = vp_h < 480.0;
+    let pad: f32 = if card.get_width() < 330.0 { 20.0 } else { 36.0 };
+    let gap: f32 = 6.0;
+    let total_w: f32 = card.get_width() - pad * 2.0;
+    let bw: f32 = ((total_w - gap * 3.0) / 4.0).max(48.0);
+    let bh: f32 = if short { 24.0 } else { 30.0 };
+    let y: f32 = card.get_y() + if short { 64.0 } else { 90.0 };
+    let x0: f32 = card.get_x() + pad;
+    [
+        (
+            Rect::new(x0, y, bw, bh),
+            UI_DIM_BAR_OVERWORLD,
+            DimensionId::Overworld,
+        ),
+        (
+            Rect::new(x0 + (bw + gap), y, bw, bh),
+            UI_DIM_BAR_NETHER,
+            DimensionId::Nether,
+        ),
+        (
+            Rect::new(x0 + (bw + gap) * 2.0, y, bw, bh),
+            UI_DIM_BAR_HEAVEN,
+            DimensionId::Heaven,
+        ),
+        (
+            Rect::new(x0 + (bw + gap) * 3.0, y, bw, bh),
+            UI_DIM_BAR_END,
+            DimensionId::End,
+        ),
+    ]
 }
 
 /// Computes the panel rectangle, 12 control hitboxes, and back button for the settings screen.
@@ -1369,8 +1415,13 @@ pub(crate) fn poll_menu_click(
             None
         }
         UiScreen::PauseMenu => {
-            let (_, btns): (Rect, [(Rect, &'static str, MenuAction, bool); 5]) =
+            let (card, btns): (Rect, [(Rect, &'static str, MenuAction, bool); 5]) =
                 pause_menu_layout(vp_w, vp_h);
+            for (rect, _, dim) in pause_dimension_buttons(card, vp_h) {
+                if point_in_rect(ptr, rect) {
+                    return Some(MenuAction::SwitchDimension(dim));
+                }
+            }
             for (rect, _, action, _) in btns {
                 if point_in_rect(ptr, rect) {
                     return Some(action);
@@ -1621,7 +1672,8 @@ pub(crate) fn draw_game_menu(
                 Color::rgba(255, 248, 224, 255),
             );
             let sub: String = format!(
-                "{} · 视距 {} 区块",
+                "{} · {} · 视距 {} 区块",
+                state.get_dimension().name_zh(),
                 state.get_mode().name_zh(),
                 state.get_render_radius()
             );
@@ -1637,6 +1689,10 @@ pub(crate) fn draw_game_menu(
                 12.0,
                 Color::rgba(234, 224, 200, 236),
             );
+            for (d_rect, d_label, dim) in pause_dimension_buttons(card, vp_h) {
+                let active_dim: bool = state.get_dimension() == dim;
+                draw_menu_button(ctx, d_rect, d_label, point_in_rect(ptr, d_rect), active_dim);
+            }
             for (rect, label, _, primary) in btns {
                 draw_menu_button(ctx, rect, label, point_in_rect(ptr, rect), primary);
             }
@@ -2214,10 +2270,11 @@ pub(crate) fn draw_f3_overlay(ctx: &mut GameRenderContext<'_>, vp_w: f32, t: &F3
             pos[0], pos[1], pos[2], cx, cz, speed
         ),
         format!(
-            "Facing: {} ({:.1}° / {:.1}°)  |  Camera: {}  |  Biome: {}",
+            "Facing: {} ({:.1}° / {:.1}°)  |  Dim: {}  |  Camera: {}  |  Biome: {}",
             t.get_facing_zh(),
             t.get_yaw_deg(),
             t.get_pitch_deg(),
+            t.get_dimension().name_zh(),
             t.get_perspective().name_zh(),
             t.get_biome().name_zh()
         ),
@@ -2374,20 +2431,51 @@ pub(crate) fn draw_minimap_in_rect(
     let ox: f32 = fx + (frame_w - map_px) * 0.5;
     let oy: f32 = fy + 4.0;
     let px0: i32 = pos[0].floor() as i32;
+    let py0: i32 = pos[1].floor() as i32;
     let pz0: i32 = pos[2].floor() as i32;
+    let active_dim: DimensionId = world.active_dimension();
     let half: i32 = grid / 2;
     for dz in -half..=half {
         for dx in -half..=half {
             let wx: i32 = px0 + dx * 2;
             let wz: i32 = pz0 + dz * 2;
-            let sy: i32 = world.surface_y(wx, wz);
-            let top_b: BlockId = if sy < SEA_LEVEL {
-                BlockId::Water
+            let (sy, top_b): (i32, BlockId) = if active_dim == DimensionId::Nether {
+                let scan_top: i32 = (py0 + 12).clamp(34, 112);
+                let mut found_y: i32 = 28;
+                let mut found_b: BlockId = BlockId::Lava;
+                let mut seen_air: bool = false;
+                for y in (24..=scan_top).rev() {
+                    let b: BlockId = world.get_block(wx, y, wz);
+                    if b.is_air() || b.is_portal() {
+                        seen_air = true;
+                    } else if seen_air {
+                        found_y = y;
+                        found_b = b;
+                        break;
+                    }
+                }
+                if !seen_air {
+                    found_y = py0;
+                    found_b = BlockId::Netherrack;
+                }
+                (found_y, found_b)
             } else {
-                world.get_block(wx, sy, wz)
+                let s_y: i32 = world.surface_y(wx, wz);
+                let b: BlockId = if active_dim == DimensionId::Overworld && s_y < SEA_LEVEL {
+                    BlockId::Water
+                } else {
+                    world.get_block(wx, s_y, wz)
+                };
+                (s_y, b)
             };
             let (rgb, _): ([u8; 3], [u8; 3]) = icon_block_colors(top_b);
-            let shade: f32 = (0.76 + ((sy - SEA_LEVEL) as f32 * 0.012)).clamp(0.55, 1.18);
+            let ref_y: i32 = match active_dim {
+                DimensionId::Overworld => SEA_LEVEL,
+                DimensionId::Nether => 36,
+                DimensionId::Heaven => 72,
+                DimensionId::End => 54,
+            };
+            let shade: f32 = (0.78 + ((sy - ref_y) as f32 * 0.012)).clamp(0.58, 1.18);
             let col: Color = Color::rgba(
                 (rgb[0] as f32 * shade).clamp(0.0, 255.0) as u8,
                 (rgb[1] as f32 * shade).clamp(0.0, 255.0) as u8,
@@ -2495,6 +2583,17 @@ pub(crate) fn draw_item_stack_overlay(
     let sw: f32 = r.get_width();
     let sh: f32 = r.get_height();
     let pad: f32 = (sw * 0.14).clamp(3.0, 6.0);
+    let is_enchanted: bool = stack
+        .get_enchants()
+        .get_entries()
+        .iter()
+        .any(Option::is_some);
+    if is_enchanted {
+        ctx.fill_rect(
+            Rect::new(sx + 2.0, sy + 2.0, (sw - 4.0).max(4.0), (sh - 4.0).max(4.0)),
+            Color::rgba(148, 86, 244, 58),
+        );
+    }
     ctx.draw_image(
         Rect::new(
             sx + pad,
@@ -2527,6 +2626,135 @@ pub(crate) fn draw_item_stack_overlay(
             txt,
             10.0,
             Color::rgba(255, 248, 218, 250),
+        );
+    }
+}
+
+/// Draws the authentic notched Minecraft Boss Health Bar centered near the top of the HUD.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Top Y offset below compass and safe area.
+/// - `&str` - Localized Boss display name.
+/// - `f32` - Remaining health fraction in `0.0..=1.0`.
+/// - `BossBarStyle` - Color theme matching the active dimensional boss.
+pub(crate) fn draw_boss_bar_hud(
+    ctx: &mut GameRenderContext<'_>,
+    vp_w: f32,
+    top_y: f32,
+    name_zh: &str,
+    health_ratio: f32,
+    style: BossBarStyle,
+) {
+    let bw: f32 = (vp_w - 48.0).clamp(210.0, 390.0);
+    let bx: f32 = (vp_w - bw) * 0.5;
+    let ratio: f32 = health_ratio.clamp(0.0, 1.0);
+    let (fill_col, glow_col, title_col): (Color, Color, Color) = match style {
+        BossBarStyle::EnderDragon => (
+            Color::rgba(204, 54, 232, 248),
+            Color::rgba(242, 134, 255, 242),
+            Color::rgba(248, 206, 255, 255),
+        ),
+        BossBarStyle::Wither => (
+            Color::rgba(186, 42, 58, 248),
+            Color::rgba(238, 102, 114, 242),
+            Color::rgba(255, 214, 218, 255),
+        ),
+        BossBarStyle::SunSpirit => (
+            Color::rgba(242, 178, 36, 248),
+            Color::rgba(255, 234, 128, 246),
+            Color::rgba(255, 246, 202, 255),
+        ),
+        BossBarStyle::Warden => (
+            Color::rgba(32, 168, 184, 248),
+            Color::rgba(114, 238, 246, 242),
+            Color::rgba(208, 248, 252, 255),
+        ),
+    };
+    let bar_panel: Rect = Rect::new(bx - 10.0, top_y, bw + 20.0, 38.0);
+    draw_voxel_panel(
+        ctx,
+        bar_panel,
+        Color::rgba(18, 16, 26, 214),
+        Color::rgba(116, 98, 146, 198),
+        Color::rgba(10, 8, 16, 236),
+        Color::rgba(6, 6, 12, 246),
+    );
+    draw_centered_in_rect(
+        ctx,
+        Rect::new(bx, top_y + 2.0, bw, 18.0),
+        name_zh,
+        12.5,
+        title_col,
+    );
+    let track_y: f32 = top_y + 22.0;
+    let track_h: f32 = 9.0;
+    ctx.fill_rect(
+        Rect::new(bx, track_y, bw, track_h),
+        Color::rgba(24, 20, 32, 240),
+    );
+    let fill_w: f32 = (bw - 2.0) * ratio;
+    if fill_w > 1.0 {
+        ctx.fill_rect(
+            Rect::new(bx + 1.0, track_y + 1.0, fill_w, track_h - 2.0),
+            fill_col,
+        );
+        ctx.fill_rect(Rect::new(bx + 1.0, track_y + 1.0, fill_w, 2.5), glow_col);
+    }
+    for seg in 1..10_usize {
+        let sx: f32 = bx + bw * (seg as f32 / 10.0);
+        ctx.fill_rect(
+            Rect::new(sx, track_y, 1.5, track_h),
+            Color::rgba(10, 8, 14, 196),
+        );
+    }
+}
+
+/// Draws active potion and beacon status effect badges along the right HUD margin.
+///
+/// # Arguments
+///
+/// - `&mut GameRenderContext<'_>` - Active frame render context.
+/// - `f32` - Viewport width in logical points.
+/// - `f32` - Top Y offset below minimap or safe area.
+/// - `&[(String, [u8; 3], f32, u8)]` - Active effect `(label, badge_rgb, remaining_secs, amplifier)` tuples.
+pub(crate) fn draw_status_effects_hud(
+    ctx: &mut GameRenderContext<'_>,
+    vp_w: f32,
+    top_y: f32,
+    badges: &[(String, [u8; 3], f32, u8)],
+) {
+    if badges.is_empty() {
+        return;
+    }
+    let bw: f32 = 136.0;
+    let bh: f32 = 24.0;
+    let bx: f32 = (vp_w - bw - 14.0).max(8.0);
+    for (idx, (label, rgb, rem, amp)) in badges.iter().take(6).enumerate() {
+        let by: f32 = top_y + idx as f32 * (bh + 5.0);
+        let r: Rect = Rect::new(bx, by, bw, bh);
+        draw_voxel_panel(
+            ctx,
+            r,
+            Color::rgba(22, 26, 34, 212),
+            Color::rgba(rgb[0], rgb[1], rgb[2], 210),
+            Color::rgba(10, 12, 16, 232),
+            Color::rgba(8, 10, 14, 240),
+        );
+        ctx.fill_rect(
+            Rect::new(bx + 6.0, by + 6.0, 12.0, 12.0),
+            Color::rgba(rgb[0], rgb[1], rgb[2], 250),
+        );
+        let secs: u32 = rem.max(0.0).ceil() as u32;
+        let tier: &str = if *amp >= 2 { "II" } else { "I" };
+        let txt: String = format!("{label} {tier} {:02}:{:02}", secs / 60, secs % 60);
+        ctx.draw_text(
+            Point::new(bx + 23.0, by + 5.0),
+            txt,
+            10.5,
+            Color::rgba(244, 248, 252, 248),
         );
     }
 }
@@ -3028,23 +3256,110 @@ fn paint_generic_item_icon(px: &mut [u8], size: u32, item: HotbarItem) {
         | HotbarItem::DiamondLeggings
         | HotbarItem::DiamondBoots
         | HotbarItem::Diamond => [72, 232, 238],
+        HotbarItem::GoldSword
+        | HotbarItem::GoldPickaxe
+        | HotbarItem::GoldAxe
+        | HotbarItem::GoldShovel
+        | HotbarItem::GoldHelmet
+        | HotbarItem::GoldChestplate
+        | HotbarItem::GoldLeggings
+        | HotbarItem::GoldBoots
+        | HotbarItem::GoldIngot
+        | HotbarItem::GoldenApple
+        | HotbarItem::GoldenCarrot
+        | HotbarItem::SunRelic
+        | HotbarItem::TotemOfUndying
+        | HotbarItem::Clock => [246, 202, 64],
+        HotbarItem::NetheriteSword
+        | HotbarItem::NetheritePickaxe
+        | HotbarItem::NetheriteAxe
+        | HotbarItem::NetheriteShovel
+        | HotbarItem::NetheriteHelmet
+        | HotbarItem::NetheriteChestplate
+        | HotbarItem::NetheriteLeggings
+        | HotbarItem::NetheriteBoots
+        | HotbarItem::NetheriteIngot
+        | HotbarItem::NetheriteScrap => [138, 118, 134],
+        HotbarItem::ZaniteSword
+        | HotbarItem::ZanitePickaxe
+        | HotbarItem::ZaniteAxe
+        | HotbarItem::ZaniteShovel
+        | HotbarItem::ZaniteHelmet
+        | HotbarItem::ZaniteChestplate
+        | HotbarItem::ZaniteLeggings
+        | HotbarItem::ZaniteBoots
+        | HotbarItem::ZaniteGem
+        | HotbarItem::EnchantedBook
+        | HotbarItem::EnchantedGoldenApple => [164, 88, 236],
+        HotbarItem::GravititeSword
+        | HotbarItem::GravititePickaxe
+        | HotbarItem::GravititeAxe
+        | HotbarItem::GravititeShovel
+        | HotbarItem::GravititeHelmet
+        | HotbarItem::GravititeChestplate
+        | HotbarItem::GravititeLeggings
+        | HotbarItem::GravititeBoots
+        | HotbarItem::GravititeIngot => [236, 118, 194],
+        HotbarItem::Trident | HotbarItem::PrismarineShard | HotbarItem::EyeOfEnder => {
+            [68, 212, 186]
+        }
+        HotbarItem::EnderPearl => [34, 134, 122],
+        HotbarItem::Emerald => [44, 218, 96],
+        HotbarItem::BlazeRod | HotbarItem::BlazePowder | HotbarItem::FireCharge => [252, 152, 34],
+        HotbarItem::NetherStar | HotbarItem::GhastTear | HotbarItem::NetherQuartz => {
+            [238, 246, 254]
+        }
+        HotbarItem::AmbrosiumShard | HotbarItem::GlowstoneDust | HotbarItem::Honeycomb => {
+            [252, 218, 72]
+        }
+        HotbarItem::ShulkerShell | HotbarItem::ChorusFruit | HotbarItem::PoppedChorusFruit => {
+            [176, 118, 198]
+        }
+        HotbarItem::PotionHealing | HotbarItem::GlisteringMelon | HotbarItem::MelonSlice => {
+            [244, 58, 74]
+        }
+        HotbarItem::PotionSwiftness | HotbarItem::WaterBottle => [118, 206, 248],
+        HotbarItem::PotionStrength | HotbarItem::NetherWart => [198, 42, 52],
+        HotbarItem::PotionFireResistance | HotbarItem::MagmaCream => [248, 146, 44],
+        HotbarItem::PotionNightVision => [64, 96, 236],
+        HotbarItem::PotionRegeneration | HotbarItem::DragonBreath => [234, 96, 188],
+        HotbarItem::PotionSlowFalling | HotbarItem::PhantomMembrane | HotbarItem::Elytra => {
+            [218, 224, 238]
+        }
+        HotbarItem::PotionWaterBreathing => [48, 148, 228],
+        HotbarItem::PotionInvisibility | HotbarItem::AwkwardPotion | HotbarItem::GlassBottle => {
+            [184, 198, 214]
+        }
+        HotbarItem::SplashPotionHarming
+        | HotbarItem::SpiderEye
+        | HotbarItem::FermentedSpiderEye => [118, 32, 84],
+        HotbarItem::Slimeball => [124, 218, 92],
+        HotbarItem::WitherSkull | HotbarItem::Coal | HotbarItem::Charcoal => [46, 46, 52],
         HotbarItem::LeatherHelmet
         | HotbarItem::LeatherChestplate
         | HotbarItem::LeatherLeggings
         | HotbarItem::LeatherBoots
-        | HotbarItem::Leather => [156, 94, 54],
-        HotbarItem::GoldIngot => [244, 198, 68],
-        HotbarItem::Coal => [46, 46, 52],
+        | HotbarItem::Leather
+        | HotbarItem::Shield
+        | HotbarItem::Crossbow
+        | HotbarItem::Book => [156, 94, 54],
         HotbarItem::RawIron => [190, 152, 118],
         HotbarItem::Redstone => [224, 46, 40],
         HotbarItem::LapisLazuli => [46, 94, 214],
-        HotbarItem::Bread => [212, 156, 76],
-        HotbarItem::RawBeef => [198, 66, 64],
-        HotbarItem::CookedPorkchop => [208, 134, 96],
-        HotbarItem::Wool | HotbarItem::Bone | HotbarItem::StringItem | HotbarItem::Arrow => {
-            [234, 232, 226]
+        HotbarItem::Bread | HotbarItem::Wheat | HotbarItem::Cake => [212, 156, 76],
+        HotbarItem::RawBeef | HotbarItem::RawPorkchop | HotbarItem::RawMutton => [198, 66, 64],
+        HotbarItem::CookedPorkchop | HotbarItem::CookedChicken | HotbarItem::CookedMutton => {
+            [208, 134, 96]
         }
-        HotbarItem::Gunpowder => [102, 106, 112],
+        HotbarItem::Carrot => [242, 134, 34],
+        HotbarItem::Wool
+        | HotbarItem::Bone
+        | HotbarItem::StringItem
+        | HotbarItem::Arrow
+        | HotbarItem::Feather
+        | HotbarItem::Paper
+        | HotbarItem::Sugar => [234, 232, 226],
+        HotbarItem::Gunpowder | HotbarItem::FlintAndSteel => [118, 122, 130],
         _ => [186, 186, 192],
     };
     let kind: ToolKind = item.tool_kind();
@@ -3211,6 +3526,78 @@ fn paint_generic_item_icon(px: &mut [u8], size: u32, item: HotbarItem) {
                                 None
                             }
                         }
+                        HotbarItem::GlassBottle
+                        | HotbarItem::WaterBottle
+                        | HotbarItem::AwkwardPotion
+                        | HotbarItem::PotionHealing
+                        | HotbarItem::PotionSwiftness
+                        | HotbarItem::PotionStrength
+                        | HotbarItem::PotionFireResistance
+                        | HotbarItem::PotionNightVision
+                        | HotbarItem::PotionRegeneration
+                        | HotbarItem::PotionSlowFalling
+                        | HotbarItem::PotionWaterBreathing
+                        | HotbarItem::PotionInvisibility
+                        | HotbarItem::SplashPotionHarming => {
+                            let cork: bool = (13..=18).contains(&x) && (4..=7).contains(&y);
+                            let neck: bool = (12..=19).contains(&x) && (7..=12).contains(&y);
+                            let bx: f32 = (x as f32 - 15.5) / 8.5;
+                            let by: f32 = (y as f32 - 19.5) / 8.2;
+                            let bd: f32 = bx.hypot(by);
+                            if cork {
+                                Some([176, 126, 78])
+                            } else if neck {
+                                Some(if x == 13 || x == 18 {
+                                    [222, 236, 248]
+                                } else {
+                                    [168, 196, 218]
+                                })
+                            } else if bd <= 1.0 {
+                                if bd > 0.84 {
+                                    Some([216, 232, 246])
+                                } else if item == HotbarItem::GlassBottle {
+                                    Some([142, 168, 192])
+                                } else if y >= 15 {
+                                    let glint: bool =
+                                        (x == 11 || x == 12) && (16..=21).contains(&y);
+                                    Some(if glint {
+                                        [248, 252, 255]
+                                    } else if y <= 17 {
+                                        bright_col
+                                    } else {
+                                        head_col
+                                    })
+                                } else {
+                                    Some([176, 202, 224])
+                                }
+                            } else {
+                                None
+                            }
+                        }
+                        HotbarItem::GlisteringMelon | HotbarItem::MelonSlice => {
+                            let dx: f32 = (x as f32 - 15.5) / 11.5;
+                            let dy: f32 = (y as f32 - 17.5) / 10.5;
+                            let d: f32 = dx.hypot(dy);
+                            if d < 0.96 && dy > -0.35 {
+                                if d > 0.78 {
+                                    Some(if item == HotbarItem::GlisteringMelon {
+                                        [250, 214, 72]
+                                    } else {
+                                        [66, 148, 52]
+                                    })
+                                } else if (x + y) % 6 == 0 && d < 0.55 {
+                                    Some(if item == HotbarItem::GlisteringMelon {
+                                        [255, 242, 152]
+                                    } else {
+                                        [38, 28, 28]
+                                    })
+                                } else {
+                                    Some(head_col)
+                                }
+                            } else {
+                                None
+                            }
+                        }
                         HotbarItem::Bread => {
                             let dx: f32 = (x as f32 - 15.5) / 12.0;
                             let dy: f32 = (y as f32 - 16.5) / 7.2;
@@ -3309,6 +3696,70 @@ fn icon_block_colors(block: BlockId) -> ([u8; 3], [u8; 3]) {
         BlockId::TallGrass => ([84, 148, 54], [74, 136, 48]),
         BlockId::Poppy => ([218, 44, 42], [72, 136, 48]),
         BlockId::Dandelion => ([246, 214, 52], [76, 142, 50]),
+        BlockId::NetherPortal => ([174, 54, 238], [136, 36, 206]),
+        BlockId::HeavenPortal => ([86, 226, 248], [248, 214, 118]),
+        BlockId::EndPortal => ([28, 18, 64], [18, 12, 46]),
+        BlockId::Netherrack => ([122, 44, 42], [104, 34, 34]),
+        BlockId::SoulSand => ([84, 64, 52], [72, 54, 44]),
+        BlockId::SoulSoil => ([76, 58, 48], [64, 48, 40]),
+        BlockId::Basalt => ([84, 86, 94], [64, 66, 74]),
+        BlockId::Blackstone => ([46, 44, 52], [36, 34, 42]),
+        BlockId::NetherBricks => ([62, 28, 34], [52, 22, 28]),
+        BlockId::MagmaBlock => ([224, 94, 28], [142, 44, 24]),
+        BlockId::NetherQuartzOre => ([232, 226, 216], [116, 44, 42]),
+        BlockId::NetherGoldOre => ([242, 198, 66], [116, 44, 42]),
+        BlockId::AncientDebris => ([114, 84, 72], [86, 62, 54]),
+        BlockId::CrimsonNylium => ([164, 38, 48], [116, 40, 40]),
+        BlockId::CrimsonStem => ([136, 44, 64], [108, 34, 52]),
+        BlockId::NetherWartBlock => ([146, 22, 28], [122, 16, 22]),
+        BlockId::WarpedNylium => ([38, 152, 142], [104, 42, 44]),
+        BlockId::WarpedStem => ([42, 122, 128], [32, 98, 104]),
+        BlockId::WarpedWartBlock => ([24, 146, 134], [18, 122, 112]),
+        BlockId::AetherGrass => ([88, 214, 198], [136, 148, 158]),
+        BlockId::AetherDirt => ([132, 144, 156], [118, 130, 142]),
+        BlockId::Holystone => ([206, 212, 222], [188, 196, 208]),
+        BlockId::HolystoneBricks => ([218, 224, 234], [198, 206, 218]),
+        BlockId::GoldenOakLog => ([224, 178, 72], [176, 132, 54]),
+        BlockId::GoldenOakLeaves => ([248, 208, 78], [228, 184, 58]),
+        BlockId::GoldenOakPlanks => ([234, 192, 96], [216, 174, 82]),
+        BlockId::SkyrootLog => ([198, 196, 182], [168, 166, 152]),
+        BlockId::SkyrootLeaves => ([128, 224, 196], [108, 204, 176]),
+        BlockId::BlueAercloud => ([154, 218, 252], [128, 198, 242]),
+        BlockId::GoldAercloud => ([252, 228, 138], [238, 208, 112]),
+        BlockId::AmbrosiumOre => ([248, 216, 76], [196, 204, 216]),
+        BlockId::ZaniteOre => ([168, 92, 232], [194, 202, 214]),
+        BlockId::GravititeOre => ([236, 122, 194], [196, 204, 216]),
+        BlockId::AetherMarble => ([244, 242, 234], [228, 224, 212]),
+        BlockId::Sunstone => ([255, 224, 98], [244, 178, 42]),
+        BlockId::EndStone => ([224, 226, 168], [206, 208, 152]),
+        BlockId::EndStoneBricks => ([232, 234, 182], [212, 214, 164]),
+        BlockId::PurpurBlock => ([178, 126, 182], [156, 106, 162]),
+        BlockId::ChorusPlant => ([96, 62, 108], [78, 48, 92]),
+        BlockId::ChorusFlower => ([186, 146, 204], [122, 84, 138]),
+        BlockId::EndRod => ([244, 238, 248], [196, 168, 216]),
+        BlockId::EndPortalFrame => ([84, 142, 126], [212, 214, 164]),
+        BlockId::EndPortalFrameLit => ([64, 226, 174], [212, 214, 164]),
+        BlockId::EndCrystal => ([246, 118, 248], [218, 224, 242]),
+        BlockId::DragonEgg => ([42, 22, 54], [28, 14, 38]),
+        BlockId::Sculk => ([18, 48, 62], [14, 36, 48]),
+        BlockId::MossBlock => ([92, 148, 56], [78, 128, 46]),
+        BlockId::Bookshelf => ([182, 142, 86], [136, 92, 62]),
+        BlockId::EnchantingTable => ([172, 42, 52], [38, 26, 56]),
+        BlockId::BrewingStand => ([224, 184, 78], [116, 120, 128]),
+        BlockId::Anvil => ([82, 84, 90], [62, 64, 70]),
+        BlockId::SmithingTable => ([74, 80, 92], [92, 56, 44]),
+        BlockId::Stonecutter => ([142, 146, 152], [118, 122, 128]),
+        BlockId::BlastFurnace => ([92, 96, 104], [74, 78, 86]),
+        BlockId::Smoker => ([114, 92, 68], [88, 86, 84]),
+        BlockId::Beacon => ([148, 246, 248], [116, 218, 224]),
+        BlockId::EnderChest => ([34, 62, 66], [24, 46, 52]),
+        BlockId::ShulkerBox => ([154, 104, 168], [132, 86, 146]),
+        BlockId::SoulTorch => ([86, 238, 248], [144, 98, 54]),
+        BlockId::Campfire => ([252, 148, 42], [122, 84, 48]),
+        BlockId::RedstoneBlock => ([218, 38, 32], [186, 28, 24]),
+        BlockId::Piston => ([182, 144, 92], [128, 132, 138]),
+        BlockId::Rail => ([184, 188, 196], [132, 98, 58]),
+        BlockId::EmeraldOre => ([54, 226, 108], [126, 134, 136]),
         BlockId::Bedrock | BlockId::Air => ([64, 66, 70], [54, 56, 60]),
     }
 }

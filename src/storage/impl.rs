@@ -1,5 +1,53 @@
 use super::*;
 
+/// Inherent implementation of [`BlockDelta`].
+impl BlockDelta {
+    /// Creates a voxel override delta anchored in an explicit [`DimensionId`].
+    ///
+    /// # Arguments
+    ///
+    /// - `DimensionId` - Dimension realm containing the voxel override.
+    /// - `i32` - World integer X coordinate.
+    /// - `i32` - World integer Y coordinate.
+    /// - `i32` - World integer Z coordinate.
+    /// - `BlockId` - Overridden block variant.
+    /// - `u8` - Fluid level and falling-flag metadata byte.
+    ///
+    /// # Returns
+    ///
+    /// - `Self` - Constructed per-dimension block delta.
+    pub const fn new_in_dimension(
+        dimension: DimensionId,
+        x: i32,
+        y: i32,
+        z: i32,
+        block: BlockId,
+        fluid_level: u8,
+    ) -> Self {
+        Self {
+            x,
+            y,
+            z,
+            block,
+            fluid_level,
+            dimension,
+        }
+    }
+
+    /// Returns a copy of this block delta assigned to `dimension`.
+    ///
+    /// # Arguments
+    ///
+    /// - `DimensionId` - Target dimension realm.
+    ///
+    /// # Returns
+    ///
+    /// - `Self` - Block delta tagged with `dimension`.
+    pub const fn with_dimension(self, dimension: DimensionId) -> Self {
+        Self { dimension, ..self }
+    }
+}
+
 /// Default calibrated graphics, audio, and input settings.
 impl Default for GameSettings {
     /// Returns balanced default user settings.
@@ -48,7 +96,7 @@ impl GameSettings {
         wrap_envelope(&body)
     }
 
-    /// Decodes a versioned, CRC32-authenticated settings payload produced by [`GameSettings::encode`].
+    /// Decodes a versioned (`v1` or `v2`), CRC32-authenticated settings payload produced by [`GameSettings::encode`].
     ///
     /// # Arguments
     ///
@@ -191,7 +239,7 @@ impl WorldSaveSnapshot {
         wrap_envelope(&body)
     }
 
-    /// Verifies and decodes a versioned RLE delta payload produced by [`WorldSaveSnapshot::encode_deltas`].
+    /// Verifies and decodes a versioned (`v1` or `v2`) RLE delta payload produced by [`WorldSaveSnapshot::encode_deltas`].
     ///
     /// # Arguments
     ///
@@ -205,13 +253,13 @@ impl WorldSaveSnapshot {
         decode_deltas_body(body)
     }
 
-    /// Encodes this full world snapshot into a deterministic, versioned, CRC32-authenticated string.
+    /// Encodes this full world snapshot into a deterministic schema-v2, CRC32-authenticated string.
     ///
     /// # Returns
     ///
-    /// - `String` - Serialized snapshot envelope.
+    /// - `String` - Serialized schema-v2 snapshot envelope.
     pub fn encode(&self) -> String {
-        let mut body: String = String::with_capacity(512 + self.get_deltas().len() * 12);
+        let mut body: String = String::with_capacity(640 + self.get_deltas().len() * 12);
         body.push_str(TAG_META);
         body.push(COMMA_SEP);
         body.push_str(&self.get_meta().encode_record());
@@ -329,6 +377,8 @@ impl WorldSaveSnapshot {
             body.push_str(&encode_f32_hex(furnace.get_burn_max()));
             body.push(TILDE_SEP);
             body.push_str(&encode_f32_hex(furnace.get_smelt_progress()));
+            body.push(TILDE_SEP);
+            push_u32_dec(&mut body, furnace.get_kind().encode_u8() as u32);
         }
         body.push(SECTION_SEP);
         body.push_str(TAG_DELTAS);
@@ -348,10 +398,70 @@ impl WorldSaveSnapshot {
         push_u32_dec(&mut body, self.get_treasures_found());
         body.push(COMMA_SEP);
         push_u32_dec(&mut body, self.get_quests_completed() as u32);
+        body.push(SECTION_SEP);
+        body.push_str(TAG_V2_STATE);
+        body.push(COMMA_SEP);
+        push_u32_dec(&mut body, self.get_current_dimension().encode_u8() as u32);
+        body.push(COMMA_SEP);
+        push_u32_dec(
+            &mut body,
+            encode_bool_flag(self.get_dragon_defeated()) as u32,
+        );
+        body.push(COMMA_SEP);
+        push_u32_dec(
+            &mut body,
+            encode_bool_flag(self.get_wither_defeated()) as u32,
+        );
+        body.push(COMMA_SEP);
+        push_u32_dec(
+            &mut body,
+            encode_bool_flag(self.get_sun_spirit_defeated()) as u32,
+        );
+        body.push(SECTION_SEP);
+        body.push_str(TAG_EFFECTS);
+        body.push(COMMA_SEP);
+        body.push_str(&encode_status_effects(
+            self.get_status_effects().get_effects(),
+        ));
+        body.push(SECTION_SEP);
+        body.push_str(TAG_BREWING);
+        body.push(COMMA_SEP);
+        let mut brew_entries: Vec<([i32; 3], BrewingStandState)> = self
+            .get_entities()
+            .get_brewing_stands()
+            .iter()
+            .map(|entry: (&[i32; 3], &BrewingStandState)| (*entry.0, *entry.1))
+            .collect();
+        brew_entries.sort_by_key(|entry: &([i32; 3], BrewingStandState)| entry.0);
+        for (idx, (pos, stand)) in brew_entries.iter().enumerate() {
+            if idx > 0 {
+                body.push(SEMI_SEP);
+            }
+            push_pos_i32(&mut body, *pos);
+            body.push(EQ_SEP);
+            body.push_str(&encode_opt_stack(stand.get_reagent()));
+            body.push(TILDE_SEP);
+            body.push_str(&encode_opt_stack(stand.get_fuel()));
+            for bottle in stand.get_bottles() {
+                body.push(TILDE_SEP);
+                body.push_str(&encode_opt_stack(bottle));
+            }
+            body.push(TILDE_SEP);
+            push_u32_dec(&mut body, stand.get_fuel_charges() as u32);
+            body.push(TILDE_SEP);
+            body.push_str(&encode_f32_hex(stand.get_brew_progress()));
+        }
+        body.push(SECTION_SEP);
+        body.push_str(TAG_ENDER_CHEST);
+        body.push(COMMA_SEP);
+        body.push_str(&encode_sparse_slots(
+            self.get_entities().get_ender_chest().get_slots(),
+            SEMI_SEP,
+        ));
         wrap_envelope(&body)
     }
 
-    /// Verifies and decodes a full world snapshot payload produced by [`WorldSaveSnapshot::encode`].
+    /// Verifies and decodes a `v1` or `v2` world snapshot payload, migrating legacy v1 saves losslessly.
     ///
     /// # Arguments
     ///
@@ -361,12 +471,17 @@ impl WorldSaveSnapshot {
     ///
     /// - `Result<Self, StorageError>` - Decoded world snapshot, or a typed corruption/format error.
     pub fn decode(raw: &str) -> Result<Self, StorageError> {
-        let body: &str = unwrap_envelope(raw)?;
-        let mut sections: Vec<&str> = Vec::with_capacity(10);
+        let (version, body): (u32, &str) = unwrap_envelope_versioned(raw)?;
+        let expected_sections: usize = if version == MIN_SUPPORTED_SCHEMA_VERSION {
+            V1_SECTION_COUNT
+        } else {
+            V2_SECTION_COUNT
+        };
+        let mut sections: Vec<&str> = Vec::with_capacity(expected_sections);
         for sec in body.split(SECTION_SEP) {
             sections.push(sec);
         }
-        if sections.len() != 10 {
+        if sections.len() != expected_sections {
             return Err(StorageError::MalformedData);
         }
         let Some((meta_tag, meta_rest)) = sections[0].split_once(COMMA_SEP) else {
@@ -494,11 +609,11 @@ impl WorldSaveSnapshot {
                     return Err(StorageError::MalformedData);
                 };
                 let pos: [i32; 3] = decode_pos_i32(pos_raw)?;
-                let mut f_parts: Vec<&str> = Vec::with_capacity(6);
+                let mut f_parts: Vec<&str> = Vec::with_capacity(7);
                 for part in fields_raw.split(TILDE_SEP) {
                     f_parts.push(part);
                 }
-                if f_parts.len() != 6 {
+                if f_parts.len() != 6 && f_parts.len() != 7 {
                     return Err(StorageError::MalformedData);
                 }
                 let mut furnace: FurnaceState = FurnaceState::default();
@@ -508,6 +623,12 @@ impl WorldSaveSnapshot {
                 furnace.set_burn_remaining(decode_f32_hex(f_parts[3])?);
                 furnace.set_burn_max(decode_f32_hex(f_parts[4])?);
                 furnace.set_smelt_progress(decode_f32_hex(f_parts[5])?);
+                if f_parts.len() == 7 {
+                    let Ok(kind_raw) = f_parts[6].parse::<u8>() else {
+                        return Err(StorageError::MalformedData);
+                    };
+                    furnace.set_kind(decode_furnace_kind_strict(kind_raw)?);
+                }
                 let _: Option<FurnaceState> = entities.get_mut_furnaces().insert(pos, furnace);
             }
         }
@@ -543,6 +664,82 @@ impl WorldSaveSnapshot {
         let Ok(quests_completed) = s_parts[6].parse::<u8>() else {
             return Err(StorageError::MalformedData);
         };
+        let mut current_dimension: DimensionId = DimensionId::Overworld;
+        let mut status_effects: StatusEffectManager = StatusEffectManager::default();
+        let mut dragon_defeated: bool = false;
+        let mut wither_defeated: bool = false;
+        let mut sun_spirit_defeated: bool = false;
+        if version >= STORAGE_SCHEMA_VERSION {
+            let mut v_parts: Vec<&str> = Vec::with_capacity(5);
+            for part in sections[10].split(COMMA_SEP) {
+                v_parts.push(part);
+            }
+            if v_parts.len() != 5 || v_parts[0] != TAG_V2_STATE {
+                return Err(StorageError::MalformedData);
+            }
+            let Ok(dim_raw) = v_parts[1].parse::<u8>() else {
+                return Err(StorageError::MalformedData);
+            };
+            current_dimension = decode_dimension_strict(dim_raw)?;
+            dragon_defeated = decode_bool_flag(v_parts[2])?;
+            wither_defeated = decode_bool_flag(v_parts[3])?;
+            sun_spirit_defeated = decode_bool_flag(v_parts[4])?;
+            let Some((eff_tag, eff_raw)) = sections[11].split_once(COMMA_SEP) else {
+                return Err(StorageError::MalformedData);
+            };
+            if eff_tag != TAG_EFFECTS {
+                return Err(StorageError::MalformedData);
+            }
+            status_effects = decode_status_effects(eff_raw)?;
+            let Some((brew_tag, brew_raw)) = sections[12].split_once(COMMA_SEP) else {
+                return Err(StorageError::MalformedData);
+            };
+            if brew_tag != TAG_BREWING {
+                return Err(StorageError::MalformedData);
+            }
+            if !brew_raw.is_empty() {
+                for entry in brew_raw.split(SEMI_SEP) {
+                    let Some((pos_raw, fields_raw)) = entry.split_once(EQ_SEP) else {
+                        return Err(StorageError::MalformedData);
+                    };
+                    let pos: [i32; 3] = decode_pos_i32(pos_raw)?;
+                    let mut b_parts: Vec<&str> = Vec::with_capacity(7);
+                    for part in fields_raw.split(TILDE_SEP) {
+                        b_parts.push(part);
+                    }
+                    if b_parts.len() != 7 {
+                        return Err(StorageError::MalformedData);
+                    }
+                    let mut stand: BrewingStandState = BrewingStandState::default();
+                    stand.set_reagent(decode_opt_stack(b_parts[0])?);
+                    stand.set_fuel(decode_opt_stack(b_parts[1])?);
+                    let bottles: [Option<ItemStack>; BREW_BOTTLE_SLOTS] = [
+                        decode_opt_stack(b_parts[2])?,
+                        decode_opt_stack(b_parts[3])?,
+                        decode_opt_stack(b_parts[4])?,
+                    ];
+                    stand.set_bottles(bottles);
+                    let Ok(charges) = b_parts[5].parse::<u8>() else {
+                        return Err(StorageError::MalformedData);
+                    };
+                    stand.set_fuel_charges(charges);
+                    stand.set_brew_progress(decode_f32_hex(b_parts[6])?);
+                    let _: Option<BrewingStandState> =
+                        entities.get_mut_brewing_stands().insert(pos, stand);
+                }
+            }
+            let Some((ender_tag, ender_raw)) = sections[13].split_once(COMMA_SEP) else {
+                return Err(StorageError::MalformedData);
+            };
+            if ender_tag != TAG_ENDER_CHEST {
+                return Err(StorageError::MalformedData);
+            }
+            decode_sparse_slots(
+                ender_raw,
+                SEMI_SEP,
+                entities.get_mut_ender_chest().get_mut_slots(),
+            )?;
+        }
         Ok(Self {
             meta,
             player_pos,
@@ -567,6 +764,11 @@ impl WorldSaveSnapshot {
             mobs_slain,
             treasures_found,
             quests_completed,
+            current_dimension,
+            status_effects,
+            dragon_defeated,
+            wither_defeated,
+            sun_spirit_defeated,
         })
     }
 }

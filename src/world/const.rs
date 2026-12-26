@@ -31,6 +31,32 @@ pub(crate) const AMPLIFIED_MAX_HEIGHT: i32 = 112;
 pub(crate) const VILLAGE_GRID_CHUNKS: i32 = 8;
 /// Cross-chunk neighbor dirty margin in blocks when lighting changes near an edge.
 pub(crate) const CROSS_CHUNK_LIGHT_DIRTY_MARGIN: usize = 4;
+/// Global lava sea surface Y coordinate in the Nether dimension.
+pub(crate) const NETHER_LAVA_LEVEL: i32 = 28;
+/// Safe arrival platform Y coordinate in the Nether dimension.
+pub(crate) const NETHER_SPAWN_Y: i32 = 48;
+/// Safe arrival terrace Y coordinate in the Heaven Aether dimension.
+pub(crate) const HEAVEN_SPAWN_Y: i32 = 74;
+/// Safe Obsidian arrival pad Y coordinate in The End dimension.
+pub(crate) const END_ARRIVAL_Y: i32 = 56;
+/// Safe Obsidian arrival pad Z coordinate in The End dimension facing central pillars.
+pub(crate) const END_ARRIVAL_Z: i32 = 36;
+/// Central Bedrock Exit Portal Fountain Y coordinate in The End dimension.
+pub(crate) const END_FOUNTAIN_Y: i32 = 55;
+/// Number of Obsidian Pillars arranged in a ring on The End Main Island.
+pub(crate) const END_PILLAR_COUNT: usize = 10;
+/// Radial distance in blocks from `(0, 0)` to each End Obsidian Pillar center.
+pub(crate) const END_PILLAR_RADIUS: f32 = 28.0;
+/// World X center coordinate of the Overworld Stronghold End Portal Room.
+pub(crate) const STRONGHOLD_CENTER_X: i32 = 48;
+/// World Y floor coordinate of the Overworld Stronghold End Portal ring.
+pub(crate) const STRONGHOLD_CENTER_Y: i32 = 24;
+/// World Z center coordinate of the Overworld Stronghold End Portal Room.
+pub(crate) const STRONGHOLD_CENTER_Z: i32 = 48;
+/// Maximum interior span in blocks scanned when validating rectangular portal frames.
+pub(crate) const PORTAL_MAX_INTERIOR: i32 = 21;
+/// Maximum nearby bookshelf bonus count recognized by an Enchanting Table.
+pub(crate) const BOOKSHELF_MAX_COUNT: u8 = 15;
 /// Localized Chinese label for the Plains biome.
 pub(crate) const BIOME_PLAINS_ZH: &str = "翠绿平原";
 /// Localized Chinese label for the Cherry Grove biome.
@@ -55,9 +81,43 @@ pub(crate) const BIOME_MOUNTAINS_ZH: &str = "险峻山脉";
 pub(crate) const BIOME_RIVER_ZH: &str = "蜿蜒河谷";
 /// Localized Chinese label for the Swamp biome.
 pub(crate) const BIOME_SWAMP_ZH: &str = "迷雾沼泽";
+/// Localized Chinese label for the Deep Dark subterranean biome.
+pub(crate) const BIOME_DEEP_DARK_ZH: &str = "深暗之域";
+/// Localized Chinese label for the Lush Caves subterranean biome.
+pub(crate) const BIOME_LUSH_CAVES_ZH: &str = "繁茂洞穴";
+/// Localized Chinese label for the Nether Wastes biome.
+pub(crate) const BIOME_NETHER_WASTES_ZH: &str = "下界荒地";
+/// Localized Chinese label for the Crimson Forest Nether biome.
+pub(crate) const BIOME_CRIMSON_FOREST_ZH: &str = "绯红森林";
+/// Localized Chinese label for the Warped Forest Nether biome.
+pub(crate) const BIOME_WARPED_FOREST_ZH: &str = "诡异森林";
+/// Localized Chinese label for the Soul Sand Valley Nether biome.
+pub(crate) const BIOME_SOUL_SAND_VALLEY_ZH: &str = "灵魂沙峡谷";
+/// Localized Chinese label for the Basalt Deltas Nether biome.
+pub(crate) const BIOME_BASALT_DELTAS_ZH: &str = "玄武岩三角洲";
+/// Localized Chinese label for the Aether Highlands Heaven biome.
+pub(crate) const BIOME_AETHER_HIGHLANDS_ZH: &str = "天境高地";
+/// Localized Chinese label for the Golden Meadow Heaven biome.
+pub(crate) const BIOME_GOLDEN_MEADOW_ZH: &str = "黄金草甸";
+/// Localized Chinese label for the Celestial Sanctuary Heaven biome.
+pub(crate) const BIOME_CELESTIAL_SANCTUARY_ZH: &str = "天界圣殿";
+/// Localized Chinese label for the End Main Island biome.
+pub(crate) const BIOME_END_MAIN_ISLAND_ZH: &str = "末地主岛";
+/// Localized Chinese label for the End Highlands outer islands biome.
+pub(crate) const BIOME_END_HIGHLANDS_ZH: &str = "末地高地";
+/// Localized Chinese label for the End Barrens outer void biome.
+pub(crate) const BIOME_END_BARRENS_ZH: &str = "末地荒岛";
 /// Localized Chinese label for the Normal world generation preset.
 pub(crate) const GEN_NORMAL_ZH: &str = "标准世界";
 /// Localized Chinese label for the Flat world generation preset.
 pub(crate) const GEN_FLAT_ZH: &str = "超平坦";
 /// Localized Chinese label for the Amplified world generation preset.
 pub(crate) const GEN_AMPLIFIED_ZH: &str = "放大化地形";
+/// Localized Chinese label for the Overworld dimension.
+pub(crate) const DIM_OVERWORLD_ZH: &str = "主世界";
+/// Localized Chinese label for the Nether dimension.
+pub(crate) const DIM_NETHER_ZH: &str = "地狱 / 下界";
+/// Localized Chinese label for the Heaven Aether dimension.
+pub(crate) const DIM_HEAVEN_ZH: &str = "天堂 / 天境";
+/// Localized Chinese label for the End dimension.
+pub(crate) const DIM_END_ZH: &str = "末地";

@@ -59,13 +59,13 @@ pub struct SceneRenderParams {
     pub(crate) held_item_3d: Option<(HotbarItem, HeldItemAnim)>,
 }
 
-/// Mutable handle to per-frame instanced PBR transforms, draw batches, and solid-color materials.
+/// Mutable handle to per-frame instanced PBR transforms, draw batches, and solid/translucent color materials.
 #[derive(Data)]
 pub struct DynamicPbrFrame<'a> {
     pub(crate) instances: &'a mut Vec<GpuPbrInstance3D>,
     pub(crate) batches: &'a mut Vec<GpuPbrDrawBatch>,
     pub(crate) materials: &'a mut Vec<GpuMaterialData3D>,
-    pub(crate) color_mat_cache: HashMap<(u8, u8, u8, u8, u8, u8), u32>,
+    pub(crate) color_mat_cache: HashMap<ColorMatKey, u32>,
 }
 
 #[derive(Clone, Copy, Debug, Getter, New)]
@@ -129,6 +129,9 @@ pub struct GpuVoxelRenderer {
     /// Whether the cached dynamic light buffer is valid for reuse.
     #[get(type(copy))]
     pub(crate) cached_lights_valid: bool,
+    /// Active dimension captured at the last dynamic light refresh.
+    #[get(type(copy))]
+    pub(crate) cached_lights_dim: DimensionId,
     /// Last observed loaded world chunk count for scan throttling.
     #[get(type(copy))]
     pub(crate) cached_chunk_count: usize,

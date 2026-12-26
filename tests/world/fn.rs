@@ -437,9 +437,11 @@ fn smooth_vertex_lighting_biome_tint_flora_and_torch_meshing() {
     assert!(world.set_block(10, 44, 4, BlockId::Torch));
     assert!(world.set_block(6, 44, 10, BlockId::Stone));
     assert!(world.set_block(6, 45, 10, BlockId::Stone));
-    let snap: LightSnapshot = world
-        .light_snapshot(ChunkCoord::new(0, 0))
-        .expect("chunk (0,0) loaded");
+    let snap_opt: Option<LightSnapshot> = world.light_snapshot(ChunkCoord::new(0, 0));
+    assert!(snap_opt.is_some());
+    let Some(snap) = snap_opt else {
+        return;
+    };
     let mesh: ChunkMesh = build_chunk_mesh(ChunkCoord::new(0, 0), &snap);
     let grass_flora: Option<&ChunkMaterialSlice> = mesh
         .get_slices()
@@ -497,4 +499,608 @@ fn smooth_vertex_lighting_biome_tint_flora_and_torch_meshing() {
         unique_colors.len() >= 2,
         "expected smooth per-vertex AO/light shading across corners near stone pillar"
     );
+}
+
+#[test]
+fn all_25_biomes_and_4_dimensions_metadata_verified() {
+    let dims: [DimensionId; 4] = [
+        DimensionId::Overworld,
+        DimensionId::Nether,
+        DimensionId::Heaven,
+        DimensionId::End,
+    ];
+    let mut dim_names: HashSet<&str> = HashSet::new();
+    for dim in dims {
+        assert!(!dim.name_zh().is_empty());
+        assert!(dim_names.insert(dim.name_zh()));
+        assert_eq!(DimensionId::decode_u8(dim.encode_u8()), dim);
+    }
+    assert_eq!(DimensionId::Overworld.next(), DimensionId::Nether);
+    assert_eq!(DimensionId::Nether.next(), DimensionId::Heaven);
+    assert_eq!(DimensionId::Heaven.next(), DimensionId::End);
+    assert_eq!(DimensionId::End.next(), DimensionId::Overworld);
+    assert!(DimensionId::Overworld.has_sky());
+    assert!(DimensionId::Heaven.has_sky());
+    assert!(!DimensionId::Nether.has_sky());
+    assert!(!DimensionId::End.has_sky());
+    let all_25: [BiomeId; 25] = [
+        BiomeId::Plains,
+        BiomeId::CherryGrove,
+        BiomeId::OakForest,
+        BiomeId::Desert,
+        BiomeId::SnowyPeaks,
+        BiomeId::Ocean,
+        BiomeId::LushHills,
+        BiomeId::BirchForest,
+        BiomeId::Taiga,
+        BiomeId::Mountains,
+        BiomeId::River,
+        BiomeId::Swamp,
+        BiomeId::DeepDark,
+        BiomeId::LushCaves,
+        BiomeId::NetherWastes,
+        BiomeId::CrimsonForest,
+        BiomeId::WarpedForest,
+        BiomeId::SoulSandValley,
+        BiomeId::BasaltDeltas,
+        BiomeId::AetherHighlands,
+        BiomeId::GoldenMeadow,
+        BiomeId::CelestialSanctuary,
+        BiomeId::EndMainIsland,
+        BiomeId::EndHighlands,
+        BiomeId::EndBarrens,
+    ];
+    let mut biome_names: HashSet<&str> = HashSet::new();
+    for biome in all_25 {
+        let name: &str = biome.name_zh();
+        assert!(!name.is_empty(), "empty name for {biome:?}");
+        assert!(
+            biome_names.insert(name),
+            "duplicate Chinese biome name '{name}' for {biome:?}"
+        );
+        let expected_cold: bool = matches!(biome, BiomeId::SnowyPeaks | BiomeId::Taiga);
+        assert_eq!(biome.is_cold(), expected_cold);
+        let gt: [f32; 3] = biome.grass_tint();
+        let ft: [f32; 3] = biome.foliage_tint();
+        for c in 0..3_usize {
+            assert!(
+                (0.82..=1.08).contains(&gt[c]),
+                "grass tint out of range for {biome:?}: {gt:?}"
+            );
+            assert!(
+                (0.82..=1.08).contains(&ft[c]),
+                "foliage tint out of range for {biome:?}: {ft:?}"
+            );
+        }
+    }
+    assert_eq!(biome_names.len(), 25);
+}
+
+#[test]
+fn overworld_stronghold_deep_dark_lush_caves_and_ruined_portal_generated() {
+    let mut frame_count: usize = 0;
+    let mut lit_count: usize = 0;
+    let mut air_interior: usize = 0;
+    for cz in 2..=3_i32 {
+        for cx in 2..=3_i32 {
+            let chunk: Chunk = generate_chunk_in_dimension(
+                ChunkCoord::new(cx, cz),
+                2026_0517,
+                WorldGenType::Normal,
+                DimensionId::Overworld,
+            );
+            let (ox, oz): (i32, i32) = chunk.get_coord().world_origin();
+            for lz in 0..CHUNK_SIZE {
+                let wz: i32 = oz + lz as i32;
+                for lx in 0..CHUNK_SIZE {
+                    let wx: i32 = ox + lx as i32;
+                    let b: BlockId = chunk.get_block(lx, 24, lz);
+                    if (46..=50).contains(&wx) && (46..=50).contains(&wz) {
+                        if b == BlockId::EndPortalFrame {
+                            frame_count += 1;
+                        } else if b == BlockId::EndPortalFrameLit {
+                            lit_count += 1;
+                        } else if (47..=49).contains(&wx)
+                            && (47..=49).contains(&wz)
+                            && b == BlockId::Air
+                        {
+                            air_interior += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(frame_count + lit_count, 12);
+    assert_eq!(lit_count, 3);
+    assert_eq!(air_interior, 9);
+    let ruined_chunk: Chunk = generate_chunk_in_dimension(
+        ChunkCoord::new(1, 1),
+        2026_0517,
+        WorldGenType::Normal,
+        DimensionId::Overworld,
+    );
+    let mut has_obsidian: bool = false;
+    let mut has_glowstone: bool = false;
+    let mut has_netherrack: bool = false;
+    for b in ruined_chunk.get_blocks() {
+        match *b {
+            BlockId::Obsidian => has_obsidian = true,
+            BlockId::Glowstone => has_glowstone = true,
+            BlockId::Netherrack => has_netherrack = true,
+            _ => {}
+        }
+    }
+    assert!(
+        has_obsidian,
+        "ruined portal near (22, surface, 18) missing Obsidian"
+    );
+    assert!(
+        has_glowstone,
+        "ruined portal near (22, surface, 18) missing Glowstone"
+    );
+    assert!(
+        has_netherrack,
+        "ruined portal near (22, surface, 18) missing Netherrack"
+    );
+    let mut has_sculk: bool = false;
+    let mut has_moss: bool = false;
+    let mut has_emerald: bool = false;
+    'scan: for cz in -12..=12_i32 {
+        for cx in -12..=12_i32 {
+            if (cx + cz).rem_euclid(3) != 0 {
+                continue;
+            }
+            let chunk: Chunk = generate_chunk_in_dimension(
+                ChunkCoord::new(cx, cz),
+                2026_0517,
+                WorldGenType::Normal,
+                DimensionId::Overworld,
+            );
+            for b in chunk.get_blocks() {
+                match *b {
+                    BlockId::Sculk => has_sculk = true,
+                    BlockId::MossBlock => has_moss = true,
+                    BlockId::EmeraldOre => has_emerald = true,
+                    _ => {}
+                }
+            }
+            if has_sculk && has_moss && has_emerald {
+                break 'scan;
+            }
+        }
+    }
+    assert!(has_sculk, "expected Deep Dark Sculk pockets below y=22");
+    assert!(has_moss, "expected Lush Caves MossBlock pockets");
+    assert!(has_emerald, "expected EmeraldOre veins in Mountains");
+}
+
+#[test]
+fn nether_dimension_generates_ceiling_lava_5_biomes_ores_and_fortress() {
+    let mut seen_biomes: HashSet<BiomeId> = HashSet::new();
+    let mut seen_blocks: HashSet<BlockId> = HashSet::new();
+    for cz in -6..=6_i32 {
+        for cx in -6..=6_i32 {
+            let chunk: Chunk = generate_chunk_in_dimension(
+                ChunkCoord::new(cx, cz),
+                2026_0517,
+                WorldGenType::Normal,
+                DimensionId::Nether,
+            );
+            assert_eq!(chunk.get_block(0, 0, 0), BlockId::Bedrock);
+            assert_eq!(chunk.get_block(0, CHUNK_HEIGHT - 1, 0), BlockId::Bedrock);
+            assert_eq!(chunk.get_light_pair(8, 52, 8).0, 0);
+            for lz in 0..CHUNK_SIZE {
+                for lx in 0..CHUNK_SIZE {
+                    let _: bool = seen_biomes.insert(chunk.biome_at(lx, lz));
+                }
+            }
+            for b in chunk.get_blocks() {
+                let _: bool = seen_blocks.insert(*b);
+            }
+        }
+    }
+    for biome in [
+        BiomeId::NetherWastes,
+        BiomeId::CrimsonForest,
+        BiomeId::WarpedForest,
+        BiomeId::SoulSandValley,
+        BiomeId::BasaltDeltas,
+    ] {
+        assert!(
+            seen_biomes.contains(&biome),
+            "missing Nether biome {biome:?}, saw {seen_biomes:?}"
+        );
+    }
+    for required in [
+        BlockId::Netherrack,
+        BlockId::Lava,
+        BlockId::Glowstone,
+        BlockId::CrimsonNylium,
+        BlockId::CrimsonStem,
+        BlockId::NetherWartBlock,
+        BlockId::WarpedNylium,
+        BlockId::WarpedStem,
+        BlockId::WarpedWartBlock,
+        BlockId::SoulSand,
+        BlockId::SoulSoil,
+        BlockId::Basalt,
+        BlockId::Blackstone,
+        BlockId::MagmaBlock,
+        BlockId::NetherQuartzOre,
+        BlockId::NetherGoldOre,
+        BlockId::AncientDebris,
+        BlockId::NetherBricks,
+        BlockId::SoulTorch,
+    ] {
+        assert!(
+            seen_blocks.contains(&required),
+            "missing Nether block {required:?}"
+        );
+    }
+    let fortress_chunk: Chunk = generate_chunk_in_dimension(
+        ChunkCoord::new(1, 0),
+        2026_0517,
+        WorldGenType::Normal,
+        DimensionId::Nether,
+    );
+    assert!(
+        fortress_chunk.get_blocks().contains(&BlockId::NetherBricks),
+        "expected Nether Brick Fortress in chunk (1,0) near (28,44,0)"
+    );
+}
+
+#[test]
+fn heaven_dimension_generates_floating_islands_aerclouds_3_biomes_and_sanctuary() {
+    let mut seen_biomes: HashSet<BiomeId> = HashSet::new();
+    let mut seen_blocks: HashSet<BlockId> = HashSet::new();
+    let mut void_air_below_30: usize = 0;
+    let mut aercloud_in_band: usize = 0;
+    for cz in -4..=4_i32 {
+        for cx in -4..=4_i32 {
+            let chunk: Chunk = generate_chunk_in_dimension(
+                ChunkCoord::new(cx, cz),
+                2026_0517,
+                WorldGenType::Normal,
+                DimensionId::Heaven,
+            );
+            assert_eq!(chunk.get_block(8, 0, 8), BlockId::Air);
+            assert_eq!(chunk.get_light_pair(8, 120, 8).0, 15);
+            for lz in 0..CHUNK_SIZE {
+                for lx in 0..CHUNK_SIZE {
+                    let _: bool = seen_biomes.insert(chunk.biome_at(lx, lz));
+                    if chunk.get_block(lx, 10, lz) == BlockId::Air {
+                        void_air_below_30 += 1;
+                    }
+                    for y in 36..=44_usize {
+                        let b: BlockId = chunk.get_block(lx, y, lz);
+                        if matches!(b, BlockId::BlueAercloud | BlockId::GoldAercloud) {
+                            aercloud_in_band += 1;
+                        }
+                    }
+                }
+            }
+            for b in chunk.get_blocks() {
+                let _: bool = seen_blocks.insert(*b);
+            }
+        }
+    }
+    assert!(void_air_below_30 > 10_000);
+    assert!(aercloud_in_band > 100);
+    for biome in [
+        BiomeId::AetherHighlands,
+        BiomeId::GoldenMeadow,
+        BiomeId::CelestialSanctuary,
+    ] {
+        assert!(
+            seen_biomes.contains(&biome),
+            "missing Heaven biome {biome:?}, saw {seen_biomes:?}"
+        );
+    }
+    for required in [
+        BlockId::AetherGrass,
+        BlockId::AetherDirt,
+        BlockId::Holystone,
+        BlockId::HolystoneBricks,
+        BlockId::GoldenOakLog,
+        BlockId::GoldenOakLeaves,
+        BlockId::SkyrootLog,
+        BlockId::SkyrootLeaves,
+        BlockId::BlueAercloud,
+        BlockId::GoldAercloud,
+        BlockId::AmbrosiumOre,
+        BlockId::ZaniteOre,
+        BlockId::GravititeOre,
+        BlockId::AetherMarble,
+        BlockId::Sunstone,
+        BlockId::Glowstone,
+    ] {
+        assert!(
+            seen_blocks.contains(&required),
+            "missing Heaven block {required:?}"
+        );
+    }
+    let temple_chunk: Chunk = generate_chunk_in_dimension(
+        ChunkCoord::new(2, 1),
+        2026_0517,
+        WorldGenType::Normal,
+        DimensionId::Heaven,
+    );
+    assert!(temple_chunk.get_blocks().contains(&BlockId::AetherMarble));
+    assert!(temple_chunk.get_blocks().contains(&BlockId::Sunstone));
+}
+
+#[test]
+fn end_dimension_generates_main_island_10_pillars_crystals_fountain_and_outer_chorus_cities() {
+    let mut world: InfiniteWorld = InfiniteWorld::new_with_gen(2026_0517, WorldGenType::Normal, 1);
+    let end_spawn: [f32; 3] = world.switch_dimension(DimensionId::End, 2);
+    assert_eq!(world.active_dimension(), DimensionId::End);
+    assert!((end_spawn[0] - 0.5).abs() < 4.0);
+    assert!((end_spawn[2] - 36.5).abs() < 4.0);
+    assert_eq!(world.get_block(0, 56, 36), BlockId::Obsidian);
+    assert_eq!(world.get_block(0, 57, 36), BlockId::Air);
+    assert_eq!(world.get_block(0, 0, 0), BlockId::Air);
+    assert_eq!(world.get_block(0, 54, 0), BlockId::Bedrock);
+    assert_eq!(world.get_block(2, 55, 0), BlockId::Bedrock);
+    assert_eq!(world.get_block(0, 58, 0), BlockId::Bedrock);
+    let crystals: Vec<[f32; 3]> = world.active_end_crystal_positions();
+    assert_eq!(
+        crystals.len(),
+        10,
+        "expected exactly 10 End Crystals atop 10 Obsidian Pillars, got {}",
+        crystals.len()
+    );
+    for i in 0..10_usize {
+        let angle: f32 = (i as f32) * TAU / 10.0;
+        let px: i32 = (angle.cos() * 28.0).round() as i32;
+        let pz: i32 = (angle.sin() * 28.0).round() as i32;
+        let top_y: i32 = 68 + (i as i32 % 5) * 6;
+        assert_eq!(world.get_block(px, top_y, pz), BlockId::Obsidian);
+        assert_eq!(world.get_block(px, top_y + 1, pz), BlockId::Bedrock);
+        assert_eq!(world.get_block(px, top_y + 2, pz), BlockId::EndCrystal);
+    }
+    world.activate_end_exit_portal();
+    for z in -1..=1_i32 {
+        for x in -1..=1_i32 {
+            assert_eq!(world.get_block(x, 55, z), BlockId::EndPortal);
+        }
+    }
+    assert_eq!(world.get_block(0, 59, 0), BlockId::DragonEgg);
+    let mut outer_blocks: HashSet<BlockId> = HashSet::new();
+    let mut outer_biomes: HashSet<BiomeId> = HashSet::new();
+    for cz in -3..=3_i32 {
+        for cx in 6..=9_i32 {
+            let chunk: Chunk = generate_chunk_in_dimension(
+                ChunkCoord::new(cx, cz),
+                2026_0517,
+                WorldGenType::Normal,
+                DimensionId::End,
+            );
+            for lz in 0..CHUNK_SIZE {
+                for lx in 0..CHUNK_SIZE {
+                    let _: bool = outer_biomes.insert(chunk.biome_at(lx, lz));
+                }
+            }
+            for b in chunk.get_blocks() {
+                let _: bool = outer_blocks.insert(*b);
+            }
+        }
+    }
+    assert!(outer_biomes.contains(&BiomeId::EndHighlands));
+    for required in [
+        BlockId::EndStone,
+        BlockId::ChorusPlant,
+        BlockId::ChorusFlower,
+        BlockId::PurpurBlock,
+        BlockId::EndStoneBricks,
+        BlockId::EndRod,
+        BlockId::ShulkerBox,
+    ] {
+        assert!(
+            outer_blocks.contains(&required),
+            "missing outer End block {required:?}"
+        );
+    }
+}
+
+#[test]
+fn switch_dimension_round_trip_preserves_per_dimension_deltas() {
+    let mut world: InfiniteWorld = InfiniteWorld::new_with_gen(808, WorldGenType::Flat, 1);
+    assert_eq!(world.active_dimension(), DimensionId::Overworld);
+    assert!(world.set_block(2, 44, 2, BlockId::DiamondOre));
+    let nether_spawn: [f32; 3] = world.switch_dimension(DimensionId::Nether, 1);
+    assert_eq!(world.active_dimension(), DimensionId::Nether);
+    assert!(world.is_solid(
+        nether_spawn[0].floor() as i32,
+        nether_spawn[1].floor() as i32 - 1,
+        nether_spawn[2].floor() as i32
+    ));
+    assert!(!world.is_solid(
+        nether_spawn[0].floor() as i32,
+        nether_spawn[1].floor() as i32,
+        nether_spawn[2].floor() as i32
+    ));
+    assert!(world.set_block(1, 50, 1, BlockId::GoldOre));
+    let heaven_spawn: [f32; 3] = world.switch_dimension(DimensionId::Heaven, 1);
+    assert_eq!(world.active_dimension(), DimensionId::Heaven);
+    assert!(world.is_solid(
+        heaven_spawn[0].floor() as i32,
+        heaven_spawn[1].floor() as i32 - 1,
+        heaven_spawn[2].floor() as i32
+    ));
+    assert!(world.set_block(1, 76, 1, BlockId::Sunstone));
+    let _: [f32; 3] = world.switch_dimension(DimensionId::Overworld, 1);
+    assert_eq!(world.active_dimension(), DimensionId::Overworld);
+    assert_eq!(world.get_block(2, 44, 2), BlockId::DiamondOre);
+    assert_ne!(world.get_block(1, 50, 1), BlockId::GoldOre);
+    let _: [f32; 3] = world.switch_dimension(DimensionId::Nether, 1);
+    assert_eq!(world.get_block(1, 50, 1), BlockId::GoldOre);
+    assert_ne!(world.get_block(2, 44, 2), BlockId::DiamondOre);
+    let all_deltas: Vec<(DimensionId, [i32; 3], BlockId, u8)> = world.export_all_dimension_deltas();
+    assert!(all_deltas.contains(&(DimensionId::Overworld, [2, 44, 2], BlockId::DiamondOre, 0)));
+    assert!(all_deltas.contains(&(DimensionId::Nether, [1, 50, 1], BlockId::GoldOre, 0)));
+    assert!(all_deltas.contains(&(DimensionId::Heaven, [1, 76, 1], BlockId::Sunstone, 0)));
+    let mut restored: InfiniteWorld = InfiniteWorld::new_with_gen(808, WorldGenType::Flat, 1);
+    restored.apply_dimension_deltas(&all_deltas);
+    assert_eq!(restored.get_block(2, 44, 2), BlockId::DiamondOre);
+    let _: [f32; 3] = restored.switch_dimension(DimensionId::Nether, 1);
+    assert_eq!(restored.get_block(1, 50, 1), BlockId::GoldOre);
+    let _: [f32; 3] = restored.switch_dimension(DimensionId::Heaven, 1);
+    assert_eq!(restored.get_block(1, 76, 1), BlockId::Sunstone);
+}
+
+#[test]
+fn portals_nether_heaven_and_end_activation_verified() {
+    let mut world: InfiniteWorld = InfiniteWorld::new_with_gen(909, WorldGenType::Flat, 1);
+    for x in 2..=5_i32 {
+        let _: bool = world.set_block(x, 44, 4, BlockId::Obsidian);
+        let _: bool = world.set_block(x, 48, 4, BlockId::Obsidian);
+    }
+    for y in 45..=47_i32 {
+        let _: bool = world.set_block(2, y, 4, BlockId::Obsidian);
+        let _: bool = world.set_block(5, y, 4, BlockId::Obsidian);
+    }
+    assert!(!world.try_ignite_heaven_portal([3, 45, 4]));
+    assert!(world.try_ignite_nether_portal([3, 45, 4]));
+    for y in 45..=47_i32 {
+        for x in 3..=4_i32 {
+            assert_eq!(world.get_block(x, y, 4), BlockId::NetherPortal);
+        }
+    }
+    for z in 8..=11_i32 {
+        let _: bool = world.set_block(2, 44, z, BlockId::Glowstone);
+        let _: bool = world.set_block(2, 48, z, BlockId::Glowstone);
+    }
+    for y in 45..=47_i32 {
+        let _: bool = world.set_block(2, y, 8, BlockId::Glowstone);
+        let _: bool = world.set_block(2, y, 11, BlockId::Glowstone);
+    }
+    assert!(!world.try_ignite_nether_portal([2, 45, 9]));
+    assert!(world.try_ignite_heaven_portal([2, 45, 9]));
+    for y in 45..=47_i32 {
+        for z in 9..=10_i32 {
+            assert_eq!(world.get_block(2, y, z), BlockId::HeavenPortal);
+        }
+    }
+    let _: bool = world.set_block(8, 44, 2, BlockId::Obsidian);
+    let _: bool = world.set_block(9, 44, 2, BlockId::Obsidian);
+    assert!(!world.try_ignite_nether_portal([8, 45, 2]));
+    let cx: i32 = 10;
+    let cy: i32 = 45;
+    let cz: i32 = 10;
+    for d in -1..=1_i32 {
+        let _: bool = world.set_block(cx + d, cy, cz - 2, BlockId::EndPortalFrame);
+        let _: bool = world.set_block(cx + d, cy, cz + 2, BlockId::EndPortalFrame);
+        let _: bool = world.set_block(cx - 2, cy, cz + d, BlockId::EndPortalFrame);
+        let _: bool = world.set_block(cx + 2, cy, cz + d, BlockId::EndPortalFrame);
+    }
+    assert!(!world.try_activate_end_portal([cx, cy, cz]));
+    assert!(world.try_activate_end_portal([cx, cy, cz - 2]));
+    assert_eq!(world.get_block(cx, cy, cz - 2), BlockId::EndPortalFrameLit);
+    assert_eq!(world.get_block(cx, cy, cz), BlockId::Air);
+    assert!(world.try_activate_end_portal([cx, cy, cz + 2]));
+    assert!(world.try_activate_end_portal([cx - 2, cy, cz]));
+    assert_eq!(world.get_block(cx, cy, cz), BlockId::Air);
+    assert!(world.try_activate_end_portal([cx + 2, cy, cz]));
+    for dz in -1..=1_i32 {
+        for dx in -1..=1_i32 {
+            assert_eq!(world.get_block(cx + dx, cy, cz + dz), BlockId::EndPortal);
+        }
+    }
+}
+
+#[test]
+fn bookshelf_counting_and_custom_non_full_block_meshing() {
+    let mut world: InfiniteWorld = InfiniteWorld::new_with_gen(1010, WorldGenType::Flat, 1);
+    let table_pos: [i32; 3] = [8, 44, 8];
+    assert_eq!(world.count_nearby_bookshelves(table_pos), 0);
+    let mut placed: usize = 0;
+    for dy in 0..=1_i32 {
+        for x in 6..=10_i32 {
+            for z in [6_i32, 10_i32] {
+                let _: bool = world.set_block(x, 44 + dy, z, BlockId::Bookshelf);
+                placed += 1;
+            }
+        }
+    }
+    assert!(placed >= 18);
+    assert_eq!(world.count_nearby_bookshelves(table_pos), 15);
+    let custom_blocks: [BlockId; 13] = [
+        BlockId::NetherPortal,
+        BlockId::HeavenPortal,
+        BlockId::EndPortal,
+        BlockId::SoulTorch,
+        BlockId::EndRod,
+        BlockId::EndCrystal,
+        BlockId::DragonEgg,
+        BlockId::BrewingStand,
+        BlockId::EnchantingTable,
+        BlockId::Anvil,
+        BlockId::Rail,
+        BlockId::ChorusPlant,
+        BlockId::ChorusFlower,
+    ];
+    for (idx, block) in custom_blocks.into_iter().enumerate() {
+        let bx: i32 = 1 + (idx as i32 % 7) * 2;
+        let bz: i32 = 1 + (idx as i32 / 7) * 2;
+        let _: bool = world.set_block(bx, 46, bz, block);
+    }
+    let snap_opt: Option<LightSnapshot> = world.light_snapshot(ChunkCoord::new(0, 0));
+    assert!(snap_opt.is_some());
+    let Some(snap) = snap_opt else {
+        return;
+    };
+    let mesh: ChunkMesh = build_chunk_mesh(ChunkCoord::new(0, 0), &snap);
+    assert!(mesh.get_total_triangles() > 100);
+    for block in custom_blocks {
+        let expected_mat: MaterialId = MaterialId::from_block_face(block, BlockFace::North);
+        let top_mat: MaterialId = MaterialId::from_block_face(block, BlockFace::Top);
+        assert!(
+            mesh.get_slices().iter().any(|s: &ChunkMaterialSlice| {
+                (s.get_material_id() == expected_mat || s.get_material_id() == top_mat)
+                    && !s.get_indices().is_empty()
+            }),
+            "missing meshed geometry for custom block {block:?}"
+        );
+    }
+}
+
+#[test]
+fn stronghold_end_portal_activates_and_all_four_dimensions_generate_within_budget() {
+    let mut world: InfiniteWorld = InfiniteWorld::new_with_gen(2026_0517, WorldGenType::Normal, 3);
+    assert_eq!(world.get_block(48, 24, 48), BlockId::Air);
+    assert_eq!(world.get_block(46, 24, 48), BlockId::EndPortalFrame);
+    assert!(world.try_activate_end_portal([46, 24, 48]));
+    for z in 47..=49_i32 {
+        for x in 47..=49_i32 {
+            assert_eq!(world.get_block(x, 24, z), BlockId::EndPortal);
+        }
+    }
+    for dim in [
+        DimensionId::Overworld,
+        DimensionId::Nether,
+        DimensionId::Heaven,
+        DimensionId::End,
+    ] {
+        let start: Instant = Instant::now();
+        let mut total_chunks: usize = 0;
+        for cz in -3..=3_i32 {
+            for cx in -3..=3_i32 {
+                let c: Chunk = generate_chunk_in_dimension(
+                    ChunkCoord::new(cx, cz),
+                    2026_0517,
+                    WorldGenType::Normal,
+                    dim,
+                );
+                assert_eq!(c.get_dimension(), dim);
+                total_chunks += 1;
+            }
+        }
+        let elapsed_ms: u128 = start.elapsed().as_millis();
+        assert_eq!(total_chunks, 49);
+        assert!(
+            elapsed_ms < 2_500,
+            "{dim:?} 49-chunk generation exceeded 2500ms budget: {elapsed_ms}ms"
+        );
+    }
 }

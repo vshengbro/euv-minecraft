@@ -17,6 +17,11 @@ pub struct Chunk {
     /// Grid coordinate of this chunk.
     #[get(type(copy))]
     pub(crate) coord: ChunkCoord,
+    /// Dimension this chunk belongs to.
+    #[get(type(copy))]
+    #[set(pub(crate))]
+    #[get_mut(pub(crate))]
+    pub(crate) dimension: DimensionId,
     /// Flat voxel block storage indexed by `(y * 16 + lz) * 16 + lx`.
     #[get(pub(crate))]
     #[set(pub(crate))]
@@ -107,6 +112,11 @@ pub struct InfiniteWorld {
     /// Active procedural terrain generation preset.
     #[get(type(copy))]
     pub(crate) gen_type: WorldGenType,
+    /// Currently active playable dimension loaded in this world streamer.
+    #[get(type(copy))]
+    #[set(pub(crate))]
+    #[get_mut(pub(crate))]
+    pub(crate) active_dimension: DimensionId,
     /// Active chunk streaming radius in chunks.
     #[get(type(copy))]
     pub(crate) render_radius: i32,
@@ -115,11 +125,16 @@ pub struct InfiniteWorld {
     #[set(pub(crate))]
     #[get_mut(pub(crate))]
     pub(crate) chunks: HashMap<ChunkCoord, Arc<Chunk>>,
-    /// Persistent gameplay block and fluid edits keyed by world coordinate.
+    /// Persistent gameplay block and fluid edits for the active dimension keyed by world coordinate.
     #[get(pub(crate))]
     #[set(pub(crate))]
     #[get_mut(pub(crate))]
     pub(crate) modified_blocks: HashMap<[i32; 3], (BlockId, u8)>,
+    /// Persistent gameplay block and fluid edits stored for inactive dimensions.
+    #[get(pub(crate))]
+    #[set(pub(crate))]
+    #[get_mut(pub(crate))]
+    pub(crate) dimension_deltas: HashMap<DimensionId, HashMap<[i32; 3], (BlockId, u8)>>,
     /// Chunks currently queued on background generation threads.
     #[get(pub(crate))]
     #[set(pub(crate))]
@@ -135,16 +150,16 @@ pub struct InfiniteWorld {
     pub(crate) world_revision: u64,
     /// Active ignited TNT entities.
     pub(crate) primed_tnt: Vec<PrimedTnt>,
-    /// Background chunk request channel sender.
+    /// Background chunk request channel sender carrying dimension and chunk coordinate.
     #[get(pub(crate))]
     #[set(pub(crate))]
     #[get_mut(pub(crate))]
-    pub(crate) req_tx: Option<Sender<ChunkCoord>>,
-    /// Background chunk completion channel receiver.
+    pub(crate) req_tx: Option<Sender<ChunkBuildRequest>>,
+    /// Background chunk completion channel receiver carrying dimension, coordinate, and chunk.
     #[get(pub(crate))]
     #[set(pub(crate))]
     #[get_mut(pub(crate))]
-    pub(crate) res_rx: Receiver<(ChunkCoord, Arc<Chunk>)>,
+    pub(crate) res_rx: Receiver<ChunkBuildResult>,
     /// Background chunk worker thread handles.
     #[get(pub(crate))]
     #[set(pub(crate))]

@@ -628,6 +628,11 @@ impl InventoryUi {
         self.set_container(screen);
         self.set_open(screen != ContainerScreen::None);
         self.set_mobile_side_open(false);
+        if matches!(screen, ContainerScreen::BrewingStand(_)) {
+            self.set_recipe_category(Some(RecipeCategory::Brewing));
+        } else if matches!(screen, ContainerScreen::CraftingTable3x3) {
+            self.set_recipe_category(None);
+        }
     }
 
     /// Closes the container UI and clears the active container station.
@@ -686,7 +691,7 @@ impl InventoryUi {
             ContainerScreen::Chest(_) => 3.0 * cell + 2.0 * gap + 22.0,
             ContainerScreen::CraftingTable3x3 => 3.0 * cell + 2.0 * gap + 24.0,
             ContainerScreen::Furnace(_) => 3.0 * cell + 2.0 * gap + 22.0,
-            ContainerScreen::Inventory2x2 | ContainerScreen::None => 3.0 * cell + 2.0 * gap + 24.0,
+            _ => 3.0 * cell + 2.0 * gap + 24.0,
         };
         let inv_h: f32 = 4.0 * cell + 3.0 * gap + 36.0;
         let pw: f32 = pad * 2.0 + grid_w + side_gap + side_w;
@@ -849,6 +854,75 @@ impl InventoryUi {
                     ));
                 }
             }
+            ContainerScreen::BrewingStand(_) => {
+                let bx: f32 = left_x + 1.4 * (cell + gap);
+                out.push((ContainerSlotRef::BrewFuel, Rect::new(bx, top_y, cell, cell)));
+                out.push((
+                    ContainerSlotRef::BrewReagent,
+                    Rect::new(bx + 2.5 * (cell + gap), top_y, cell, cell),
+                ));
+                for idx in 0..3_usize {
+                    out.push((
+                        ContainerSlotRef::BrewBottle(idx),
+                        Rect::new(
+                            bx + (1.2 + idx as f32 * 1.3) * (cell + gap),
+                            top_y + 1.85 * (cell + gap),
+                            cell,
+                            cell,
+                        ),
+                    ));
+                }
+            }
+            ContainerScreen::EnchantingTable(_) => {
+                let ex: f32 = left_x + 2.2 * (cell + gap);
+                out.push((
+                    ContainerSlotRef::EnchantTarget,
+                    Rect::new(ex, top_y + (cell + gap) * 0.85, cell, cell),
+                ));
+                out.push((
+                    ContainerSlotRef::EnchantLapis,
+                    Rect::new(
+                        ex + 1.8 * (cell + gap),
+                        top_y + (cell + gap) * 0.85,
+                        cell,
+                        cell,
+                    ),
+                ));
+            }
+            ContainerScreen::Anvil(_) => {
+                let ax: f32 = left_x + 1.2 * (cell + gap);
+                let ay: f32 = top_y + (cell + gap) * 0.85;
+                out.push((ContainerSlotRef::AnvilLeft, Rect::new(ax, ay, cell, cell)));
+                out.push((
+                    ContainerSlotRef::AnvilRight,
+                    Rect::new(ax + 2.2 * (cell + gap), ay, cell, cell),
+                ));
+                out.push((
+                    ContainerSlotRef::AnvilOutput,
+                    Rect::new(ax + 5.0 * (cell + gap), ay, cell, cell),
+                ));
+            }
+            ContainerScreen::SmithingTable(_) => {
+                let sx: f32 = left_x + 1.2 * (cell + gap);
+                let sy: f32 = top_y + (cell + gap) * 0.85;
+                out.push((ContainerSlotRef::SmithBase, Rect::new(sx, sy, cell, cell)));
+                out.push((
+                    ContainerSlotRef::SmithUpgrade,
+                    Rect::new(sx + 2.2 * (cell + gap), sy, cell, cell),
+                ));
+                out.push((
+                    ContainerSlotRef::SmithOutput,
+                    Rect::new(sx + 5.0 * (cell + gap), sy, cell, cell),
+                ));
+            }
+            ContainerScreen::Stonecutter(_) => {
+                let cx: f32 = left_x + 2.6 * (cell + gap);
+                out.push((
+                    ContainerSlotRef::StonecutterInput,
+                    Rect::new(cx, top_y + (cell + gap) * 0.85, cell, cell),
+                ));
+            }
+            ContainerScreen::VillagerTrade => {}
         }
         let inv_y: f32 = top_y + 3.0 * cell + 2.0 * gap + 22.0;
         for row in 0..3_usize {
@@ -962,6 +1036,46 @@ impl InventoryUi {
         let eff_side_x: f32 = if narrow_side_mode { left_x } else { side_x };
         let side_w: f32 = (panel.get_x() + panel.get_width() - pad - eff_side_x).max(160.0);
         let side_y: f32 = panel.get_y() + header_h + 10.0;
+        if matches!(self.get_container(), ContainerScreen::EnchantingTable(_)) {
+            for tier in 0..3_usize {
+                let r: Rect =
+                    Rect::new(eff_side_x, side_y + 26.0 + tier as f32 * 54.0, side_w, 46.0);
+                if point_in_rect(ptr, r) {
+                    return Some(InventoryAction::ApplyEnchantOffer(tier));
+                }
+            }
+            return None;
+        }
+        if matches!(self.get_container(), ContainerScreen::Stonecutter(_)) {
+            let row_h: f32 = 28.0;
+            for idx in 0..10_usize {
+                let r: Rect = Rect::new(
+                    eff_side_x,
+                    side_y + 24.0 + idx as f32 * (row_h + 4.0),
+                    side_w,
+                    row_h,
+                );
+                if point_in_rect(ptr, r) {
+                    return Some(InventoryAction::SelectStonecutter(idx));
+                }
+            }
+            return None;
+        }
+        if matches!(self.get_container(), ContainerScreen::VillagerTrade) {
+            let row_h: f32 = 24.0;
+            for idx in 0..12_usize {
+                let r: Rect = Rect::new(
+                    eff_side_x,
+                    side_y + 24.0 + idx as f32 * (row_h + 3.0),
+                    side_w,
+                    row_h,
+                );
+                if point_in_rect(ptr, r) {
+                    return Some(InventoryAction::ExecuteVillagerTrade(idx));
+                }
+            }
+            return None;
+        }
         if mode == GameMode::Creative
             && matches!(self.get_container(), ContainerScreen::Inventory2x2)
         {
@@ -985,7 +1099,7 @@ impl InventoryUi {
             }
             return None;
         }
-        let cats: [Option<RecipeCategory>; 7] = [
+        let cats: [Option<RecipeCategory>; 9] = [
             None,
             Some(RecipeCategory::Basics),
             Some(RecipeCategory::Tools),
@@ -993,16 +1107,18 @@ impl InventoryUi {
             Some(RecipeCategory::Armor),
             Some(RecipeCategory::Blocks),
             Some(RecipeCategory::Stations),
+            Some(RecipeCategory::Brewing),
+            Some(RecipeCategory::Dimensions),
         ];
-        let tab_cols: usize = 4;
+        let tab_cols: usize = 3;
         let tab_w: f32 = (side_w - (tab_cols - 1) as f32 * 4.0) / tab_cols as f32;
-        let tab_h: f32 = 20.0;
+        let tab_h: f32 = 18.0;
         for (idx, cat) in cats.iter().enumerate() {
             let col: usize = idx % tab_cols;
             let row: usize = idx / tab_cols;
             let tr: Rect = Rect::new(
                 eff_side_x + col as f32 * (tab_w + 4.0),
-                side_y + 20.0 + row as f32 * (tab_h + 4.0),
+                side_y + 20.0 + row as f32 * (tab_h + 3.0),
                 tab_w,
                 tab_h,
             );
@@ -1010,7 +1126,7 @@ impl InventoryUi {
                 return Some(InventoryAction::SelectCategory(*cat));
             }
         }
-        let list_y: f32 = side_y + 72.0;
+        let list_y: f32 = side_y + 88.0;
         let row_h: f32 = 26.0;
         let max_rows: usize = (((panel.get_y() + panel.get_height() - pad - 18.0 - list_y)
             / (row_h + 4.0))
@@ -1090,6 +1206,12 @@ impl InventoryUi {
                 ContainerScreen::CraftingTable3x3 => UI_TABLE_TITLE_SHORT,
                 ContainerScreen::Furnace(_) => UI_FURNACE_TITLE_SHORT,
                 ContainerScreen::Chest(_) => UI_CHEST_TITLE_SHORT,
+                ContainerScreen::BrewingStand(_) => UI_BREWING_TITLE_SHORT,
+                ContainerScreen::EnchantingTable(_) => UI_ENCHANT_TITLE_SHORT,
+                ContainerScreen::Anvil(_) => UI_ANVIL_TITLE_SHORT,
+                ContainerScreen::SmithingTable(_) => UI_SMITHING_TITLE_SHORT,
+                ContainerScreen::Stonecutter(_) => UI_STONECUTTER_TITLE_SHORT,
+                ContainerScreen::VillagerTrade => UI_TRADING_TITLE_SHORT,
                 ContainerScreen::Inventory2x2 | ContainerScreen::None => UI_INVENTORY_TITLE_SHORT,
             }
         } else {
@@ -1097,6 +1219,12 @@ impl InventoryUi {
                 ContainerScreen::CraftingTable3x3 => UI_TABLE_TITLE,
                 ContainerScreen::Furnace(_) => UI_FURNACE_TITLE,
                 ContainerScreen::Chest(_) => UI_CHEST_TITLE,
+                ContainerScreen::BrewingStand(_) => UI_BREWING_TITLE,
+                ContainerScreen::EnchantingTable(_) => UI_ENCHANT_TITLE,
+                ContainerScreen::Anvil(_) => UI_ANVIL_TITLE,
+                ContainerScreen::SmithingTable(_) => UI_SMITHING_TITLE,
+                ContainerScreen::Stonecutter(_) => UI_STONECUTTER_TITLE,
+                ContainerScreen::VillagerTrade => UI_TRADING_TITLE,
                 ContainerScreen::Inventory2x2 | ContainerScreen::None => UI_INVENTORY_TITLE,
             }
         };
@@ -1158,6 +1286,30 @@ impl InventoryUi {
         };
         let active_furnace: Option<&FurnaceState> = match self.get_container() {
             ContainerScreen::Furnace(pos) => entities.get_furnaces().get(&pos),
+            _ => None,
+        };
+        let active_brew: Option<&BrewingStandState> = match self.get_container() {
+            ContainerScreen::BrewingStand(pos) => entities.get_brewing_stands().get(&pos),
+            _ => None,
+        };
+        let active_enchant: Option<&EnchantingState> = match self.get_container() {
+            ContainerScreen::EnchantingTable(pos) => entities.get_enchanting_tables().get(&pos),
+            _ => None,
+        };
+        let active_anvil: Option<&AnvilState> = match self.get_container() {
+            ContainerScreen::Anvil(pos) => entities.get_anvils().get(&pos),
+            _ => None,
+        };
+        let active_smith: Option<&SmithingState> = match self.get_container() {
+            ContainerScreen::SmithingTable(pos) => entities.get_smithing_tables().get(&pos),
+            _ => None,
+        };
+        let active_cutter: Option<ItemStack> = match self.get_container() {
+            ContainerScreen::Stonecutter(pos) => entities
+                .get_stonecutter_inputs()
+                .get(&pos)
+                .copied()
+                .flatten(),
             _ => None,
         };
         if !narrow_side_mode {
@@ -1295,6 +1447,182 @@ impl InventoryUi {
                         Color::rgba(232, 218, 182, 235),
                     );
                 }
+                ContainerScreen::BrewingStand(_) => {
+                    let bx: f32 = left_x + 1.4 * (cell + gap);
+                    let brew_r: f32 = active_brew.map_or(0.0, BrewingStandState::brew_ratio);
+                    let fuel_ch: u8 = active_brew.map_or(0, BrewingStandState::get_fuel_charges);
+                    ctx.draw_text(
+                        Point::new(left_x, top_y - 14.0),
+                        UI_BREW_HINT_ZH.to_string(),
+                        10.0,
+                        Color::rgba(218, 198, 255, 240),
+                    );
+                    ctx.draw_text(
+                        Point::new(bx, top_y + cell + 4.0),
+                        format!("{UI_BREW_FUEL_ZH} {fuel_ch}/20"),
+                        9.5,
+                        Color::rgba(255, 196, 98, 240),
+                    );
+                    ctx.draw_text(
+                        Point::new(bx + 3.6 * (cell + gap), top_y + cell * 0.3),
+                        UI_BREW_REAGENT_ZH.to_string(),
+                        10.0,
+                        Color::rgba(220, 232, 248, 235),
+                    );
+                    let bar_x: f32 = bx + 2.1 * (cell + gap);
+                    let bar_y: f32 = top_y + cell + 5.0;
+                    let bar_w: f32 = (cell * 1.8).max(64.0);
+                    let bar_h: f32 = 12.0;
+                    ctx.fill_rect(
+                        Rect::new(bar_x, bar_y, bar_w, bar_h),
+                        Color::rgba(22, 16, 36, 242),
+                    );
+                    let fill_w: f32 = (bar_w - 2.0) * brew_r.clamp(0.0, 1.0);
+                    if fill_w > 1.0 {
+                        ctx.fill_rect(
+                            Rect::new(bar_x + 1.0, bar_y + 1.0, fill_w, bar_h - 2.0),
+                            Color::rgba(216, 86, 255, 252),
+                        );
+                        ctx.fill_rect(
+                            Rect::new(bar_x + 1.0, bar_y + 1.0, fill_w, 3.0),
+                            Color::rgba(250, 192, 255, 248),
+                        );
+                    }
+                    ctx.stroke_rect(
+                        Rect::new(bar_x, bar_y, bar_w, bar_h),
+                        1.0,
+                        Color::rgba(164, 112, 224, 232),
+                    );
+                    ctx.draw_text(
+                        Point::new(bar_x + bar_w + 6.0, bar_y - 1.0),
+                        format!("{:.0}%", brew_r.clamp(0.0, 1.0) * 100.0),
+                        10.0,
+                        Color::rgba(240, 198, 255, 248),
+                    );
+                    ctx.draw_text(
+                        Point::new(bx + 1.2 * (cell + gap), top_y + 1.85 * (cell + gap) - 13.0),
+                        UI_BREW_BOTTLES_ZH.to_string(),
+                        10.0,
+                        Color::rgba(164, 236, 255, 235),
+                    );
+                }
+                ContainerScreen::EnchantingTable(_) => {
+                    let shelves: u8 =
+                        active_enchant.map_or(0, EnchantingState::get_bookshelf_count);
+                    ctx.draw_text(
+                        Point::new(left_x, top_y - 14.0),
+                        format!("{UI_ENCHANT_HINT_ZH} · 书架 {shelves}/15"),
+                        10.0,
+                        Color::rgba(198, 174, 255, 245),
+                    );
+                    let ex: f32 = left_x + 2.2 * (cell + gap);
+                    ctx.draw_text(
+                        Point::new(ex, top_y + (cell + gap) * 0.85 - 14.0),
+                        UI_ENCHANT_ITEM_ZH.to_string(),
+                        10.0,
+                        Color::rgba(232, 238, 246, 235),
+                    );
+                    ctx.draw_text(
+                        Point::new(ex + 1.8 * (cell + gap), top_y + (cell + gap) * 0.85 - 14.0),
+                        UI_ENCHANT_LAPIS_ZH.to_string(),
+                        10.0,
+                        Color::rgba(128, 178, 255, 242),
+                    );
+                }
+                ContainerScreen::Anvil(_) => {
+                    let ax: f32 = left_x + 1.2 * (cell + gap);
+                    let ay: f32 = top_y + (cell + gap) * 0.85;
+                    ctx.draw_text(
+                        Point::new(left_x, top_y - 14.0),
+                        UI_ANVIL_HINT_ZH.to_string(),
+                        10.0,
+                        Color::rgba(224, 232, 242, 238),
+                    );
+                    ctx.draw_text(
+                        Point::new(ax, ay - 14.0),
+                        UI_ANVIL_LEFT_ZH.to_string(),
+                        10.0,
+                        Color::rgba(220, 228, 236, 232),
+                    );
+                    ctx.draw_text(
+                        Point::new(ax + 2.2 * (cell + gap), ay - 14.0),
+                        UI_ANVIL_RIGHT_ZH.to_string(),
+                        10.0,
+                        Color::rgba(220, 228, 236, 232),
+                    );
+                    ctx.draw_text(
+                        Point::new(ax + 5.0 * (cell + gap), ay - 14.0),
+                        UI_ANVIL_OUT_ZH.to_string(),
+                        10.0,
+                        Color::rgba(164, 244, 126, 242),
+                    );
+                    if let Some((_, xp_cost)) = active_anvil.and_then(AnvilState::preview_output) {
+                        ctx.draw_text(
+                            Point::new(ax + 3.6 * (cell + gap), ay + cell + 6.0),
+                            format!("消耗 {xp_cost} 级经验"),
+                            10.5,
+                            Color::rgba(166, 248, 118, 248),
+                        );
+                    }
+                }
+                ContainerScreen::SmithingTable(_) => {
+                    let sx: f32 = left_x + 1.2 * (cell + gap);
+                    let sy: f32 = top_y + (cell + gap) * 0.85;
+                    ctx.draw_text(
+                        Point::new(left_x, top_y - 14.0),
+                        UI_SMITH_HINT_ZH.to_string(),
+                        10.0,
+                        Color::rgba(248, 212, 168, 240),
+                    );
+                    ctx.draw_text(
+                        Point::new(sx, sy - 14.0),
+                        UI_SMITH_BASE_ZH.to_string(),
+                        10.0,
+                        Color::rgba(220, 228, 236, 232),
+                    );
+                    ctx.draw_text(
+                        Point::new(sx + 2.2 * (cell + gap), sy - 14.0),
+                        UI_SMITH_INGOT_ZH.to_string(),
+                        10.0,
+                        Color::rgba(242, 178, 224, 238),
+                    );
+                    ctx.draw_text(
+                        Point::new(sx + 5.0 * (cell + gap), sy - 14.0),
+                        UI_SMITH_OUT_ZH.to_string(),
+                        10.0,
+                        Color::rgba(164, 244, 126, 242),
+                    );
+                }
+                ContainerScreen::Stonecutter(_) => {
+                    let cx: f32 = left_x + 2.6 * (cell + gap);
+                    ctx.draw_text(
+                        Point::new(left_x, top_y - 14.0),
+                        UI_CUTTER_HINT_ZH.to_string(),
+                        10.0,
+                        Color::rgba(220, 230, 238, 238),
+                    );
+                    ctx.draw_text(
+                        Point::new(cx, top_y + (cell + gap) * 0.85 - 14.0),
+                        UI_CUTTER_IN_ZH.to_string(),
+                        10.0,
+                        Color::rgba(228, 234, 242, 235),
+                    );
+                }
+                ContainerScreen::VillagerTrade => {
+                    ctx.draw_text(
+                        Point::new(left_x, top_y - 14.0),
+                        UI_TRADING_HINT_ZH.to_string(),
+                        10.5,
+                        Color::rgba(146, 246, 164, 245),
+                    );
+                    let emeralds: u16 = inv.count_item(HotbarItem::Emerald);
+                    ctx.draw_text(
+                        Point::new(left_x, top_y + 18.0),
+                        format!("当前背包绿宝石: {emeralds} 颗 · 点击右侧交易行实时成交"),
+                        12.0,
+                        Color::rgba(104, 242, 134, 250),
+                    );
+                }
             }
             ctx.draw_text(
                 Point::new(left_x, inv_y - 15.0),
@@ -1326,6 +1654,40 @@ impl InventoryUi {
                 draw_voxel_slot(ctx, rect, is_hotbar_sel, bg);
                 let stack_opt: Option<ItemStack> = match slot_ref {
                     ContainerSlotRef::CraftOutput => craft_preview,
+                    ContainerSlotRef::BrewReagent => {
+                        active_brew.and_then(BrewingStandState::try_get_reagent)
+                    }
+                    ContainerSlotRef::BrewFuel => {
+                        active_brew.and_then(BrewingStandState::try_get_fuel)
+                    }
+                    ContainerSlotRef::BrewBottle(idx) => {
+                        active_brew.and_then(|b: &BrewingStandState| {
+                            b.get_bottles().get(idx).copied().flatten()
+                        })
+                    }
+                    ContainerSlotRef::EnchantTarget => {
+                        active_enchant.and_then(EnchantingState::try_get_target)
+                    }
+                    ContainerSlotRef::EnchantLapis => {
+                        active_enchant.and_then(EnchantingState::try_get_lapis)
+                    }
+                    ContainerSlotRef::AnvilLeft => active_anvil.and_then(AnvilState::try_get_left),
+                    ContainerSlotRef::AnvilRight => {
+                        active_anvil.and_then(AnvilState::try_get_right)
+                    }
+                    ContainerSlotRef::AnvilOutput => active_anvil
+                        .and_then(AnvilState::preview_output)
+                        .map(|(st, _): (ItemStack, u32)| st),
+                    ContainerSlotRef::SmithBase => {
+                        active_smith.and_then(SmithingState::try_get_base)
+                    }
+                    ContainerSlotRef::SmithUpgrade => {
+                        active_smith.and_then(SmithingState::try_get_upgrade)
+                    }
+                    ContainerSlotRef::SmithOutput => {
+                        active_smith.and_then(SmithingState::preview_output)
+                    }
+                    ContainerSlotRef::StonecutterInput => active_cutter,
                     other => inv.read_slot(other, active_chest, active_furnace),
                 };
                 if let Some(stack) = stack_opt {
@@ -1369,7 +1731,172 @@ impl InventoryUi {
                 false,
                 Color::rgba(28, 32, 38, 228),
             );
-            if mode == GameMode::Creative
+            if matches!(self.get_container(), ContainerScreen::EnchantingTable(_)) {
+                ctx.draw_text(
+                    Point::new(eff_side_x, side_y),
+                    UI_ENCHANT_TITLE_SHORT.to_string(),
+                    11.5,
+                    Color::rgba(208, 174, 255, 250),
+                );
+                let offers: [Option<EnchantOffer>; 3] =
+                    active_enchant.map_or([None; 3], EnchantingState::offers);
+                let mut any_offer: bool = false;
+                for (tier, opt_offer) in offers.iter().enumerate() {
+                    let r: Rect =
+                        Rect::new(eff_side_x, side_y + 26.0 + tier as f32 * 54.0, side_w, 46.0);
+                    let hov: bool = point_in_rect(ptr, r);
+                    if let Some(offer) = opt_offer {
+                        any_offer = true;
+                        draw_voxel_slot(
+                            ctx,
+                            r,
+                            hov,
+                            if hov {
+                                Color::rgba(82, 58, 126, 246)
+                            } else {
+                                Color::rgba(52, 38, 86, 240)
+                            },
+                        );
+                        let line1: String =
+                            format!("{} Lv.{}", offer.get_enchant().name_zh(), offer.get_level());
+                        let line2: String = format!(
+                            "消耗 {}级经验 · {}青金石",
+                            offer.get_xp_cost(),
+                            offer.get_lapis_cost()
+                        );
+                        ctx.draw_text(
+                            Point::new(r.get_x() + 10.0, r.get_y() + 6.0),
+                            line1,
+                            11.5,
+                            Color::rgba(244, 224, 255, 255),
+                        );
+                        ctx.draw_text(
+                            Point::new(r.get_x() + 10.0, r.get_y() + 24.0),
+                            line2,
+                            10.0,
+                            Color::rgba(154, 242, 134, 242),
+                        );
+                    } else {
+                        draw_voxel_slot(ctx, r, false, Color::rgba(32, 34, 42, 220));
+                    }
+                }
+                if !any_offer {
+                    draw_centered_in_rect(
+                        ctx,
+                        Rect::new(eff_side_x, side_y + 196.0, side_w, 24.0),
+                        UI_ENCHANT_EMPTY_ZH,
+                        10.5,
+                        Color::rgba(186, 192, 208, 225),
+                    );
+                }
+            } else if matches!(self.get_container(), ContainerScreen::Stonecutter(_)) {
+                ctx.draw_text(
+                    Point::new(eff_side_x, side_y),
+                    UI_STONECUTTER_TITLE_SHORT.to_string(),
+                    11.5,
+                    Color::rgba(218, 232, 246, 248),
+                );
+                let offers: Vec<StonecutterOffer> = active_cutter
+                    .map_or_else(Vec::new, |st: ItemStack| {
+                        StonecutterOffer::offers_for(st.get_item())
+                    });
+                if offers.is_empty() {
+                    draw_centered_in_rect(
+                        ctx,
+                        Rect::new(eff_side_x, side_y + 44.0, side_w, 24.0),
+                        UI_CUTTER_EMPTY_ZH,
+                        10.5,
+                        Color::rgba(186, 194, 208, 225),
+                    );
+                } else {
+                    let row_h: f32 = 28.0;
+                    for (idx, offer) in offers.iter().take(10).enumerate() {
+                        let r: Rect = Rect::new(
+                            eff_side_x,
+                            side_y + 24.0 + idx as f32 * (row_h + 4.0),
+                            side_w,
+                            row_h,
+                        );
+                        let hov: bool = point_in_rect(ptr, r);
+                        draw_voxel_slot(
+                            ctx,
+                            r,
+                            hov,
+                            if hov {
+                                Color::rgba(62, 96, 74, 246)
+                            } else {
+                                Color::rgba(40, 48, 56, 238)
+                            },
+                        );
+                        let icon: ImageBuffer = self.icon_for(offer.get_output_item());
+                        ctx.draw_image(
+                            Rect::new(r.get_x() + 4.0, r.get_y() + 4.0, 20.0, 20.0),
+                            icon,
+                        );
+                        ctx.draw_text(
+                            Point::new(r.get_x() + 28.0, r.get_y() + 7.0),
+                            format!(
+                                "{} x{}",
+                                offer.get_output_item().name_zh(),
+                                offer.get_output_count()
+                            ),
+                            10.5,
+                            Color::rgba(244, 250, 246, 252),
+                        );
+                    }
+                }
+            } else if matches!(self.get_container(), ContainerScreen::VillagerTrade) {
+                ctx.draw_text(
+                    Point::new(eff_side_x, side_y),
+                    UI_TRADING_TITLE_SHORT.to_string(),
+                    11.5,
+                    Color::rgba(134, 248, 152, 250),
+                );
+                let row_h: f32 = 24.0;
+                for (idx, trade) in VillagerTrade::all().iter().take(12).enumerate() {
+                    let r: Rect = Rect::new(
+                        eff_side_x,
+                        side_y + 24.0 + idx as f32 * (row_h + 3.0),
+                        side_w,
+                        row_h,
+                    );
+                    let afford: bool =
+                        inv.count_item(trade.get_cost_item()) >= trade.get_cost_count();
+                    let hov: bool = point_in_rect(ptr, r);
+                    let fill: Color = if afford {
+                        if hov {
+                            Color::rgba(54, 118, 62, 246)
+                        } else {
+                            Color::rgba(42, 86, 48, 240)
+                        }
+                    } else {
+                        Color::rgba(38, 40, 46, 232)
+                    };
+                    draw_voxel_slot(ctx, r, false, fill);
+                    let icon: ImageBuffer = self.icon_for(trade.get_reward_item());
+                    ctx.draw_image(
+                        Rect::new(r.get_x() + 3.0, r.get_y() + 2.0, 20.0, 20.0),
+                        icon,
+                    );
+                    let txt: String = format!(
+                        "{}{} → {}x{}",
+                        trade.get_cost_count(),
+                        trade.get_cost_item().name_zh(),
+                        trade.get_reward_item().name_zh(),
+                        trade.get_reward_count()
+                    );
+                    ctx.draw_text(
+                        Point::new(r.get_x() + 26.0, r.get_y() + 5.0),
+                        txt,
+                        9.5,
+                        if afford {
+                            Color::rgba(246, 255, 242, 255)
+                        } else {
+                            Color::rgba(176, 182, 194, 220)
+                        },
+                    );
+                }
+            } else if mode == GameMode::Creative
                 && matches!(self.get_container(), ContainerScreen::Inventory2x2)
             {
                 ctx.draw_text(
@@ -1419,7 +1946,7 @@ impl InventoryUi {
                 }
             } else {
                 let indices: Vec<usize> = self.filtered_recipe_indices();
-                let list_y: f32 = side_y + 72.0;
+                let list_y: f32 = side_y + 88.0;
                 let row_h: f32 = 26.0;
                 let max_rows: usize =
                     (((side_y + side_h - 18.0 - list_y) / (row_h + 4.0)).floor() as usize).min(11);
@@ -1430,7 +1957,7 @@ impl InventoryUi {
                     10.5,
                     Color::rgba(162, 244, 122, 248),
                 );
-                let cats: [(Option<RecipeCategory>, &str); 7] = [
+                let cats: [(Option<RecipeCategory>, &str); 9] = [
                     (None, UI_CAT_ALL_ZH),
                     (
                         Some(RecipeCategory::Basics),
@@ -1450,16 +1977,24 @@ impl InventoryUi {
                         Some(RecipeCategory::Stations),
                         RecipeCategory::Stations.name_zh(),
                     ),
+                    (
+                        Some(RecipeCategory::Brewing),
+                        RecipeCategory::Brewing.name_zh(),
+                    ),
+                    (
+                        Some(RecipeCategory::Dimensions),
+                        RecipeCategory::Dimensions.name_zh(),
+                    ),
                 ];
-                let tab_cols: usize = 4;
+                let tab_cols: usize = 3;
                 let tab_w: f32 = (side_w - (tab_cols - 1) as f32 * 4.0) / tab_cols as f32;
-                let tab_h: f32 = 20.0;
+                let tab_h: f32 = 18.0;
                 for (idx, &(cat, label)) in cats.iter().enumerate() {
                     let col: usize = idx % tab_cols;
                     let row: usize = idx / tab_cols;
                     let tr: Rect = Rect::new(
                         eff_side_x + col as f32 * (tab_w + 4.0),
-                        side_y + 20.0 + row as f32 * (tab_h + 4.0),
+                        side_y + 20.0 + row as f32 * (tab_h + 3.0),
                         tab_w,
                         tab_h,
                     );
@@ -1474,7 +2009,7 @@ impl InventoryUi {
                             Color::rgba(38, 42, 50, 236)
                         },
                     );
-                    draw_centered_in_rect(ctx, tr, label, 9.5, Color::rgba(244, 248, 244, 248));
+                    draw_centered_in_rect(ctx, tr, label, 9.0, Color::rgba(244, 248, 244, 248));
                 }
                 let table_open: bool =
                     matches!(self.get_container(), ContainerScreen::CraftingTable3x3);
@@ -1842,6 +2377,22 @@ impl SlashCommand {
                 _ => Self::Message(UI_CMD_WEATHER_USAGE.to_string()),
             },
             "tp" => {
+                if let Some(dim_arg) = parts.get(1) {
+                    let low: String = dim_arg.to_ascii_lowercase();
+                    if low == CMD_OVERWORLD || low == "ow" || low == "主世界" {
+                        return Self::TeleportDimension(DimensionId::Overworld);
+                    }
+                    if low == CMD_NETHER || low == "地狱" || low == "下界" {
+                        return Self::TeleportDimension(DimensionId::Nether);
+                    }
+                    if low == CMD_HEAVEN || low == CMD_AETHER || low == "天堂" || low == "天境"
+                    {
+                        return Self::TeleportDimension(DimensionId::Heaven);
+                    }
+                    if low == CMD_END || low == "末地" {
+                        return Self::TeleportDimension(DimensionId::End);
+                    }
+                }
                 if parts.len() >= 4
                     && let (Ok(x), Ok(y), Ok(z)) = (
                         parts[1].parse::<f32>(),
@@ -1869,64 +2420,26 @@ impl SlashCommand {
                     .and_then(|s: &&str| s.parse::<u8>().ok())
                     .unwrap_or(1)
                     .clamp(1, 64);
-                match parts
-                    .get(1)
-                    .map(|s: &&str| s.to_ascii_lowercase())
-                    .as_deref()
+                let token: Option<String> = parts.get(1).map(|s: &&str| s.to_ascii_lowercase());
+                if let Some(tok) = token.as_deref()
+                    && let Some(&(_, item)) = CMD_GIVE_TABLE
+                        .iter()
+                        .find(|&&(k, _): &&(&str, HotbarItem)| k == tok)
                 {
-                    Some("sword") => Self::Give(HotbarItem::DiamondSword, count),
-                    Some("pickaxe" | "pick") => Self::Give(HotbarItem::DiamondPickaxe, count),
-                    Some("axe") => Self::Give(HotbarItem::DiamondAxe, count),
-                    Some("shovel") => Self::Give(HotbarItem::DiamondShovel, count),
-                    Some("bow") => Self::Give(HotbarItem::Bow, count),
-                    Some("arrow") => Self::Give(HotbarItem::Arrow, count),
-                    Some("apple") => Self::Give(HotbarItem::Apple, count),
-                    Some("bread") => Self::Give(HotbarItem::Bread, count),
-                    Some("steak" | "beef" | "food") => Self::Give(HotbarItem::CookedSteak, count),
-                    Some("bucket") => Self::Give(HotbarItem::EmptyBucket, count),
-                    Some("water" | "water_bucket") => Self::Give(HotbarItem::WaterBucket, count),
-                    Some("lava" | "lava_bucket") => Self::Give(HotbarItem::LavaBucket, count),
-                    Some("wind" | "wind_charge") => Self::Give(HotbarItem::WindCharge, count),
-                    Some("coal") => Self::Give(HotbarItem::Coal, count),
-                    Some("iron") => Self::Give(HotbarItem::IronIngot, count),
-                    Some("gold") => Self::Give(HotbarItem::GoldIngot, count),
-                    Some("diamond") => Self::Give(HotbarItem::Diamond, count),
-                    Some("stick") => Self::Give(HotbarItem::Stick, count),
-                    Some("torch") => Self::Give(HotbarItem::Block(BlockId::Torch), count),
-                    Some("table" | "crafting_table") => {
-                        Self::Give(HotbarItem::Block(BlockId::CraftingTable), count)
-                    }
-                    Some("furnace") => Self::Give(HotbarItem::Block(BlockId::Furnace), count),
-                    Some("chest") => Self::Give(HotbarItem::Block(BlockId::Chest), count),
-                    Some("bed") => Self::Give(HotbarItem::Block(BlockId::Bed), count),
-                    Some("tnt") => Self::Give(HotbarItem::Block(BlockId::Tnt), count),
-                    Some("wood" | "log") => Self::Give(HotbarItem::Block(BlockId::OakLog), count),
-                    Some("lantern") => Self::Give(HotbarItem::Block(BlockId::Lantern), count),
-                    Some("helmet") => Self::Give(HotbarItem::DiamondHelmet, count),
-                    Some("chestplate") => Self::Give(HotbarItem::DiamondChestplate, count),
-                    Some("leggings") => Self::Give(HotbarItem::DiamondLeggings, count),
-                    Some("boots") => Self::Give(HotbarItem::DiamondBoots, count),
-                    _ => Self::Message(UI_CMD_GIVE_USAGE.to_string()),
+                    return Self::Give(item, count);
                 }
+                Self::Message(UI_CMD_GIVE_USAGE.to_string())
             }
             CMD_HEAL => Self::Heal,
             CMD_SETSPAWN => Self::SetSpawn,
-            CMD_SUMMON => match parts
-                .get(1)
-                .map(|s: &&str| s.to_ascii_lowercase())
-                .as_deref()
-            {
-                Some("sheep") => Self::Summon(MobKind::Sheep),
-                Some("cow") => Self::Summon(MobKind::Cow),
-                Some("pig") => Self::Summon(MobKind::Pig),
-                Some("chicken") => Self::Summon(MobKind::Chicken),
-                Some("wolf") => Self::Summon(MobKind::Wolf),
-                Some("zombie") => Self::Summon(MobKind::Zombie),
-                Some("skeleton") => Self::Summon(MobKind::Skeleton),
-                Some("creeper") => Self::Summon(MobKind::Creeper),
-                Some("spider") => Self::Summon(MobKind::Spider),
-                _ => Self::Message(UI_CMD_SUMMON_USAGE.to_string()),
-            },
+            CMD_SUMMON => {
+                if let Some(arg) = parts.get(1)
+                    && let Some(kind) = MobKind::from_name(arg)
+                {
+                    return Self::Summon(kind);
+                }
+                Self::Message(UI_CMD_SUMMON_USAGE.to_string())
+            }
             CMD_CLEAR => Self::ClearInventory,
             CMD_KILL => Self::KillSelf,
             _ => Self::Message(format!("未知命令: {trimmed}")),

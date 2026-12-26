@@ -401,6 +401,17 @@ pub fn euv_minecraft_web_boot() {
         return;
     };
     let mut scene: MinecraftScene = MinecraftScene::create_with_mobile(false, false);
+    if let Ok(loc_val) = Reflect::get(win.as_ref(), &JsValue::from_str(WEB_PROP_LOCATION))
+        && let Ok(search_val) = Reflect::get(&loc_val, &JsValue::from_str(WEB_PROP_SEARCH))
+        && let Some(search_str) = search_val.as_string()
+        && let Some(pos) = search_str.find(WEB_QUERY_SHOWCASE)
+    {
+        let rest: &str = &search_str[pos + WEB_QUERY_SHOWCASE.len()..];
+        let preset: &str = rest.split('&').next().unwrap_or("");
+        if !preset.is_empty() {
+            scene.apply_showcase_preset(preset);
+        }
+    }
     scene.set_last_vp_w(init_w.max(64.0) as f32);
     scene.set_last_vp_h(init_h.max(64.0) as f32);
     scene.bind_safe_area_signal(app.safe_area_signal());

@@ -166,12 +166,47 @@ fn voxel_face_definitions() -> [VoxelFaceDef; 6] {
 /// - `[f32; 3]` - Per-channel linear tint multiplier (`[1.0, 1.0, 1.0]` for untinted blocks).
 fn biome_tint_for_material(mat: MaterialId, biome: BiomeId) -> [f32; 3] {
     match mat {
-        MaterialId::GrassTop | MaterialId::GrassSide | MaterialId::TallGrass => biome.grass_tint(),
-        MaterialId::OakLeaves | MaterialId::BirchLeaves | MaterialId::SpruceLeaves => {
-            biome.foliage_tint()
-        }
+        MaterialId::GrassTop
+        | MaterialId::GrassSide
+        | MaterialId::TallGrass
+        | MaterialId::AetherGrassTop
+        | MaterialId::AetherGrassSide => biome.grass_tint(),
+        MaterialId::OakLeaves
+        | MaterialId::BirchLeaves
+        | MaterialId::SpruceLeaves
+        | MaterialId::GoldenOakLeaves
+        | MaterialId::SkyrootLeaves => biome.foliage_tint(),
         _ => [1.0, 1.0, 1.0],
     }
+}
+
+/// Returns whether `block` uses dedicated non-full custom voxel geometry rather than a full unit cube.
+///
+/// # Arguments
+///
+/// - `BlockId` - Voxel block variant to classify.
+///
+/// # Returns
+///
+/// - `bool` - `true` when emitted by a custom sub-voxel mesher.
+fn is_custom_non_full_block(block: BlockId) -> bool {
+    matches!(
+        block,
+        BlockId::Torch
+            | BlockId::SoulTorch
+            | BlockId::NetherPortal
+            | BlockId::HeavenPortal
+            | BlockId::EndPortal
+            | BlockId::EndRod
+            | BlockId::EndCrystal
+            | BlockId::DragonEgg
+            | BlockId::BrewingStand
+            | BlockId::EnchantingTable
+            | BlockId::Anvil
+            | BlockId::Rail
+            | BlockId::ChorusPlant
+            | BlockId::ChorusFlower
+    )
 }
 
 /// Builds a full-detail greedy voxel mesh with smooth 4-voxel vertex lighting, biome tinting, flora, and torches.
@@ -215,8 +250,8 @@ fn build_chunk_mesh_full(coord: ChunkCoord, snap: &LightSnapshot) -> ChunkMesh {
                     );
                     continue;
                 }
-                if block == BlockId::Torch {
-                    emit_torch_post([lx, y, lz], &mut mat_verts, &mut mat_inds);
+                if is_custom_non_full_block(block) {
+                    emit_custom_block_mesh(snap, [lx, y, lz], block, &mut mat_verts, &mut mat_inds);
                     continue;
                 }
                 let lxi: i32 = lx as i32;
@@ -472,28 +507,527 @@ fn emit_flora_cross_quads(
     }
 }
 
-/// Emits a slim centered upright torch post (`0.42..0.58` XZ, `0.0..0.68` Y) with warm emissive light.
+/// Dispatches custom non-full block emitters for portals, torches, rods, crystals, stations, rails, and chorus.
+///
+/// # Arguments
+///
+/// - `&LightSnapshot` - 3x3 chunk neighborhood snapshot for neighbor checks and lighting.
+/// - `[usize; 3]` - Local voxel coordinates `[lx, y, lz]`.
+/// - `BlockId` - Custom non-full block variant to emit.
+/// - `&mut [Vec<QuantizedVertex3D>]` - Per-material vertex buffers.
+/// - `&mut [Vec<u32>]` - Per-material index buffers.
+fn emit_custom_block_mesh(
+    snap: &LightSnapshot,
+    pos: [usize; 3],
+    block: BlockId,
+    mat_verts: &mut [Vec<QuantizedVertex3D>],
+    mat_inds: &mut [Vec<u32>],
+) {
+    match block {
+        BlockId::Torch => emit_torch_post(pos, block, [255, 248, 232, 255], mat_verts, mat_inds),
+        BlockId::SoulTorch => {
+            emit_torch_post(pos, block, [215, 250, 255, 255], mat_verts, mat_inds);
+        }
+        BlockId::NetherPortal | BlockId::HeavenPortal => {
+            emit_vertical_portal_pane(snap, pos, block, mat_verts, mat_inds);
+        }
+        BlockId::EndPortal => {
+            let mat: MaterialId = MaterialId::from_block_face(block, BlockFace::Top);
+            emit_subvoxel_box(
+                pos,
+                [0.0, 0.68, 0.0],
+                [1.0, 0.82, 1.0],
+                [235, 220, 255, 255],
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+        }
+        BlockId::EndRod => {
+            let mat: MaterialId = MaterialId::from_block_face(block, BlockFace::North);
+            emit_subvoxel_box(
+                pos,
+                [0.36, 0.0, 0.36],
+                [0.64, 0.12, 0.64],
+                [238, 232, 246, 255],
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+            emit_subvoxel_box(
+                pos,
+                [0.43, 0.12, 0.43],
+                [0.57, 1.0, 0.57],
+                [255, 252, 255, 255],
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+        }
+        BlockId::EndCrystal => {
+            let mat: MaterialId = MaterialId::from_block_face(block, BlockFace::North);
+            emit_subvoxel_box(
+                pos,
+                [0.26, 0.30, 0.26],
+                [0.74, 0.78, 0.74],
+                [255, 225, 255, 255],
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+            emit_subvoxel_box(
+                pos,
+                [0.18, 0.42, 0.36],
+                [0.82, 0.66, 0.64],
+                [255, 245, 255, 255],
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+            emit_subvoxel_box(
+                pos,
+                [0.36, 0.22, 0.18],
+                [0.64, 0.86, 0.82],
+                [245, 215, 255, 255],
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+        }
+        BlockId::DragonEgg => {
+            let mat: MaterialId = MaterialId::from_block_face(block, BlockFace::North);
+            let col: [u8; 4] = sample_voxel_lit_rgba(snap, pos, true);
+            emit_subvoxel_box(
+                pos,
+                [0.18, 0.0, 0.18],
+                [0.82, 0.28, 0.82],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+            emit_subvoxel_box(
+                pos,
+                [0.12, 0.28, 0.12],
+                [0.88, 0.56, 0.88],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+            emit_subvoxel_box(
+                pos,
+                [0.22, 0.56, 0.22],
+                [0.78, 0.80, 0.78],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+            emit_subvoxel_box(
+                pos,
+                [0.34, 0.80, 0.34],
+                [0.66, 0.96, 0.66],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+        }
+        BlockId::BrewingStand => {
+            let mat: MaterialId = MaterialId::from_block_face(block, BlockFace::North);
+            let col: [u8; 4] = sample_voxel_lit_rgba(snap, pos, true);
+            emit_subvoxel_box(
+                pos,
+                [0.08, 0.0, 0.08],
+                [0.92, 0.14, 0.92],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+            emit_subvoxel_box(
+                pos,
+                [0.42, 0.14, 0.42],
+                [0.58, 0.88, 0.58],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+            emit_subvoxel_box(
+                pos,
+                [0.14, 0.22, 0.40],
+                [0.42, 0.54, 0.60],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+            emit_subvoxel_box(
+                pos,
+                [0.58, 0.22, 0.22],
+                [0.84, 0.54, 0.44],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+            emit_subvoxel_box(
+                pos,
+                [0.58, 0.22, 0.56],
+                [0.84, 0.54, 0.78],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+        }
+        BlockId::EnchantingTable => {
+            let mat_top: MaterialId = MaterialId::from_block_face(block, BlockFace::Top);
+            let col: [u8; 4] = sample_voxel_lit_rgba(snap, pos, true);
+            emit_subvoxel_box(
+                pos,
+                [0.0, 0.0, 0.0],
+                [1.0, 0.75, 1.0],
+                col,
+                mat_top,
+                mat_verts,
+                mat_inds,
+            );
+            emit_subvoxel_box(
+                pos,
+                [0.30, 0.78, 0.34],
+                [0.70, 0.90, 0.66],
+                col,
+                mat_top,
+                mat_verts,
+                mat_inds,
+            );
+        }
+        BlockId::Anvil => {
+            let mat: MaterialId = MaterialId::from_block_face(block, BlockFace::North);
+            let col: [u8; 4] = sample_voxel_lit_rgba(snap, pos, false);
+            emit_subvoxel_box(
+                pos,
+                [0.12, 0.0, 0.12],
+                [0.88, 0.25, 0.88],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+            emit_subvoxel_box(
+                pos,
+                [0.25, 0.25, 0.30],
+                [0.75, 0.62, 0.70],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+            emit_subvoxel_box(
+                pos,
+                [0.06, 0.62, 0.18],
+                [0.94, 1.0, 0.82],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+        }
+        BlockId::Rail => {
+            let mat: MaterialId = MaterialId::from_block_face(block, BlockFace::Top);
+            let col: [u8; 4] = sample_voxel_lit_rgba(snap, pos, false);
+            emit_subvoxel_box(
+                pos,
+                [0.0, 0.02, 0.0],
+                [1.0, 0.06, 1.0],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+        }
+        BlockId::ChorusPlant => {
+            let mat: MaterialId = MaterialId::from_block_face(block, BlockFace::North);
+            let col: [u8; 4] = sample_voxel_lit_rgba(snap, pos, false);
+            emit_subvoxel_box(
+                pos,
+                [0.22, 0.0, 0.22],
+                [0.78, 1.0, 0.78],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+            let x: i32 = pos[0] as i32;
+            let y: i32 = pos[1] as i32;
+            let z: i32 = pos[2] as i32;
+            if matches!(
+                snap.get_local_block(x + 1, y, z),
+                BlockId::ChorusPlant | BlockId::ChorusFlower
+            ) {
+                emit_subvoxel_box(
+                    pos,
+                    [0.78, 0.22, 0.26],
+                    [1.0, 0.78, 0.74],
+                    col,
+                    mat,
+                    mat_verts,
+                    mat_inds,
+                );
+            }
+            if matches!(
+                snap.get_local_block(x - 1, y, z),
+                BlockId::ChorusPlant | BlockId::ChorusFlower
+            ) {
+                emit_subvoxel_box(
+                    pos,
+                    [0.0, 0.22, 0.26],
+                    [0.22, 0.78, 0.74],
+                    col,
+                    mat,
+                    mat_verts,
+                    mat_inds,
+                );
+            }
+            if matches!(
+                snap.get_local_block(x, y, z + 1),
+                BlockId::ChorusPlant | BlockId::ChorusFlower
+            ) {
+                emit_subvoxel_box(
+                    pos,
+                    [0.26, 0.22, 0.78],
+                    [0.74, 0.78, 1.0],
+                    col,
+                    mat,
+                    mat_verts,
+                    mat_inds,
+                );
+            }
+            if matches!(
+                snap.get_local_block(x, y, z - 1),
+                BlockId::ChorusPlant | BlockId::ChorusFlower
+            ) {
+                emit_subvoxel_box(
+                    pos,
+                    [0.26, 0.22, 0.0],
+                    [0.74, 0.78, 0.22],
+                    col,
+                    mat,
+                    mat_verts,
+                    mat_inds,
+                );
+            }
+        }
+        BlockId::ChorusFlower => {
+            let mat: MaterialId = MaterialId::from_block_face(block, BlockFace::North);
+            let col: [u8; 4] = sample_voxel_lit_rgba(snap, pos, true);
+            emit_subvoxel_box(
+                pos,
+                [0.18, 0.10, 0.18],
+                [0.82, 0.90, 0.82],
+                col,
+                mat,
+                mat_verts,
+                mat_inds,
+            );
+        }
+        _ => {}
+    }
+}
+
+/// Samples a lit RGBA8 vertex color for a custom sub-voxel block at `pos`.
+///
+/// # Arguments
+///
+/// - `&LightSnapshot` - 3x3 chunk neighborhood snapshot.
+/// - `[usize; 3]` - Local voxel coordinates `[lx, y, lz]`.
+/// - `bool` - When `true`, boosts minimum luminance for softly glowing blocks.
+///
+/// # Returns
+///
+/// - `[u8; 4]` - Quantized linear RGBA8 vertex tint.
+fn sample_voxel_lit_rgba(snap: &LightSnapshot, pos: [usize; 3], soft_emissive: bool) -> [u8; 4] {
+    if soft_emissive {
+        return [248, 244, 255, 255];
+    }
+    let light: [f32; 3] = snap.sample_light_rgb(pos[0] as i32, pos[1] as i32, pos[2] as i32);
+    [
+        (light[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (light[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (light[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+        255,
+    ]
+}
+
+/// Emits a glowing translucent vertical portal pane aligned to its surrounding Obsidian or Glowstone frame.
+///
+/// # Arguments
+///
+/// - `&LightSnapshot` - 3x3 chunk neighborhood snapshot used to infer portal plane orientation.
+/// - `[usize; 3]` - Local voxel coordinates `[lx, y, lz]`.
+/// - `BlockId` - Portal block variant (`NetherPortal` or `HeavenPortal`).
+/// - `&mut [Vec<QuantizedVertex3D>]` - Per-material vertex buffers.
+/// - `&mut [Vec<u32>]` - Per-material index buffers.
+fn emit_vertical_portal_pane(
+    snap: &LightSnapshot,
+    pos: [usize; 3],
+    block: BlockId,
+    mat_verts: &mut [Vec<QuantizedVertex3D>],
+    mat_inds: &mut [Vec<u32>],
+) {
+    let x: i32 = pos[0] as i32;
+    let y: i32 = pos[1] as i32;
+    let z: i32 = pos[2] as i32;
+    let frame: BlockId = if block == BlockId::NetherPortal {
+        BlockId::Obsidian
+    } else {
+        BlockId::Glowstone
+    };
+    let align_x: bool = snap.get_local_block(x - 1, y, z) == block
+        || snap.get_local_block(x + 1, y, z) == block
+        || snap.get_local_block(x - 1, y, z) == frame
+        || snap.get_local_block(x + 1, y, z) == frame;
+    let (min_b, max_b): ([f32; 3], [f32; 3]) = if align_x {
+        ([0.0, 0.0, 0.38], [1.0, 1.0, 0.62])
+    } else {
+        ([0.38, 0.0, 0.0], [0.62, 1.0, 1.0])
+    };
+    let col: [u8; 4] = if block == BlockId::NetherPortal {
+        [255, 215, 255, 255]
+    } else {
+        [220, 252, 255, 255]
+    };
+    let mat: MaterialId = MaterialId::from_block_face(block, BlockFace::North);
+    emit_subvoxel_box(pos, min_b, max_b, col, mat, mat_verts, mat_inds);
+}
+
+/// Emits a six-face axis-aligned sub-voxel box inside voxel `pos` into the target material slice.
 ///
 /// # Arguments
 ///
 /// - `[usize; 3]` - Local voxel coordinates `[lx, y, lz]`.
+/// - `[f32; 3]` - Box minimum corner offsets in `[0.0, 1.0]`.
+/// - `[f32; 3]` - Box maximum corner offsets in `[0.0, 1.0]`.
+/// - `[u8; 4]` - Base RGBA8 vertex color before directional face shading.
+/// - `MaterialId` - Target PBR material slot.
+/// - `&mut [Vec<QuantizedVertex3D>]` - Per-material vertex buffers.
+/// - `&mut [Vec<u32>]` - Per-material index buffers.
+fn emit_subvoxel_box(
+    pos: [usize; 3],
+    bounds_min: [f32; 3],
+    bounds_max: [f32; 3],
+    color: [u8; 4],
+    mat: MaterialId,
+    mat_verts: &mut [Vec<QuantizedVertex3D>],
+    mat_inds: &mut [Vec<u32>],
+) {
+    let mat_idx: usize = mat.index();
+    if mat_idx >= mat_verts.len() {
+        return;
+    }
+    let verts: &mut Vec<QuantizedVertex3D> = &mut mat_verts[mat_idx];
+    let inds: &mut Vec<u32> = &mut mat_inds[mat_idx];
+    let x0: f32 = pos[0] as f32 + bounds_min[0];
+    let x1: f32 = pos[0] as f32 + bounds_max[0];
+    let y0: f32 = pos[1] as f32 + bounds_min[1];
+    let y1: f32 = pos[1] as f32 + bounds_max[1];
+    let z0: f32 = pos[2] as f32 + bounds_min[2];
+    let z1: f32 = pos[2] as f32 + bounds_max[2];
+    let uv_quad: [[f32; 2]; 4] = uvs();
+    let faces: [SubvoxelFaceDef; 6] = [
+        (
+            [0.0, 1.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]],
+            1.0,
+        ),
+        (
+            [0.0, -1.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [[x0, y0, z1], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1]],
+            0.84,
+        ),
+        (
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0],
+            [[x1, y1, z1], [x1, y0, z1], [x1, y0, z0], [x1, y1, z0]],
+            0.92,
+        ),
+        (
+            [-1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]],
+            0.92,
+        ),
+        (
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0],
+            [[x0, y1, z1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1]],
+            0.96,
+        ),
+        (
+            [0.0, 0.0, -1.0],
+            [-1.0, 0.0, 0.0],
+            [[x1, y1, z0], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0]],
+            0.96,
+        ),
+    ];
+    for (nrm, tan, corners, shade) in faces {
+        let base: u32 = verts.len() as u32;
+        let enc_n: [i16; 2] = encode_octahedral_i16(nrm);
+        let enc_t: [i16; 2] = encode_octahedral_i16(tan);
+        let shaded: [u8; 4] = [
+            ((color[0] as f32 * shade).round() as u16).min(255) as u8,
+            ((color[1] as f32 * shade).round() as u16).min(255) as u8,
+            ((color[2] as f32 * shade).round() as u16).min(255) as u8,
+            color[3],
+        ];
+        for i in 0..4_usize {
+            verts.push(QuantizedVertex3D::new(
+                quantize_chunk_local(corners[i]),
+                0,
+                enc_n,
+                enc_t,
+                [f32_to_f16(uv_quad[i][0]), f32_to_f16(uv_quad[i][1])],
+                shaded,
+            ));
+        }
+        inds.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+}
+
+/// Emits a slim centered upright torch post (`0.42..0.58` XZ, `0.0..0.68` Y) with emissive tint.
+///
+/// # Arguments
+///
+/// - `[usize; 3]` - Local voxel coordinates `[lx, y, lz]`.
+/// - `BlockId` - Torch block variant (`Torch` or `SoulTorch`).
+/// - `[u8; 4]` - Emissive RGBA8 tint color.
 /// - `&mut [Vec<QuantizedVertex3D>]` - Per-material vertex buffers.
 /// - `&mut [Vec<u32>]` - Per-material index buffers.
 fn emit_torch_post(
     pos: [usize; 3],
+    block: BlockId,
+    glow_col: [u8; 4],
     mat_verts: &mut [Vec<QuantizedVertex3D>],
     mat_inds: &mut [Vec<u32>],
 ) {
-    let mat: MaterialId = MaterialId::Torch;
-    let verts: &mut Vec<QuantizedVertex3D> = &mut mat_verts[mat.index()];
-    let inds: &mut Vec<u32> = &mut mat_inds[mat.index()];
+    let mat: MaterialId = MaterialId::from_block_face(block, BlockFace::North);
+    let mat_idx: usize = mat.index();
+    if mat_idx >= mat_verts.len() {
+        return;
+    }
+    let verts: &mut Vec<QuantizedVertex3D> = &mut mat_verts[mat_idx];
+    let inds: &mut Vec<u32> = &mut mat_inds[mat_idx];
     let x0: f32 = pos[0] as f32 + 0.42;
     let x1: f32 = pos[0] as f32 + 0.58;
     let y0: f32 = pos[1] as f32;
     let y1: f32 = pos[1] as f32 + 0.68;
     let z0: f32 = pos[2] as f32 + 0.42;
     let z1: f32 = pos[2] as f32 + 0.58;
-    let warm_col: [u8; 4] = [255, 248, 232, 255];
     let side_uvs: [[f32; 2]; 4] = [[0.39, 0.07], [0.39, 0.99], [0.61, 0.99], [0.61, 0.07]];
     let top_uvs: [[f32; 2]; 4] = [[0.42, 0.12], [0.42, 0.28], [0.58, 0.28], [0.58, 0.12]];
     let bot_uvs: [[f32; 2]; 4] = [[0.42, 0.75], [0.42, 0.95], [0.58, 0.95], [0.58, 0.75]];
@@ -546,7 +1080,7 @@ fn emit_torch_post(
                 enc_n,
                 enc_t,
                 [f32_to_f16(face_uvs[i][0]), f32_to_f16(face_uvs[i][1])],
-                warm_col,
+                glow_col,
             ));
         }
         inds.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
@@ -726,7 +1260,13 @@ fn sample_terrain_surface(
             let z: i32 = z0 + dz as i32;
             for y in (0..CHUNK_HEIGHT).rev() {
                 let block: BlockId = snap.get_local_block(x, y as i32, z);
-                if !block.is_air() && !block.is_flora() && block != BlockId::Torch {
+                if !block.is_air()
+                    && !block.is_flora()
+                    && !matches!(
+                        block,
+                        BlockId::Torch | BlockId::SoulTorch | BlockId::Rail | BlockId::EndRod
+                    )
+                {
                     column_tops.push((y + 1, block));
                     break;
                 }
@@ -974,18 +1514,19 @@ fn uvs() -> QuadUvCoordinates {
 ///
 /// - `bool` - `true` when the face is visible and should be meshed.
 fn should_emit_voxel_face(block: BlockId, neighbor: BlockId, dir_y: i32) -> bool {
+    let neighbor_occludes: bool = neighbor.is_opaque() && !is_custom_non_full_block(neighbor);
     if block.is_opaque() {
-        !neighbor.is_opaque()
+        !neighbor_occludes
     } else if block.is_liquid() {
         if neighbor == block {
             false
         } else if dir_y > 0 {
             true
         } else {
-            !neighbor.is_opaque()
+            !neighbor_occludes
         }
     } else {
-        neighbor != block && !neighbor.is_opaque()
+        neighbor != block && !neighbor_occludes
     }
 }
 
@@ -1103,7 +1644,10 @@ fn sample_smooth_corner_ao_and_light(
         blk_sum += bc as f32;
         count += 1.0;
     }
-    (ao, light_levels_to_rgb(sky_sum / count, blk_sum / count))
+    (
+        ao,
+        light_levels_to_rgb_for_dim(snap.dimension(), sky_sum / count, blk_sum / count),
+    )
 }
 
 /// Quantizes a chunk-local 3D position into normalized 16-bit unsigned coordinates.

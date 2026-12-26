@@ -2,8 +2,10 @@ use super::*;
 
 pub(crate) const MENU_BADGE_ZH: &str = "METAL PBR · 实时体素光影无限世界";
 pub(crate) const MENU_TITLE_EN: &str = "EUVCRAFT";
-pub(crate) const MENU_SUBTITLE_ZH: &str = "多群系生态 · 真体素光照 · 合成冶炼 · 存档世界";
-pub(crate) const MENU_FOOTER_ZH: &str = "Enter 快速进入 · 支持多存档、工作台、熔炉、箱子与光影切换";
+pub(crate) const MENU_SUBTITLE_ZH: &str =
+    "四维世界(主世界/地狱/天堂/末地) · 全生物Boss · 全套合成附魔酿造";
+pub(crate) const MENU_FOOTER_ZH: &str =
+    "Enter 快速进入 · 支持传送门、工作台、附魔台、酿造台、铁砧、锻造台与村民交易";
 pub(crate) const MENU_FOOTER_TOUCH_ZH: &str = "点选模式立即进入 · 触控与桌面双端自适应";
 pub(crate) const BTN_WORLD_SELECT_ZH: &str = "单人游戏 · 世界存档";
 pub(crate) const BTN_START_SURVIVAL_ZH: &str = "快速生存冒险";
@@ -82,6 +84,44 @@ pub(crate) const UI_FURNACE_TITLE: &str = "熔炉冶炼 (原料 / 燃料 / 产�
 pub(crate) const UI_FURNACE_TITLE_SHORT: &str = "熔炉冶炼";
 pub(crate) const UI_CHEST_TITLE: &str = "储物箱 (27格容器)";
 pub(crate) const UI_CHEST_TITLE_SHORT: &str = "储物箱";
+pub(crate) const UI_BREWING_TITLE: &str = "酿造台 (烈焰粉供能 · 药水炼制)";
+pub(crate) const UI_BREWING_TITLE_SHORT: &str = "酿造台";
+pub(crate) const UI_ENCHANT_TITLE: &str = "附魔台 (装备 + 青金石 · 书架加成)";
+pub(crate) const UI_ENCHANT_TITLE_SHORT: &str = "附魔台";
+pub(crate) const UI_ANVIL_TITLE: &str = "铁砧 (修复 / 附魔合并)";
+pub(crate) const UI_ANVIL_TITLE_SHORT: &str = "铁砧";
+pub(crate) const UI_SMITHING_TITLE: &str = "锻造台 (下界合金 / 重力圣装升级)";
+pub(crate) const UI_SMITHING_TITLE_SHORT: &str = "锻造台";
+pub(crate) const UI_STONECUTTER_TITLE: &str = "切石机 (精密石材雕琢)";
+pub(crate) const UI_STONECUTTER_TITLE_SHORT: &str = "切石机";
+pub(crate) const UI_TRADING_TITLE: &str = "村民交易所 (绿宝石物物交换)";
+pub(crate) const UI_TRADING_TITLE_SHORT: &str = "村民交易";
+pub(crate) const UI_BREW_REAGENT_ZH: &str = "药材";
+pub(crate) const UI_BREW_FUEL_ZH: &str = "烈焰粉";
+pub(crate) const UI_BREW_BOTTLES_ZH: &str = "药瓶 (3格)";
+pub(crate) const UI_BREW_HINT_ZH: &str =
+    "水瓶+下界疣→粗制药水，再加金西瓜/糖/烈焰粉/岩浆膏/金萝卜/恶魂泪";
+pub(crate) const UI_ENCHANT_ITEM_ZH: &str = "装备";
+pub(crate) const UI_ENCHANT_LAPIS_ZH: &str = "青金石";
+pub(crate) const UI_ENCHANT_HINT_ZH: &str = "放入工具/武器/护甲/书 + 青金石，点击右侧附魔条目";
+pub(crate) const UI_ANVIL_LEFT_ZH: &str = "主装备";
+pub(crate) const UI_ANVIL_RIGHT_ZH: &str = "材料/附魔书";
+pub(crate) const UI_ANVIL_OUT_ZH: &str = "锻造结果";
+pub(crate) const UI_ANVIL_HINT_ZH: &str = "修复耐久、合并同类附魔或打入附魔书";
+pub(crate) const UI_SMITH_BASE_ZH: &str = "钻石/紫晶装";
+pub(crate) const UI_SMITH_INGOT_ZH: &str = "合金/重力锭";
+pub(crate) const UI_SMITH_OUT_ZH: &str = "进阶圣装";
+pub(crate) const UI_SMITH_HINT_ZH: &str =
+    "钻石装+下界合金锭→合金装 · 钻石/紫晶装+重力圣锭→重力圣装";
+pub(crate) const UI_CUTTER_IN_ZH: &str = "原石材";
+pub(crate) const UI_CUTTER_HINT_ZH: &str = "放入原石/黑石/神圣石/末地石，点击右侧切石样式";
+pub(crate) const UI_TRADING_HINT_ZH: &str = "点击交易行即可使用绿宝石或材料与村民实时成交";
+pub(crate) const UI_DIM_BAR_OVERWORLD: &str = "主世界";
+pub(crate) const UI_DIM_BAR_NETHER: &str = "地狱";
+pub(crate) const UI_DIM_BAR_HEAVEN: &str = "天堂";
+pub(crate) const UI_DIM_BAR_END: &str = "末地";
+pub(crate) const UI_ENCHANT_EMPTY_ZH: &str = "请放入可附魔装备或书";
+pub(crate) const UI_CUTTER_EMPTY_ZH: &str = "请放入石材方块";
 pub(crate) const UI_TOGGLE_RECIPES_ZH: &str = "配方书";
 pub(crate) const UI_TOGGLE_CATALOG_ZH: &str = "物品库";
 pub(crate) const UI_TOGGLE_SLOTS_ZH: &str = "背包";
@@ -102,17 +142,16 @@ pub(crate) const UI_FURNACE_HINT_ZH: &str = "放入矿石/生肉 + 煤炭/木板
 pub(crate) const UI_CHEST_HINT_ZH: &str = "左键拾放 · 右键拆分 · Shift快速存取";
 pub(crate) const UI_RENAME_TITLE_ZH: &str = "重命名世界";
 pub(crate) const UI_RENAME_CONFIRM_ZH: &str = "保存名称";
-pub(crate) const UI_CMD_HELP_HINT: &str = "命令: /gamemode /time /weather /tp /fly /radius /give /heal /setspawn /summon /save /clear /kill";
+pub(crate) const UI_CMD_HELP_HINT: &str = "命令: /tp nether|heaven|end|overworld /summon <mob> /give <item> /gamemode /time /weather /fly /heal /save";
 pub(crate) const UI_CMD_EMPTY: &str = "空命令";
 pub(crate) const UI_CMD_GAMEMODE_USAGE: &str =
     "用法: /gamemode creative | survival | hardcore | spectator";
 pub(crate) const UI_CMD_TIME_USAGE: &str = "用法: /time set day|noon|sunset|night|<ticks>";
 pub(crate) const UI_CMD_WEATHER_USAGE: &str = "用法: /weather clear | rain | thunder";
-pub(crate) const UI_CMD_TP_USAGE: &str = "用法: /tp <x> <y> <z>";
+pub(crate) const UI_CMD_TP_USAGE: &str = "用法: /tp <x> <y> <z> 或 /tp overworld|nether|heaven|end";
 pub(crate) const UI_CMD_RADIUS_USAGE: &str = "用法: /radius <4..28>";
-pub(crate) const UI_CMD_GIVE_USAGE: &str = "用法: /give sword|pickaxe|axe|shovel|bow|apple|steak|torch|table|furnace|chest|bed|coal|iron|diamond|tnt [数量]";
-pub(crate) const UI_CMD_SUMMON_USAGE: &str =
-    "用法: /summon sheep|cow|pig|chicken|wolf|zombie|skeleton|creeper|spider";
+pub(crate) const UI_CMD_GIVE_USAGE: &str = "用法: /give sword|netherite|gravitite|trident|crossbow|elytra|flint_and_steel|eye|obsidian|glowstone|brew|enchant|anvil|smith|potion [数量]";
+pub(crate) const UI_CMD_SUMMON_USAGE: &str = "用法: /summon ender_dragon|wither|sun_spirit|warden|ghast|blaze|enderman|shulker|villager|iron_golem|horse|wolf|aerwhale|valkyrie ...";
 pub(crate) const CMD_GAMEMODE: &str = "gamemode";
 pub(crate) const CMD_CREATIVE: &str = "creative";
 pub(crate) const CMD_SURVIVAL: &str = "survival";
@@ -137,6 +176,69 @@ pub(crate) const CMD_SETSPAWN: &str = "setspawn";
 pub(crate) const CMD_SUMMON: &str = "summon";
 pub(crate) const CMD_SAVE: &str = "save";
 pub(crate) const CMD_KILL: &str = "kill";
+pub(crate) const CMD_OVERWORLD: &str = "overworld";
+pub(crate) const CMD_NETHER: &str = "nether";
+pub(crate) const CMD_HEAVEN: &str = "heaven";
+pub(crate) const CMD_AETHER: &str = "aether";
+pub(crate) const CMD_END: &str = "end";
+pub(crate) const CMD_GIVE_TABLE: [(&str, HotbarItem); 56] = [
+    ("sword", HotbarItem::DiamondSword),
+    ("netherite_sword", HotbarItem::NetheriteSword),
+    ("gravitite_sword", HotbarItem::GravititeSword),
+    ("pickaxe", HotbarItem::DiamondPickaxe),
+    ("pick", HotbarItem::DiamondPickaxe),
+    ("netherite_pickaxe", HotbarItem::NetheritePickaxe),
+    ("gravitite_pickaxe", HotbarItem::GravititePickaxe),
+    ("axe", HotbarItem::DiamondAxe),
+    ("shovel", HotbarItem::DiamondShovel),
+    ("bow", HotbarItem::Bow),
+    ("crossbow", HotbarItem::Crossbow),
+    ("trident", HotbarItem::Trident),
+    ("shield", HotbarItem::Shield),
+    ("elytra", HotbarItem::Elytra),
+    ("arrow", HotbarItem::Arrow),
+    ("flint_and_steel", HotbarItem::FlintAndSteel),
+    ("lighter", HotbarItem::FlintAndSteel),
+    ("eye", HotbarItem::EyeOfEnder),
+    ("eye_of_ender", HotbarItem::EyeOfEnder),
+    ("pearl", HotbarItem::EnderPearl),
+    ("fire_charge", HotbarItem::FireCharge),
+    ("totem", HotbarItem::TotemOfUndying),
+    ("apple", HotbarItem::Apple),
+    ("golden_apple", HotbarItem::GoldenApple),
+    ("bread", HotbarItem::Bread),
+    ("steak", HotbarItem::CookedSteak),
+    ("beef", HotbarItem::CookedSteak),
+    ("food", HotbarItem::CookedSteak),
+    ("bucket", HotbarItem::EmptyBucket),
+    ("water", HotbarItem::WaterBucket),
+    ("water_bucket", HotbarItem::WaterBucket),
+    ("lava", HotbarItem::LavaBucket),
+    ("lava_bucket", HotbarItem::LavaBucket),
+    ("wind", HotbarItem::WindCharge),
+    ("wind_charge", HotbarItem::WindCharge),
+    ("coal", HotbarItem::Coal),
+    ("iron", HotbarItem::IronIngot),
+    ("gold", HotbarItem::GoldIngot),
+    ("diamond", HotbarItem::Diamond),
+    ("emerald", HotbarItem::Emerald),
+    ("netherite", HotbarItem::NetheriteIngot),
+    ("gravitite", HotbarItem::GravititeIngot),
+    ("lapis", HotbarItem::LapisLazuli),
+    ("stick", HotbarItem::Stick),
+    ("torch", HotbarItem::Block(BlockId::Torch)),
+    ("table", HotbarItem::Block(BlockId::CraftingTable)),
+    ("furnace", HotbarItem::Block(BlockId::Furnace)),
+    ("chest", HotbarItem::Block(BlockId::Chest)),
+    ("bed", HotbarItem::Block(BlockId::Bed)),
+    ("obsidian", HotbarItem::Block(BlockId::Obsidian)),
+    ("glowstone", HotbarItem::Block(BlockId::Glowstone)),
+    ("enchant", HotbarItem::Block(BlockId::EnchantingTable)),
+    ("brew", HotbarItem::Block(BlockId::BrewingStand)),
+    ("anvil", HotbarItem::Block(BlockId::Anvil)),
+    ("smith", HotbarItem::Block(BlockId::SmithingTable)),
+    ("tnt", HotbarItem::Block(BlockId::Tnt)),
+];
 pub(crate) const COMPASS_LABELS: [(&str, f32); 8] = [
     ("N", 0.0),
     ("NW", 45.0),
@@ -147,53 +249,77 @@ pub(crate) const COMPASS_LABELS: [(&str, f32); 8] = [
     ("E", 270.0),
     ("NE", 315.0),
 ];
-pub(crate) const INVENTORY_ALL_ITEMS: [HotbarItem; 48] = [
+pub(crate) const INVENTORY_ALL_ITEMS: [HotbarItem; 72] = [
+    HotbarItem::NetheriteSword,
+    HotbarItem::GravititeSword,
     HotbarItem::DiamondSword,
+    HotbarItem::NetheritePickaxe,
+    HotbarItem::GravititePickaxe,
     HotbarItem::DiamondPickaxe,
     HotbarItem::DiamondAxe,
     HotbarItem::DiamondShovel,
-    HotbarItem::IronPickaxe,
-    HotbarItem::StonePickaxe,
-    HotbarItem::WoodPickaxe,
     HotbarItem::Bow,
+    HotbarItem::Crossbow,
+    HotbarItem::Trident,
+    HotbarItem::Shield,
+    HotbarItem::Elytra,
     HotbarItem::Arrow,
+    HotbarItem::FlintAndSteel,
+    HotbarItem::EyeOfEnder,
+    HotbarItem::EnderPearl,
+    HotbarItem::WaterBucket,
+    HotbarItem::LavaBucket,
+    HotbarItem::WindCharge,
+    HotbarItem::NetheriteHelmet,
+    HotbarItem::NetheriteChestplate,
+    HotbarItem::GravititeHelmet,
+    HotbarItem::GravititeChestplate,
     HotbarItem::DiamondHelmet,
     HotbarItem::DiamondChestplate,
     HotbarItem::DiamondLeggings,
     HotbarItem::DiamondBoots,
-    HotbarItem::IronChestplate,
-    HotbarItem::Apple,
-    HotbarItem::Bread,
+    HotbarItem::GoldenApple,
+    HotbarItem::EnchantedGoldenApple,
     HotbarItem::CookedSteak,
-    HotbarItem::EmptyBucket,
-    HotbarItem::WaterBucket,
-    HotbarItem::LavaBucket,
-    HotbarItem::WindCharge,
-    HotbarItem::Coal,
-    HotbarItem::IronIngot,
-    HotbarItem::GoldIngot,
-    HotbarItem::Diamond,
-    HotbarItem::Stick,
-    HotbarItem::Block(BlockId::Torch),
+    HotbarItem::PotionHealing,
+    HotbarItem::PotionSwiftness,
+    HotbarItem::PotionStrength,
+    HotbarItem::PotionFireResistance,
+    HotbarItem::PotionSlowFalling,
+    HotbarItem::Emerald,
+    HotbarItem::LapisLazuli,
+    HotbarItem::BlazePowder,
+    HotbarItem::NetheriteIngot,
+    HotbarItem::GravititeIngot,
+    HotbarItem::NetherStar,
+    HotbarItem::SunRelic,
+    HotbarItem::EnchantedBook,
     HotbarItem::Block(BlockId::CraftingTable),
     HotbarItem::Block(BlockId::Furnace),
+    HotbarItem::Block(BlockId::BlastFurnace),
+    HotbarItem::Block(BlockId::Smoker),
+    HotbarItem::Block(BlockId::EnchantingTable),
+    HotbarItem::Block(BlockId::BrewingStand),
+    HotbarItem::Block(BlockId::Anvil),
+    HotbarItem::Block(BlockId::SmithingTable),
+    HotbarItem::Block(BlockId::Stonecutter),
+    HotbarItem::Block(BlockId::Bookshelf),
     HotbarItem::Block(BlockId::Chest),
-    HotbarItem::Block(BlockId::Bed),
-    HotbarItem::Block(BlockId::Grass),
-    HotbarItem::Block(BlockId::Dirt),
-    HotbarItem::Block(BlockId::Stone),
-    HotbarItem::Block(BlockId::Cobblestone),
-    HotbarItem::Block(BlockId::Deepslate),
-    HotbarItem::Block(BlockId::TuffBricks),
-    HotbarItem::Block(BlockId::Brick),
-    HotbarItem::Block(BlockId::OakLog),
-    HotbarItem::Block(BlockId::OakPlanks),
-    HotbarItem::Block(BlockId::BirchPlanks),
-    HotbarItem::Block(BlockId::SprucePlanks),
-    HotbarItem::Block(BlockId::CherryPlanks),
-    HotbarItem::Block(BlockId::Sandstone),
-    HotbarItem::Block(BlockId::Glass),
-    HotbarItem::Block(BlockId::Lantern),
+    HotbarItem::Block(BlockId::EnderChest),
+    HotbarItem::Block(BlockId::ShulkerBox),
+    HotbarItem::Block(BlockId::Beacon),
+    HotbarItem::Block(BlockId::Obsidian),
     HotbarItem::Block(BlockId::Glowstone),
+    HotbarItem::Block(BlockId::EndPortalFrame),
+    HotbarItem::Block(BlockId::NetherBricks),
+    HotbarItem::Block(BlockId::CrimsonNylium),
+    HotbarItem::Block(BlockId::AetherGrass),
+    HotbarItem::Block(BlockId::BlueAercloud),
+    HotbarItem::Block(BlockId::AetherMarble),
+    HotbarItem::Block(BlockId::Sunstone),
+    HotbarItem::Block(BlockId::EndStone),
+    HotbarItem::Block(BlockId::PurpurBlock),
+    HotbarItem::Block(BlockId::EndRod),
+    HotbarItem::Block(BlockId::Torch),
     HotbarItem::Block(BlockId::Tnt),
 ];

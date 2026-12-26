@@ -53,7 +53,7 @@ pub struct WorldMeta {
     pub(crate) modified_blocks: u32,
 }
 
-/// Single persisted voxel edit overriding procedurally generated terrain.
+/// Single persisted voxel edit overriding procedurally generated terrain in a specific dimension.
 #[derive(Clone, Copy, CustomDebug, Eq, Getter, New, PartialEq)]
 pub struct BlockDelta {
     /// World integer X coordinate.
@@ -71,6 +71,10 @@ pub struct BlockDelta {
     /// Fluid level and falling-flag metadata byte.
     #[get(type(copy))]
     pub(crate) fluid_level: u8,
+    /// Dimension realm containing this voxel override (defaults to `DimensionId::Overworld`).
+    #[get(type(copy))]
+    #[new(skip)]
+    pub(crate) dimension: DimensionId,
 }
 
 /// Complete serializable snapshot of a single saved Minecraft world.
@@ -119,9 +123,9 @@ pub struct WorldSaveSnapshot {
     pub(crate) custom_spawn: Option<[f32; 3]>,
     /// Complete player inventory, armor, offhand, cursor, and crafting grid.
     pub(crate) inventory: PlayerInventory,
-    /// All placed chests and furnaces within this world.
+    /// All placed chests, furnaces, brewing stands, and Ender Chest state within this world.
     pub(crate) entities: BlockEntityStore,
-    /// Persisted terrain block overrides.
+    /// Persisted per-dimension terrain block overrides.
     pub(crate) deltas: Vec<BlockDelta>,
     /// Total blocks broken by the player in this world.
     #[get(type(copy))]
@@ -141,6 +145,20 @@ pub struct WorldSaveSnapshot {
     /// Number of completed progression quests in this world.
     #[get(type(copy))]
     pub(crate) quests_completed: u8,
+    /// Active dimension where the player is currently located.
+    #[get(type(copy))]
+    pub(crate) current_dimension: DimensionId,
+    /// Active timed potion and beacon status effects on the player.
+    pub(crate) status_effects: StatusEffectManager,
+    /// Whether the End dimension Ender Dragon boss has been defeated.
+    #[get(type(copy))]
+    pub(crate) dragon_defeated: bool,
+    /// Whether the Nether Wither boss has been defeated.
+    #[get(type(copy))]
+    pub(crate) wither_defeated: bool,
+    /// Whether the Heaven Sun Spirit boss has been defeated.
+    #[get(type(copy))]
+    pub(crate) sun_spirit_defeated: bool,
 }
 
 /// Atomic, versioned, CRC32-verified persistence facade over [`KeyValueStore`].

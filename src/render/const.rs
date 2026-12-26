@@ -65,15 +65,23 @@ pub(crate) const NATIVE_STREAM_MESH_BUDGET: usize = 16;
 pub(crate) const HOR_PLUS_REF_ASPECT: f32 = 1.45;
 /// Maximum vertical FOV in degrees applied under portrait Hor+ compensation.
 pub(crate) const HOR_PLUS_MAX_FOV_Y_DEG: f32 = 128.0;
-/// Maximum PBR texture mip uploads submitted per frame on WebAssembly to avoid single-frame GPU stalls.
+/// Maximum PBR texture mip uploads submitted per frame on WebAssembly to avoid single-frame GPU stalls across 120 materials.
 #[cfg(target_arch = "wasm32")]
-pub(crate) const WEB_MIP_BATCH_LIMIT: usize = 260;
+pub(crate) const WEB_MIP_BATCH_LIMIT: usize = 360;
 /// Frame index at which the WebAssembly PBR mip confirmation wave begins to guard against `KHR_parallel_shader_compile`.
 #[cfg(target_arch = "wasm32")]
-pub(crate) const WEB_MIP_WAVE2_START_FRAME: u32 = 20;
+pub(crate) const WEB_MIP_WAVE2_START_FRAME: u32 = 24;
 /// Near-field radius retained at full block-by-block mesh detail.
 pub(crate) const CHUNK_LOD_MEDIUM_RADIUS: f32 = 6.0;
 /// Distance at which the coarsest terrain proxy is selected.
 pub(crate) const CHUNK_LOD_FAR_RADIUS: f32 = 11.0;
 /// Forward-vector bias in chunks used to prioritize visible chunk meshing.
 pub(crate) const CHUNK_STREAM_FORWARD_BIAS: f32 = 0.75;
+/// Search radius in blocks around the camera for Beacon and Sunstone sky beams.
+pub(crate) const BEACON_BEAM_SEARCH_RADIUS: f32 = 96.0;
+/// Maximum simultaneous Beacon or Sunstone vertical sky beams rendered per frame.
+pub(crate) const MAX_BEACON_BEAMS: usize = 12;
+/// Vertical sky-beam column height in blocks emitted above active Beacons and Sunstone shrines.
+pub(crate) const BEACON_BEAM_HEIGHT: f32 = 120.0;
+/// Maximum distance in blocks between an End Crystal and the Ender Dragon for healing beams.
+pub(crate) const END_CRYSTAL_BEAM_RANGE: f32 = 48.0;

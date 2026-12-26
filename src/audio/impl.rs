@@ -227,6 +227,63 @@ impl MixerState {
                     rseed,
                 ));
             }
+            SoundEvent::PortalWhoosh => {
+                self.get_mut_voices().push(Voice::new(
+                    VoiceKind::WindWhoosh { lp: 0.0 },
+                    0.0,
+                    0.0,
+                    0.62,
+                    210.0 * jitter,
+                    0.46,
+                    rseed,
+                ));
+                for &mult in &AMETHYST_HARMONICS {
+                    self.get_mut_voices().push(Voice::new(
+                        VoiceKind::AmethystShimmer,
+                        0.0,
+                        0.0,
+                        0.55,
+                        520.0 * mult * jitter,
+                        0.14,
+                        rseed,
+                    ));
+                }
+            }
+            SoundEvent::BossRoar => {
+                self.get_mut_voices().push(Voice::new(
+                    VoiceKind::ExplosionBoom { lp: 0.0 },
+                    0.0,
+                    0.0,
+                    0.95,
+                    54.0,
+                    0.72,
+                    rseed,
+                ));
+            }
+            SoundEvent::EnchantChime | SoundEvent::LevelUp => {
+                for &mult in &AMETHYST_HARMONICS {
+                    self.get_mut_voices().push(Voice::new(
+                        VoiceKind::AmethystShimmer,
+                        0.0,
+                        0.0,
+                        0.48,
+                        780.0 * mult * jitter,
+                        0.18,
+                        rseed,
+                    ));
+                }
+            }
+            SoundEvent::AnvilClang => {
+                self.get_mut_voices().push(Voice::new(
+                    VoiceKind::GlassChime,
+                    0.0,
+                    0.0,
+                    0.34,
+                    440.0 * jitter,
+                    0.42,
+                    rseed,
+                ));
+            }
         }
     }
 

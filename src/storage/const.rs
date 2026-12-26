@@ -1,7 +1,7 @@
 /// Cross-platform key-value store namespace isolating EuvCraft saves and preferences.
 pub const STORAGE_NAMESPACE: &str = "euv_minecraft";
 /// Current persisted payload schema version written into every versioned envelope.
-pub const STORAGE_SCHEMA_VERSION: u32 = 1;
+pub const STORAGE_SCHEMA_VERSION: u32 = 2;
 /// Key-value storage key holding user graphics, audio, and input settings.
 pub const KEY_SETTINGS: &str = "settings";
 /// Key-value storage key holding the catalog index of created worlds.
@@ -11,6 +11,16 @@ pub const KEY_WORLD_PREFIX: &str = "world_";
 /// Suffix appended to primary storage keys for atomic pre-write backup copies.
 pub const KEY_BACKUP_SUFFIX: &str = "_bak";
 
+/// Oldest persisted payload schema version accepted for automatic lossless migration.
+pub(crate) const MIN_SUPPORTED_SCHEMA_VERSION: u32 = 1;
+/// Number of `#`-delimited sections in a legacy schema-v1 world snapshot body.
+pub(crate) const V1_SECTION_COUNT: usize = 10;
+/// Number of `#`-delimited sections in a schema-v2 world snapshot body.
+pub(crate) const V2_SECTION_COUNT: usize = 14;
+/// Maximum valid [`DimensionId`] wire discriminant (`0..=3`).
+pub(crate) const MAX_DIMENSION_RAW: u8 = 3;
+/// Maximum valid [`FurnaceKind`] wire discriminant (`0..=2`).
+pub(crate) const MAX_FURNACE_KIND_RAW: u8 = 2;
 /// Default chunk streaming render radius in chunks.
 pub(crate) const DEFAULT_RENDER_RADIUS: i32 = 12;
 /// Minimum clamped render radius accepted when loading settings.
@@ -39,11 +49,11 @@ pub(crate) const DEFAULT_WORLD_NAME: &str = "New World";
 pub(crate) const WORLD_ID_PREFIX: &str = "w_";
 /// Underscore separator used inside generated world identifiers.
 pub(crate) const UNDERSCORE_SEP: char = '_';
-/// Envelope version prefix character (`v1|...`).
+/// Envelope version prefix character (`v2|...`).
 pub(crate) const VERSION_PREFIX: char = 'v';
 /// Top-level envelope delimiter separating version, CRC32 checksum, and payload body.
 pub(crate) const PIPE_SEP: char = '|';
-/// Snapshot section delimiter separating metadata, player, environment, inventory, entities, deltas, and stats.
+/// Snapshot section delimiter separating metadata, player, environment, inventory, entities, deltas, stats, and v2 state.
 pub(crate) const SECTION_SEP: char = '#';
 /// List entry delimiter separating multiple items within a section or index.
 pub(crate) const SEMI_SEP: char = ';';
@@ -55,10 +65,14 @@ pub(crate) const COLON_SEP: char = ':';
 pub(crate) const AT_SEP: char = '@';
 /// Key-value delimiter separating block entity coordinates from slot payload.
 pub(crate) const EQ_SEP: char = '=';
-/// Sub-entry delimiter separating individual entries inside a chest or furnace record.
+/// Sub-entry delimiter separating individual entries inside a chest, furnace, or brewing stand record.
 pub(crate) const TILDE_SEP: char = '~';
 /// Run-length delimiter separating a block delta record from its positive-X repetition count.
 pub(crate) const RUN_SEP: char = '*';
+/// Pair delimiter separating an enchantment kind code from its level (`<kind>+<level>`).
+pub(crate) const ENCH_PAIR_SEP: char = '+';
+/// List delimiter separating multiple enchantment pairs inside a stack record.
+pub(crate) const ENCH_LIST_SEP: char = '/';
 /// Negative sign character emitted when encoding negative integers.
 pub(crate) const MINUS_CHAR: char = '-';
 /// Sentinel token encoding an empty `Option::None` field.
@@ -83,6 +97,14 @@ pub(crate) const TAG_FURNACES: &str = "F";
 pub(crate) const TAG_DELTAS: &str = "D";
 /// Snapshot section header tag for player lifetime statistics.
 pub(crate) const TAG_STATS: &str = "S";
+/// Snapshot section header tag for v2 dimension and boss progression flags.
+pub(crate) const TAG_V2_STATE: &str = "V";
+/// Snapshot section header tag for v2 active player status effects.
+pub(crate) const TAG_EFFECTS: &str = "X";
+/// Snapshot section header tag for v2 placed Brewing Stand block entities.
+pub(crate) const TAG_BREWING: &str = "B";
+/// Snapshot section header tag for v2 dimensional Ender Chest storage slots.
+pub(crate) const TAG_ENDER_CHEST: &str = "N";
 /// Reversed IEEE 802.3 CRC32 polynomial used for payload integrity verification.
 pub(crate) const CRC32_IEEE_POLY: u32 = 0xEDB8_8320;
 /// Fixed lowercase hexadecimal width of a 32-bit CRC checksum or `f32` bit pattern.

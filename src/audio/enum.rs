@@ -21,6 +21,16 @@ pub(crate) enum SoundEvent {
     Hurt,
     /// Gentle pentatonic ambient piano note.
     AmbientNote,
+    /// Swirling dimensional portal activation or travel whoosh.
+    PortalWhoosh,
+    /// Resonant boss roar for Ender Dragon, Wither, Sun Spirit, or Warden.
+    BossRoar,
+    /// Sparkling crystalline arcane enchanting chime.
+    EnchantChime,
+    /// Metallic blacksmith anvil forge clang.
+    AnvilClang,
+    /// Ascending harmonic level-up or achievement fanfare.
+    LevelUp,
 }
 
 /// Active synthesizer oscillator and filter family for a voice.

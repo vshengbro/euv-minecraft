@@ -21,6 +21,12 @@ pub enum ContainerScreen {
     CraftingTable3x3,
     Furnace([i32; 3]),
     Chest([i32; 3]),
+    BrewingStand([i32; 3]),
+    EnchantingTable([i32; 3]),
+    Anvil([i32; 3]),
+    SmithingTable([i32; 3]),
+    Stonecutter([i32; 3]),
+    VillagerTrade,
 }
 
 /// Mobile touch HUD activation mode configurable in the settings panel.
@@ -72,6 +78,7 @@ pub enum MenuAction {
     ResumeGame,
     SaveWorldNow,
     ToggleGameMode,
+    SwitchDimension(DimensionId),
     OpenSettings,
     OpenControls,
     BackFromSubmenu,
@@ -91,7 +98,7 @@ pub enum MenuAction {
     QuitGame,
 }
 
-/// Action triggered by clicking inside the inventory, crafting table, furnace, or chest screen.
+/// Action triggered by clicking inside the inventory, crafting table, furnace, chest, or workstation screen.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InventoryAction {
     Equip(HotbarItem),
@@ -100,6 +107,9 @@ pub enum InventoryAction {
     SlotRight(ContainerSlotRef),
     SlotShift(ContainerSlotRef),
     SelectCategory(Option<RecipeCategory>),
+    ApplyEnchantOffer(usize),
+    SelectStonecutter(usize),
+    ExecuteVillagerTrade(usize),
     ToggleSidePanel,
     Close,
 }
@@ -116,6 +126,7 @@ pub enum SlashCommand {
     WeatherRain,
     WeatherThunder,
     Teleport(f32, f32, f32),
+    TeleportDimension(DimensionId),
     ToggleFly,
     ShowSeed,
     SetRadius(i32),

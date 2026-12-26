@@ -337,7 +337,85 @@ pub(crate) fn sample_biome_with_gen(
     sample_biome_and_height_with_gen(wx, wz, seed, gen_type).0
 }
 
-/// Generates terrain, caves, ravines, ore veins, trees, flora, villages, landmarks, and BFS light.
+/// Evaluates the biome classification at world `(wx, wz)` for a given dimension and generation preset.
+///
+/// # Arguments
+///
+/// - `i32` - World X coordinate.
+/// - `i32` - World Z coordinate.
+/// - `u32` - World generation seed.
+/// - `WorldGenType` - World generation preset.
+/// - `DimensionId` - Target playable dimension.
+///
+/// # Returns
+///
+/// - `BiomeId` - Column biome identifier inside `dim`.
+pub(crate) fn sample_biome_in_dimension(
+    wx: i32,
+    wz: i32,
+    seed: u32,
+    gen_type: WorldGenType,
+    dim: DimensionId,
+) -> BiomeId {
+    match dim {
+        DimensionId::Overworld => sample_biome_with_gen(wx, wz, seed, gen_type),
+        DimensionId::Nether => sample_nether_biome(wx, wz, seed),
+        DimensionId::Heaven => sample_heaven_biome(wx, wz, seed),
+        DimensionId::End => sample_end_biome(wx, wz, seed),
+    }
+}
+
+/// Generates a full voxel chunk with terrain, ores, structures, and BFS lighting for any [`DimensionId`].
+///
+/// # Arguments
+///
+/// - `ChunkCoord` - Grid coordinate to generate.
+/// - `u32` - World generation seed.
+/// - `WorldGenType` - World generation preset (applied to Overworld generation).
+/// - `DimensionId` - Target dimension (`Overworld`, `Nether`, `Heaven`, or `End`).
+///
+/// # Returns
+///
+/// - `Chunk` - Fully populated voxel chunk with rebuilt lighting and metadata.
+pub(crate) fn generate_chunk_in_dimension(
+    coord: ChunkCoord,
+    seed: u32,
+    gen_type: WorldGenType,
+    dim: DimensionId,
+) -> Chunk {
+    match dim {
+        DimensionId::Overworld => {
+            if matches!(gen_type, WorldGenType::Flat) {
+                let mut chunk: Chunk = generate_flat_chunk(coord);
+                chunk.rebuild_metadata();
+                return chunk;
+            }
+            let mut chunk: Chunk = generate_chunk_terrain(coord, seed, gen_type);
+            place_chunk_ore_veins(&mut chunk, seed);
+            populate_overworld_underground_biomes(&mut chunk, seed);
+            populate_chunk_structures(&mut chunk, seed, gen_type);
+            chunk.rebuild_metadata();
+            chunk
+        }
+        DimensionId::Nether => {
+            let mut chunk: Chunk = generate_nether_chunk(coord, seed);
+            chunk.rebuild_metadata();
+            chunk
+        }
+        DimensionId::Heaven => {
+            let mut chunk: Chunk = generate_heaven_chunk(coord, seed);
+            chunk.rebuild_metadata();
+            chunk
+        }
+        DimensionId::End => {
+            let mut chunk: Chunk = generate_end_chunk(coord, seed);
+            chunk.rebuild_metadata();
+            chunk
+        }
+    }
+}
+
+/// Generates Overworld terrain, caves, ravines, ore veins, trees, flora, villages, landmarks, and BFS light.
 ///
 /// # Arguments
 ///
@@ -347,22 +425,13 @@ pub(crate) fn sample_biome_with_gen(
 ///
 /// # Returns
 ///
-/// - `Chunk` - Fully populated voxel chunk with rebuilt lighting and metadata.
+/// - `Chunk` - Fully populated Overworld voxel chunk with rebuilt lighting and metadata.
 pub(crate) fn build_full_chunk_with_gen(
     coord: ChunkCoord,
     seed: u32,
     gen_type: WorldGenType,
 ) -> Chunk {
-    if matches!(gen_type, WorldGenType::Flat) {
-        let mut chunk: Chunk = generate_flat_chunk(coord);
-        chunk.rebuild_metadata();
-        return chunk;
-    }
-    let mut chunk: Chunk = generate_chunk_terrain(coord, seed, gen_type);
-    place_chunk_ore_veins(&mut chunk, seed);
-    populate_chunk_structures(&mut chunk, seed, gen_type);
-    chunk.rebuild_metadata();
-    chunk
+    generate_chunk_in_dimension(coord, seed, gen_type, DimensionId::Overworld)
 }
 
 /// Generates a clean superflat builder chunk (`y=0` Bedrock, `1..=38` Stone, `39..=42` Dirt, `43` Grass).
@@ -629,6 +698,104 @@ fn place_chunk_ore_veins(chunk: &mut Chunk, seed: u32) {
             carve_ore_vein(chunk, [lx, ly, lz], size, ore, vs);
         }
     }
+    for v in 0..8_usize {
+        let vi: i32 = v as i32;
+        let vs: u32 = seed ^ 0xE3E4 ^ (v as u32).wrapping_mul(0x9E37_79B9);
+        let lx: i32 = (hash3d_f32(cx, vi, cz, vs ^ 0x41) * 14.0) as i32 + 1;
+        let lz: i32 = (hash3d_f32(cx, vi, cz, vs ^ 0x52) * 14.0) as i32 + 1;
+        let biome: BiomeId = chunk.biome_at(lx as usize, lz as usize);
+        if matches!(biome, BiomeId::Mountains | BiomeId::SnowyPeaks) {
+            let ly: i32 = 12 + (hash3d_f32(cx, vi, cz, vs ^ 0x63) * 42.0) as i32;
+            carve_ore_vein(chunk, [lx, ly, lz], 3, BlockId::EmeraldOre, vs);
+        }
+    }
+}
+
+/// Populates subterranean Deep Dark sculk ruins below `y = 22` and Lush Caves moss grottoes.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Overworld chunk receiving underground cave biome pockets.
+/// - `u32` - Deterministic world generation seed.
+fn populate_overworld_underground_biomes(chunk: &mut Chunk, seed: u32) {
+    let (ox, oz): (i32, i32) = chunk.get_coord().world_origin();
+    for lz in 0..CHUNK_SIZE {
+        let wz: i32 = oz + lz as i32;
+        let wz_f: f32 = wz as f32;
+        for lx in 0..CHUNK_SIZE {
+            let wx: i32 = ox + lx as i32;
+            let wx_f: f32 = wx as f32;
+            let th: usize = chunk.get_terrain_heights()[lz * CHUNK_SIZE + lx] as usize;
+            let dd_n: f32 = fbm_2d(wx_f * 0.015, wz_f * 0.015, 2, seed ^ 0xDD11);
+            if dd_n > 0.58 && th > 26 {
+                let pocket_ceil: usize = if dd_n > 0.65 { 16 } else { 14 };
+                if dd_n > 0.65 {
+                    for y in 11..=pocket_ceil {
+                        if y == 11 {
+                            chunk.set_block_raw(lx, y, lz, BlockId::Sculk);
+                        } else if y < pocket_ceil {
+                            let pillar: bool = wx.rem_euclid(5) == 0 && wz.rem_euclid(5) == 0;
+                            chunk.set_block_raw(
+                                lx,
+                                y,
+                                lz,
+                                if pillar {
+                                    BlockId::TuffBricks
+                                } else {
+                                    BlockId::Air
+                                },
+                            );
+                        } else {
+                            chunk.set_block_raw(lx, y, lz, BlockId::Deepslate);
+                        }
+                    }
+                }
+                for y in 3..22_usize {
+                    let cur: BlockId = chunk.get_block(lx, y, lz);
+                    if matches!(cur, BlockId::Deepslate | BlockId::Stone) {
+                        let above_air: bool = chunk.get_block(lx, y + 1, lz).is_air();
+                        let below_air: bool = chunk.get_block(lx, y - 1, lz).is_air();
+                        if above_air
+                            || (below_air && hash3d_f32(wx, y as i32, wz, seed ^ 0xDD44) > 0.55)
+                        {
+                            chunk.set_block_raw(lx, y, lz, BlockId::Sculk);
+                        }
+                    }
+                }
+            }
+            let lush_n: f32 = fbm_2d(wx_f * 0.016, wz_f * 0.016, 2, seed ^ 0x105C);
+            if lush_n > 0.58 && th > 38 {
+                if lush_n > 0.65 {
+                    chunk.set_block_raw(lx, 22, lz, BlockId::MossBlock);
+                    for y in 23..=26_usize {
+                        chunk.set_block_raw(lx, y, lz, BlockId::Air);
+                    }
+                    chunk.set_block_raw(lx, 27, lz, BlockId::MossBlock);
+                    if hash2d_f32(wx, wz, seed ^ 0x1099) > 0.90 {
+                        chunk.set_block_raw(lx, 26, lz, BlockId::Glowstone);
+                    }
+                }
+                for y in 18..=36_usize {
+                    if y + 4 >= th {
+                        break;
+                    }
+                    let cur: BlockId = chunk.get_block(lx, y, lz);
+                    if matches!(cur, BlockId::Stone | BlockId::Dirt) {
+                        let above_air: bool = chunk.get_block(lx, y + 1, lz).is_air();
+                        let below_air: bool = chunk.get_block(lx, y - 1, lz).is_air();
+                        if above_air {
+                            chunk.set_block_raw(lx, y, lz, BlockId::MossBlock);
+                        } else if below_air && hash3d_f32(wx, y as i32, wz, seed ^ 0x10AA) > 0.65 {
+                            chunk.set_block_raw(lx, y, lz, BlockId::MossBlock);
+                            if y > 20 && hash3d_f32(wx, y as i32, wz, seed ^ 0x10BB) > 0.88 {
+                                chunk.set_block_raw(lx, y - 1, lz, BlockId::Glowstone);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Places one clustered 3D random-walk ore or pocket vein inside stone/deepslate strata.
@@ -718,6 +885,8 @@ fn populate_chunk_structures(chunk: &mut Chunk, seed: u32, gen_type: WorldGenTyp
         build_voxel_white_building(chunk);
         build_sanctuary_voxel_trees(chunk);
     }
+    build_stronghold_end_portal_room(chunk);
+    build_ruined_nether_portal(chunk, seed, gen_type);
     build_procedural_world_landmarks(chunk, seed, gen_type);
     let (ox, oz): (i32, i32) = coord.world_origin();
     for lz in 2..(CHUNK_SIZE - 2) {
@@ -1189,6 +1358,1392 @@ fn place_swamp_oak_tree(chunk: &mut Chunk, tx: i32, base_y: i32, tz: i32) {
             }
         }
     }
+}
+
+/// Builds the Overworld Stronghold End Portal Room near `(48, 24, 48)` with 12 frames (3 pre-lit).
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target Overworld chunk receiving overlapping stronghold blocks.
+fn build_stronghold_end_portal_room(chunk: &mut Chunk) {
+    let (ox, oz): (i32, i32) = chunk.get_coord().world_origin();
+    let cx: i32 = STRONGHOLD_CENTER_X;
+    let cy: i32 = STRONGHOLD_CENTER_Y;
+    let cz: i32 = STRONGHOLD_CENTER_Z;
+    if ox + CHUNK_SIZE as i32 <= cx - 7
+        || ox > cx + 7
+        || oz + CHUNK_SIZE as i32 <= cz - 7
+        || oz > cz + 7
+    {
+        return;
+    }
+    for dz in -6..=6_i32 {
+        for dx in -6..=6_i32 {
+            let wx: i32 = cx + dx;
+            let wz: i32 = cz + dz;
+            let on_wall: bool = dx.abs() == 6 || dz.abs() == 6;
+            let is_corner: bool = dx.abs() == 6 && dz.abs() == 6;
+            for wy in (cy - 3)..=(cy + 6) {
+                let block: BlockId = if wy == cy - 3 || wy == cy + 6 {
+                    BlockId::TuffBricks
+                } else if on_wall {
+                    if is_corner {
+                        BlockId::Deepslate
+                    } else if wy == cy + 2 && (dx == 0 || dz == 0) {
+                        BlockId::Lantern
+                    } else {
+                        BlockId::TuffBricks
+                    }
+                } else if wy == cy - 2 {
+                    if dx.abs() <= 1 && dz.abs() <= 1 {
+                        BlockId::Lava
+                    } else {
+                        BlockId::TuffBricks
+                    }
+                } else {
+                    BlockId::Air
+                };
+                place_world_in_chunk(chunk, wx, wy, wz, block);
+            }
+        }
+    }
+    for dz in -2..=2_i32 {
+        for dx in -2..=2_i32 {
+            if dx.abs() <= 1 && dz.abs() <= 1 {
+                continue;
+            }
+            place_world_in_chunk(chunk, cx + dx, cy - 1, cz + dz, BlockId::TuffBricks);
+        }
+    }
+    for dx in -1..=1_i32 {
+        place_world_in_chunk(chunk, cx + dx, cy - 1, cz - 3, BlockId::TuffBricks);
+        place_world_in_chunk(chunk, cx + dx, cy - 1, cz - 4, BlockId::Cobblestone);
+    }
+    for d in -1..=1_i32 {
+        let north_b: BlockId = if d == 0 {
+            BlockId::EndPortalFrameLit
+        } else {
+            BlockId::EndPortalFrame
+        };
+        let south_b: BlockId = if d == 0 {
+            BlockId::EndPortalFrameLit
+        } else {
+            BlockId::EndPortalFrame
+        };
+        let east_b: BlockId = if d == 0 {
+            BlockId::EndPortalFrameLit
+        } else {
+            BlockId::EndPortalFrame
+        };
+        place_world_in_chunk(chunk, cx + d, cy, cz - 2, north_b);
+        place_world_in_chunk(chunk, cx + d, cy, cz + 2, south_b);
+        place_world_in_chunk(chunk, cx + 2, cy, cz + d, east_b);
+        place_world_in_chunk(chunk, cx - 2, cy, cz + d, BlockId::EndPortalFrame);
+    }
+    for d in -2..=2_i32 {
+        place_world_in_chunk(chunk, cx - 5, cy - 1, cz + d, BlockId::Bookshelf);
+        place_world_in_chunk(chunk, cx - 5, cy, cz + d, BlockId::Bookshelf);
+        place_world_in_chunk(chunk, cx + 5, cy - 1, cz + d, BlockId::Bookshelf);
+        place_world_in_chunk(chunk, cx + 5, cy, cz + d, BlockId::Bookshelf);
+    }
+    place_world_in_chunk(chunk, cx - 4, cy - 1, cz - 4, BlockId::EnchantingTable);
+    place_world_in_chunk(chunk, cx + 4, cy - 1, cz - 4, BlockId::Chest);
+    place_world_in_chunk(chunk, cx - 4, cy + 1, cz - 4, BlockId::Torch);
+    place_world_in_chunk(chunk, cx + 4, cy + 1, cz + 4, BlockId::Torch);
+}
+
+/// Builds a visible Ruined Nether Portal landmark near `(22, surface, 18)` with Obsidian and Glowstone accents.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target Overworld chunk receiving overlapping ruined portal blocks.
+/// - `u32` - World generation seed.
+/// - `WorldGenType` - Active world generation preset.
+fn build_ruined_nether_portal(chunk: &mut Chunk, seed: u32, gen_type: WorldGenType) {
+    let (ox, oz): (i32, i32) = chunk.get_coord().world_origin();
+    let cx: i32 = 22;
+    let cz: i32 = 18;
+    if ox + CHUNK_SIZE as i32 <= cx - 4
+        || ox > cx + 4
+        || oz + CHUNK_SIZE as i32 <= cz - 4
+        || oz > cz + 4
+    {
+        return;
+    }
+    let (_, raw_h): (BiomeId, i32) = sample_biome_and_height_with_gen(cx, cz, seed, gen_type);
+    let base_y: i32 = raw_h.max(SEA_LEVEL + 1).min(CHUNK_HEIGHT as i32 - 12);
+    for dz in -2..=2_i32 {
+        for dx in -2..=3_i32 {
+            let wx: i32 = cx + dx;
+            let wz: i32 = cz + dz;
+            if dx.abs() == 2 && dz.abs() == 2 {
+                continue;
+            }
+            for fy in (base_y - 6)..base_y {
+                place_world_in_chunk(chunk, wx, fy, wz, BlockId::Blackstone);
+            }
+            let surf: BlockId = if (wx + wz).rem_euclid(5) == 0 {
+                BlockId::MagmaBlock
+            } else if (wx * 3 + wz).rem_euclid(3) == 0 {
+                BlockId::Blackstone
+            } else {
+                BlockId::Netherrack
+            };
+            place_world_in_chunk(chunk, wx, base_y, wz, surf);
+            for cy in (base_y + 1)..=(base_y + 6) {
+                place_world_in_chunk(chunk, wx, cy, wz, BlockId::Air);
+            }
+        }
+    }
+    for x in (cx - 1)..=(cx + 2) {
+        place_world_in_chunk(chunk, x, base_y + 1, cz, BlockId::Obsidian);
+    }
+    for y in (base_y + 2)..=(base_y + 5) {
+        place_world_in_chunk(chunk, cx - 1, y, cz, BlockId::Obsidian);
+    }
+    for y in (base_y + 2)..=(base_y + 4) {
+        place_world_in_chunk(chunk, cx + 2, y, cz, BlockId::Obsidian);
+    }
+    place_world_in_chunk(chunk, cx, base_y + 5, cz, BlockId::Obsidian);
+    place_world_in_chunk(chunk, cx - 2, base_y + 1, cz, BlockId::Glowstone);
+    place_world_in_chunk(chunk, cx + 3, base_y + 1, cz - 1, BlockId::Glowstone);
+    place_world_in_chunk(chunk, cx - 1, base_y + 6, cz, BlockId::GoldOre);
+    place_world_in_chunk(chunk, cx + 1, base_y + 1, cz + 1, BlockId::Chest);
+}
+
+/// Samples the Nether biome at world `(wx, wz)` across all five distinct Nether realms.
+///
+/// # Arguments
+///
+/// - `i32` - World X coordinate.
+/// - `i32` - World Z coordinate.
+/// - `u32` - World generation seed.
+///
+/// # Returns
+///
+/// - `BiomeId` - Nether biome classification.
+fn sample_nether_biome(wx: i32, wz: i32, seed: u32) -> BiomeId {
+    let x: f32 = wx as f32;
+    let z: f32 = wz as f32;
+    let temp: f32 = fbm_2d(x * 0.011, z * 0.011, 2, seed ^ 0xA11F);
+    let humid: f32 = fbm_2d(x * 0.011, z * 0.011, 2, seed ^ 0xB22E);
+    if temp < 0.37 {
+        BiomeId::SoulSandValley
+    } else if temp > 0.63 {
+        BiomeId::BasaltDeltas
+    } else if humid < 0.40 {
+        BiomeId::CrimsonForest
+    } else if humid > 0.60 {
+        BiomeId::WarpedForest
+    } else {
+        BiomeId::NetherWastes
+    }
+}
+
+/// Generates a cavernous Nether chunk with bedrock ceiling/floor, lava sea, 5 biomes, ores, and Fortress.
+///
+/// # Arguments
+///
+/// - `ChunkCoord` - Target chunk coordinate.
+/// - `u32` - Deterministic world generation seed.
+///
+/// # Returns
+///
+/// - `Chunk` - Nether chunk prior to metadata rebuild.
+fn generate_nether_chunk(coord: ChunkCoord, seed: u32) -> Chunk {
+    let mut chunk: Chunk = Chunk::new_empty_in_dimension(coord, DimensionId::Nether);
+    let (ox, oz): (i32, i32) = coord.world_origin();
+    let mut density_grid: [f32; 5 * 32 * 5] = [0.0; 5 * 32 * 5];
+    for gy in 0..32_usize {
+        let wy_f: f32 = (gy * 4) as f32;
+        for gz in 0..5_usize {
+            let wz_f: f32 = (oz + (gz * 4) as i32) as f32;
+            for gx in 0..5_usize {
+                let wx_f: f32 = (ox + (gx * 4) as i32) as f32;
+                let n1: f32 =
+                    value_noise_3d(wx_f * 0.042, wy_f * 0.055, wz_f * 0.042, seed ^ 0x7711);
+                let n2: f32 =
+                    value_noise_3d(wx_f * 0.088, wy_f * 0.095, wz_f * 0.088, seed ^ 0x8822);
+                density_grid[(gy * 5 + gz) * 5 + gx] = n1 * 0.68 + n2 * 0.32;
+            }
+        }
+    }
+    let mut biomes: [BiomeId; CHUNK_SIZE * CHUNK_SIZE] =
+        [BiomeId::NetherWastes; CHUNK_SIZE * CHUNK_SIZE];
+    for lz in 0..CHUNK_SIZE {
+        let wz: i32 = oz + lz as i32;
+        let wz_f: f32 = wz as f32;
+        let gz: usize = lz / 4;
+        let fz: f32 = (lz & 3) as f32 * 0.25;
+        for lx in 0..CHUNK_SIZE {
+            let wx: i32 = ox + lx as i32;
+            let wx_f: f32 = wx as f32;
+            let gx: usize = lx / 4;
+            let fx: f32 = (lx & 3) as f32 * 0.25;
+            let biome: BiomeId = sample_nether_biome(wx, wz, seed);
+            biomes[lz * CHUNK_SIZE + lx] = biome;
+            chunk.set_biome(lx, lz, biome);
+            let floor_n: f32 = fbm_2d(wx_f * 0.018, wz_f * 0.018, 2, seed ^ 0x3141);
+            let ceil_n: f32 = fbm_2d(wx_f * 0.018, wz_f * 0.018, 2, seed ^ 0x5926);
+            let floor_y: f32 = 24.0 + floor_n * 26.0;
+            let ceil_y: f32 = 96.0 + ceil_n * 18.0;
+            let spawn_dist: f32 = wx_f.hypot(wz_f);
+            chunk.set_terrain_height(lx, lz, floor_y.round().clamp(24.0, 60.0) as u8);
+            chunk.set_block_raw(lx, 0, lz, BlockId::Bedrock);
+            chunk.set_block_raw(lx, CHUNK_HEIGHT - 1, lz, BlockId::Bedrock);
+            chunk.set_block_raw(lx, CHUNK_HEIGHT - 2, lz, BlockId::Bedrock);
+            for y in 1..=2_usize {
+                let b: BlockId = if hash3d_f32(wx, y as i32, wz, seed ^ 0x1234) < 0.55 {
+                    BlockId::Bedrock
+                } else {
+                    BlockId::Netherrack
+                };
+                chunk.set_block_raw(lx, y, lz, b);
+            }
+            for y in 124..=125_usize {
+                let b: BlockId = if hash3d_f32(wx, y as i32, wz, seed ^ 0x4321) < 0.60 {
+                    BlockId::Bedrock
+                } else {
+                    BlockId::Netherrack
+                };
+                chunk.set_block_raw(lx, y, lz, b);
+            }
+            let base_rock: BlockId = match biome {
+                BiomeId::BasaltDeltas => {
+                    if hash2d_f32(wx, wz, seed ^ 0xBA5A) > 0.45 {
+                        BlockId::Blackstone
+                    } else {
+                        BlockId::Basalt
+                    }
+                }
+                BiomeId::SoulSandValley => {
+                    if hash2d_f32(wx, wz, seed ^ 0x5011) > 0.50 {
+                        BlockId::SoulSoil
+                    } else {
+                        BlockId::Netherrack
+                    }
+                }
+                _ => BlockId::Netherrack,
+            };
+            for y in 3..124_usize {
+                let yi: i32 = y as i32;
+                let gy: usize = (y / 4).min(30);
+                let fy: f32 = (y & 3) as f32 * 0.25;
+                let i000: usize = (gy * 5 + gz) * 5 + gx;
+                let i100: usize = i000 + 1;
+                let i001: usize = i000 + 5;
+                let i101: usize = i001 + 1;
+                let i010: usize = i000 + 25;
+                let i110: usize = i010 + 1;
+                let i011: usize = i010 + 5;
+                let i111: usize = i011 + 1;
+                let x00: f32 = lerp(density_grid[i000], density_grid[i100], fx);
+                let x10: f32 = lerp(density_grid[i010], density_grid[i110], fx);
+                let x01: f32 = lerp(density_grid[i001], density_grid[i101], fx);
+                let x11: f32 = lerp(density_grid[i011], density_grid[i111], fx);
+                let n3d: f32 = lerp(lerp(x00, x10, fy), lerp(x01, x11, fy), fz);
+                let floor_bias: f32 = ((floor_y - yi as f32) / 14.0).clamp(-0.35, 0.55);
+                let ceil_bias: f32 = ((yi as f32 - ceil_y) / 14.0).clamp(-0.35, 0.55);
+                let mut solid: bool = (n3d + floor_bias + ceil_bias) > 0.56;
+                if spawn_dist < 9.5 && (NETHER_SPAWN_Y + 1..=NETHER_SPAWN_Y + 12).contains(&yi) {
+                    solid = false;
+                }
+                let block: BlockId = if solid {
+                    let is_delta_magma: bool = biome == BiomeId::BasaltDeltas
+                        && yi <= NETHER_LAVA_LEVEL + 4
+                        && hash3d_f32(wx, yi, wz, seed ^ 0x7A6A) > 0.78;
+                    let is_shore_magma: bool = (NETHER_LAVA_LEVEL - 1..=NETHER_LAVA_LEVEL + 2)
+                        .contains(&yi)
+                        && hash3d_f32(wx, yi, wz, seed ^ 0x6A6A) > 0.85;
+                    if is_delta_magma || is_shore_magma {
+                        BlockId::MagmaBlock
+                    } else {
+                        base_rock
+                    }
+                } else if yi <= NETHER_LAVA_LEVEL {
+                    BlockId::Lava
+                } else {
+                    BlockId::Air
+                };
+                chunk.set_block_raw(lx, y, lz, block);
+            }
+            for y in (NETHER_LAVA_LEVEL as usize + 1)..94_usize {
+                let cur: BlockId = chunk.get_block(lx, y, lz);
+                let above: BlockId = chunk.get_block(lx, y + 1, lz);
+                if cur.is_solid() && above.is_air() {
+                    let top: BlockId = match biome {
+                        BiomeId::CrimsonForest => BlockId::CrimsonNylium,
+                        BiomeId::WarpedForest => BlockId::WarpedNylium,
+                        BiomeId::SoulSandValley => {
+                            if hash2d_f32(wx, wz, seed ^ 0x5A1D) > 0.42 {
+                                BlockId::SoulSand
+                            } else {
+                                BlockId::SoulSoil
+                            }
+                        }
+                        BiomeId::BasaltDeltas => {
+                            if hash2d_f32(wx, wz, seed ^ 0xBABA) > 0.50 {
+                                BlockId::Basalt
+                            } else {
+                                BlockId::Blackstone
+                            }
+                        }
+                        _ => cur,
+                    };
+                    chunk.set_block_raw(lx, y, lz, top);
+                }
+            }
+        }
+    }
+    place_nether_ores(&mut chunk, seed);
+    for lz in 2..(CHUNK_SIZE - 2) {
+        let wz: i32 = oz + lz as i32;
+        for lx in 2..(CHUNK_SIZE - 2) {
+            let wx: i32 = ox + lx as i32;
+            let biome: BiomeId = biomes[lz * CHUNK_SIZE + lx];
+            let r: f32 = hash2d_f32(wx, wz, seed ^ 0xF011);
+            if matches!(biome, BiomeId::CrimsonForest | BiomeId::WarpedForest) && r > 0.945 {
+                let is_warped: bool = biome == BiomeId::WarpedForest;
+                for y in (NETHER_LAVA_LEVEL as usize + 2)..82_usize {
+                    let g: BlockId = chunk.get_block(lx, y, lz);
+                    let expected: BlockId = if is_warped {
+                        BlockId::WarpedNylium
+                    } else {
+                        BlockId::CrimsonNylium
+                    };
+                    if g == expected
+                        && chunk.get_block(lx, y + 1, lz).is_air()
+                        && chunk.get_block(lx, y + 6, lz).is_air()
+                        && chunk.get_block(lx, y + 9, lz).is_air()
+                    {
+                        place_nether_fungus(&mut chunk, wx, y as i32 + 1, wz, is_warped, seed);
+                        break;
+                    }
+                }
+            } else if biome == BiomeId::SoulSandValley && r > 0.955 {
+                for y in (NETHER_LAVA_LEVEL as usize + 2)..84_usize {
+                    if matches!(
+                        chunk.get_block(lx, y, lz),
+                        BlockId::SoulSand | BlockId::SoulSoil
+                    ) && chunk.get_block(lx, y + 1, lz).is_air()
+                    {
+                        if r > 0.978 {
+                            for dy in 1..=7_usize {
+                                if y + dy < 118 {
+                                    chunk.set_block_raw(lx, y + dy, lz, BlockId::Basalt);
+                                }
+                            }
+                        } else {
+                            chunk.set_block_raw(lx, y + 1, lz, BlockId::SoulTorch);
+                        }
+                        break;
+                    }
+                }
+            } else if biome == BiomeId::BasaltDeltas && r > 0.940 {
+                for y in (NETHER_LAVA_LEVEL as usize + 1)..84_usize {
+                    if matches!(
+                        chunk.get_block(lx, y, lz),
+                        BlockId::Basalt | BlockId::Blackstone
+                    ) && chunk.get_block(lx, y + 1, lz).is_air()
+                    {
+                        let spire_h: usize = 3 + ((r * 100.0) as usize % 5);
+                        for dy in 1..=spire_h {
+                            if y + dy < 118 {
+                                chunk.set_block_raw(lx, y + dy, lz, BlockId::Basalt);
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            if hash2d_f32(wx, wz, seed ^ 0x610E) > 0.978 {
+                for y in (72..118_usize).rev() {
+                    if chunk.get_block(lx, y, lz).is_solid()
+                        && chunk.get_block(lx, y - 1, lz).is_air()
+                    {
+                        for dz_g in -1..=1_i32 {
+                            for dx_g in -1..=1_i32 {
+                                let drop_h: i32 = if dx_g == 0 && dz_g == 0 {
+                                    3
+                                } else if dx_g.abs() + dz_g.abs() == 1 {
+                                    2
+                                } else {
+                                    1
+                                };
+                                for dy_g in 1..=drop_h {
+                                    place_world_in_chunk(
+                                        &mut chunk,
+                                        wx + dx_g,
+                                        y as i32 - dy_g,
+                                        wz + dz_g,
+                                        BlockId::Glowstone,
+                                    );
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    build_nether_fortress(&mut chunk);
+    build_nether_arrival_pad(&mut chunk);
+    chunk
+}
+
+/// Places a giant Crimson or Warped Nether fungus tree centered at `(tx, base_y, tz)`.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target Nether chunk.
+/// - `i32` - Trunk world X coordinate.
+/// - `i32` - Trunk base world Y coordinate.
+/// - `i32` - Trunk world Z coordinate.
+/// - `bool` - When `true`, uses Warped Stem and Warped Wart; otherwise Crimson.
+/// - `u32` - Deterministic seed for height variation.
+fn place_nether_fungus(
+    chunk: &mut Chunk,
+    tx: i32,
+    base_y: i32,
+    tz: i32,
+    is_warped: bool,
+    seed: u32,
+) {
+    let stem: BlockId = if is_warped {
+        BlockId::WarpedStem
+    } else {
+        BlockId::CrimsonStem
+    };
+    let wart: BlockId = if is_warped {
+        BlockId::WarpedWartBlock
+    } else {
+        BlockId::NetherWartBlock
+    };
+    let trunk_h: i32 = 5 + (hash2d_f32(tx, tz, seed ^ 0xF165) * 4.0) as i32;
+    for dy in 0..trunk_h {
+        place_world_in_chunk(chunk, tx, base_y + dy, tz, stem);
+    }
+    let cap_y: i32 = base_y + trunk_h - 2;
+    for dy in 0..=3_i32 {
+        let rad: i32 = if dy <= 1 { 2 } else { 1 };
+        for dz in -rad..=rad {
+            for dx in -rad..=rad {
+                if dy == 3 && dx.abs() + dz.abs() > 1 {
+                    continue;
+                }
+                if dx == 0 && dz == 0 && dy < 2 {
+                    continue;
+                }
+                let mat: BlockId = if dy == 1 && (dx.abs() == 1 && dz == 0) {
+                    BlockId::Glowstone
+                } else {
+                    wart
+                };
+                place_world_in_chunk(chunk, tx + dx, cap_y + dy, tz + dz, mat);
+            }
+        }
+    }
+}
+
+/// Populates `NetherQuartzOre`, `NetherGoldOre`, and deep `AncientDebris` veins inside a Nether chunk.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target Nether chunk.
+/// - `u32` - Deterministic world seed.
+fn place_nether_ores(chunk: &mut Chunk, seed: u32) {
+    let coord: ChunkCoord = chunk.get_coord();
+    let cx: i32 = coord.get_cx();
+    let cz: i32 = coord.get_cz();
+    let specs: [(BlockId, i32, i32, usize, usize, u32); 3] = [
+        (BlockId::NetherQuartzOre, 12, 114, 14, 7, 0x9101),
+        (BlockId::NetherGoldOre, 14, 108, 10, 6, 0x9202),
+        (BlockId::AncientDebris, 8, 24, 3, 2, 0x9303),
+    ];
+    let offsets: [[i32; 3]; 6] = [
+        [1, 0, 0],
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, -1, 0],
+        [0, 0, 1],
+        [0, 0, -1],
+    ];
+    for (ore, min_y, max_y, veins, size, salt) in specs {
+        let span: i32 = (max_y - min_y).max(1);
+        for v in 0..veins {
+            let vi: i32 = v as i32;
+            let vs: u32 = seed ^ salt ^ (v as u32).wrapping_mul(0x9E37_79B9);
+            let mut px: i32 = (hash3d_f32(cx, vi, cz, vs ^ 0x11) * 14.0) as i32 + 1;
+            let mut pz: i32 = (hash3d_f32(cx, vi, cz, vs ^ 0x22) * 14.0) as i32 + 1;
+            let mut py: i32 = min_y + (hash3d_f32(cx, vi, cz, vs ^ 0x33) * span as f32) as i32;
+            for step in 0..size {
+                let cur: BlockId = chunk.get_block(px as usize, py as usize, pz as usize);
+                if matches!(
+                    cur,
+                    BlockId::Netherrack | BlockId::Blackstone | BlockId::Basalt
+                ) {
+                    chunk.set_block_raw(px as usize, py as usize, pz as usize, ore);
+                }
+                let dir_idx: usize =
+                    (hash3d_f32(px, py + step as i32, pz, vs ^ 0xC3A5) * 6.0) as usize % 6;
+                let d: [i32; 3] = offsets[dir_idx];
+                px = (px + d[0]).clamp(0, CHUNK_SIZE as i32 - 1);
+                py = (py + d[1]).clamp(min_y, max_y);
+                pz = (pz + d[2]).clamp(0, CHUNK_SIZE as i32 - 1);
+            }
+        }
+    }
+}
+
+/// Builds the iconic Nether Brick Fortress with bridge columns, Soul Torches, and Blaze deck near `(28, 44, 0)`.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target Nether chunk receiving overlapping fortress blocks.
+fn build_nether_fortress(chunk: &mut Chunk) {
+    let (ox, oz): (i32, i32) = chunk.get_coord().world_origin();
+    let out_x: bool = ox + CHUNK_SIZE as i32 <= 10 || ox > 46;
+    let out_z: bool = oz + CHUNK_SIZE as i32 <= -18 || oz > 18;
+    if out_x || out_z {
+        return;
+    }
+    let deck_y: i32 = 44;
+    for x in 12..=44_i32 {
+        for z in -2..=2_i32 {
+            place_world_in_chunk(chunk, x, deck_y, z, BlockId::NetherBricks);
+            let rail: bool = z.abs() == 2;
+            for wy in 1..=6_i32 {
+                let b: BlockId = if rail && wy == 1 {
+                    BlockId::NetherBricks
+                } else if rail && wy == 2 && x.rem_euclid(4) == 0 {
+                    BlockId::SoulTorch
+                } else {
+                    BlockId::Air
+                };
+                place_world_in_chunk(chunk, x, deck_y + wy, z, b);
+            }
+        }
+        if x.rem_euclid(10) == 2 {
+            for py in 18..deck_y {
+                for dz in -1..=1_i32 {
+                    for dx in -1..=1_i32 {
+                        place_world_in_chunk(chunk, x + dx, py, dz, BlockId::NetherBricks);
+                    }
+                }
+            }
+        }
+    }
+    for z in -16..=16_i32 {
+        for x in 26..=30_i32 {
+            place_world_in_chunk(chunk, x, deck_y, z, BlockId::NetherBricks);
+            let rail: bool = x == 26 || x == 30;
+            for wy in 1..=6_i32 {
+                let b: BlockId = if rail && wy == 1 {
+                    BlockId::NetherBricks
+                } else if rail && wy == 2 && z.rem_euclid(5) == 0 {
+                    BlockId::SoulTorch
+                } else {
+                    BlockId::Air
+                };
+                place_world_in_chunk(chunk, x, deck_y + wy, z, b);
+            }
+        }
+    }
+    let fx: i32 = 28;
+    for dz in -5..=5_i32 {
+        for dx in -5..=5_i32 {
+            let wx: i32 = fx + dx;
+            let on_edge: bool = dx.abs() == 5 || dz.abs() == 5;
+            let is_corner: bool = dx.abs() == 5 && dz.abs() == 5;
+            place_world_in_chunk(chunk, wx, deck_y, dz, BlockId::NetherBricks);
+            for wy in 1..=8_i32 {
+                let is_brick: bool = (is_corner && wy <= 7)
+                    || (on_edge && (wy == 1 || wy == 5) && dx.abs() > 1 && dz.abs() > 1)
+                    || (wy == 4 && dx.abs() <= 3 && dz.abs() <= 3);
+                let b: BlockId = if is_brick {
+                    BlockId::NetherBricks
+                } else {
+                    BlockId::Air
+                };
+                place_world_in_chunk(chunk, wx, deck_y + wy, dz, b);
+            }
+        }
+    }
+    place_world_in_chunk(chunk, fx, deck_y + 5, 0, BlockId::MagmaBlock);
+    place_world_in_chunk(chunk, fx + 2, deck_y + 5, 2, BlockId::SoulTorch);
+    place_world_in_chunk(chunk, fx - 2, deck_y + 5, 2, BlockId::SoulTorch);
+    place_world_in_chunk(chunk, fx + 2, deck_y + 5, -2, BlockId::SoulTorch);
+    place_world_in_chunk(chunk, fx - 2, deck_y + 5, -2, BlockId::SoulTorch);
+    place_world_in_chunk(chunk, fx + 3, deck_y + 1, 3, BlockId::Chest);
+    place_world_in_chunk(chunk, fx - 3, deck_y + 1, 3, BlockId::NetherWartBlock);
+    place_world_in_chunk(chunk, fx - 3, deck_y + 1, 4, BlockId::SoulSand);
+}
+
+/// Builds the safe Nether arrival landing platform and lit Obsidian return portal near `(0, 48, 0)`.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target Nether chunk receiving overlapping arrival pad blocks.
+fn build_nether_arrival_pad(chunk: &mut Chunk) {
+    let (ox, oz): (i32, i32) = chunk.get_coord().world_origin();
+    let out_x: bool = ox + CHUNK_SIZE as i32 <= -4 || ox > 12;
+    let out_z: bool = oz + CHUNK_SIZE as i32 <= -4 || oz > 4;
+    if out_x || out_z {
+        return;
+    }
+    for z in -2..=2_i32 {
+        for x in -2..=2_i32 {
+            let pad: BlockId = if x.abs() == 2 || z.abs() == 2 {
+                BlockId::Obsidian
+            } else {
+                BlockId::NetherBricks
+            };
+            place_world_in_chunk(chunk, x, NETHER_SPAWN_Y, z, pad);
+            if x.abs() == 2 && z.abs() == 2 {
+                for py in 24..NETHER_SPAWN_Y {
+                    place_world_in_chunk(chunk, x, py, z, BlockId::NetherBricks);
+                }
+            }
+            for wy in 1..=6_i32 {
+                place_world_in_chunk(chunk, x, NETHER_SPAWN_Y + wy, z, BlockId::Air);
+            }
+        }
+    }
+    for x in 4..=12_i32 {
+        let step_y: i32 = NETHER_SPAWN_Y - ((x - 3) / 2).min(4);
+        for z in -1..=1_i32 {
+            place_world_in_chunk(chunk, x, step_y, z, BlockId::NetherBricks);
+            for wy in 1..=4_i32 {
+                place_world_in_chunk(chunk, x, step_y + wy, z, BlockId::Air);
+            }
+        }
+    }
+    for z in -2..=1_i32 {
+        place_world_in_chunk(chunk, 3, NETHER_SPAWN_Y, z, BlockId::Obsidian);
+        place_world_in_chunk(chunk, 3, NETHER_SPAWN_Y + 4, z, BlockId::Obsidian);
+    }
+    for y in (NETHER_SPAWN_Y + 1)..=(NETHER_SPAWN_Y + 3) {
+        place_world_in_chunk(chunk, 3, y, -2, BlockId::Obsidian);
+        place_world_in_chunk(chunk, 3, y, 1, BlockId::Obsidian);
+        place_world_in_chunk(chunk, 3, y, -1, BlockId::NetherPortal);
+        place_world_in_chunk(chunk, 3, y, 0, BlockId::NetherPortal);
+    }
+    place_world_in_chunk(chunk, -2, NETHER_SPAWN_Y + 1, -2, BlockId::SoulTorch);
+    place_world_in_chunk(chunk, -2, NETHER_SPAWN_Y + 1, 2, BlockId::SoulTorch);
+}
+
+/// Samples the Heaven Aether biome at world `(wx, wz)` across all three celestial sky realms.
+///
+/// # Arguments
+///
+/// - `i32` - World X coordinate.
+/// - `i32` - World Z coordinate.
+/// - `u32` - World generation seed.
+///
+/// # Returns
+///
+/// - `BiomeId` - Heaven biome classification.
+fn sample_heaven_biome(wx: i32, wz: i32, seed: u32) -> BiomeId {
+    let x: f32 = wx as f32;
+    let z: f32 = wz as f32;
+    if x.hypot(z) < 18.0 || (x - 32.0).hypot(z - 20.0) < 16.0 {
+        return BiomeId::CelestialSanctuary;
+    }
+    let n: f32 = fbm_2d(x * 0.015, z * 0.015, 2, seed ^ 0xAE11);
+    if n < 0.44 {
+        BiomeId::AetherHighlands
+    } else if n > 0.56 {
+        BiomeId::GoldenMeadow
+    } else {
+        BiomeId::CelestialSanctuary
+    }
+}
+
+/// Generates a Heaven Aether sky chunk with floating archipelagos, Aercloud layers, ores, trees, and temples.
+///
+/// # Arguments
+///
+/// - `ChunkCoord` - Target chunk coordinate.
+/// - `u32` - Deterministic world generation seed.
+///
+/// # Returns
+///
+/// - `Chunk` - Heaven chunk prior to metadata rebuild.
+fn generate_heaven_chunk(coord: ChunkCoord, seed: u32) -> Chunk {
+    let mut chunk: Chunk = Chunk::new_empty_in_dimension(coord, DimensionId::Heaven);
+    let (ox, oz): (i32, i32) = coord.world_origin();
+    for lz in 0..CHUNK_SIZE {
+        let wz: i32 = oz + lz as i32;
+        let wz_f: f32 = wz as f32;
+        for lx in 0..CHUNK_SIZE {
+            let wx: i32 = ox + lx as i32;
+            let wx_f: f32 = wx as f32;
+            let biome: BiomeId = sample_heaven_biome(wx, wz, seed);
+            chunk.set_biome(lx, lz, biome);
+            let cloud_n: f32 = fbm_2d(wx_f * 0.022, wz_f * 0.022, 2, seed ^ 0xC10D);
+            let d_cloud_anchor: f32 = (wx_f - 6.0).hypot(wz_f - 4.0);
+            if cloud_n > 0.54 || d_cloud_anchor < 11.0 {
+                let cloud_mid: i32 = 38 + ((cloud_n * 5.0) as i32).clamp(0, 4);
+                let cloud_mat: BlockId = if cloud_n > 0.65 || d_cloud_anchor < 5.0 {
+                    BlockId::GoldAercloud
+                } else {
+                    BlockId::BlueAercloud
+                };
+                for cy in (cloud_mid - 1).max(36)..=(cloud_mid + 1).min(44) {
+                    chunk.set_block_raw(lx, cy as usize, lz, cloud_mat);
+                }
+            }
+            let d_home: f32 = wx_f.hypot(wz_f);
+            let d_temple: f32 = (wx_f - 32.0).hypot(wz_f - 20.0);
+            let island_n: f32 = fbm_2d(wx_f * 0.014, wz_f * 0.014, 3, seed ^ 0xAE74);
+            let rolling: f32 = fbm_2d(wx_f * 0.026, wz_f * 0.026, 2, seed ^ 0xAE99);
+            let home_t: f32 = ((22.0 - d_home) / 22.0).clamp(0.0, 1.0);
+            let temple_t: f32 = ((18.0 - d_temple) / 18.0).clamp(0.0, 1.0);
+            let proc_t: f32 = ((island_n - 0.48) / 0.45).clamp(0.0, 1.0);
+            let strength: f32 = home_t.max(temple_t).max(proc_t);
+            if strength > 0.04 {
+                let mut top_y: f32 = 66.0 + strength * 24.0 + rolling * 10.0;
+                if home_t > 0.35 {
+                    top_y = lerp(
+                        top_y,
+                        HEAVEN_SPAWN_Y as f32,
+                        fade(((home_t - 0.35) / 0.35).clamp(0.0, 1.0)),
+                    );
+                }
+                if temple_t > 0.35 {
+                    top_y = lerp(
+                        top_y,
+                        76.0,
+                        fade(((temple_t - 0.35) / 0.35).clamp(0.0, 1.0)),
+                    );
+                }
+                let top_i: i32 = top_y.round().clamp(60.0, 104.0) as i32;
+                let depth: i32 = (4.0 + strength * 14.0 + rolling * 3.0).round() as i32;
+                let bot_i: i32 = (top_i - depth).max(56);
+                chunk.set_terrain_height(lx, lz, top_i as u8);
+                for y in bot_i..=top_i {
+                    let b: BlockId = if y == top_i {
+                        BlockId::AetherGrass
+                    } else if y >= top_i - 2 {
+                        BlockId::AetherDirt
+                    } else {
+                        BlockId::Holystone
+                    };
+                    chunk.set_block_raw(lx, y as usize, lz, b);
+                }
+            } else {
+                chunk.set_terrain_height(lx, lz, 0);
+            }
+        }
+    }
+    place_heaven_ores(&mut chunk, seed);
+    for lz in 2..(CHUNK_SIZE - 2) {
+        let wz: i32 = oz + lz as i32;
+        for lx in 2..(CHUNK_SIZE - 2) {
+            let wx: i32 = ox + lx as i32;
+            let th: i32 = chunk.get_terrain_heights()[lz * CHUNK_SIZE + lx] as i32;
+            if !(60..=102).contains(&th) {
+                continue;
+            }
+            if (wx as f32).hypot(wz as f32) < 10.0
+                || ((wx - 32) as f32).hypot((wz - 20) as f32) < 11.0
+            {
+                continue;
+            }
+            if chunk.get_block(lx, th as usize, lz) != BlockId::AetherGrass {
+                continue;
+            }
+            let biome: BiomeId = chunk.biome_at(lx, lz);
+            let r: f32 = hash2d_f32(wx, wz, seed ^ 0xAE55);
+            if r > 0.962 {
+                let is_golden: bool = match biome {
+                    BiomeId::GoldenMeadow => true,
+                    BiomeId::CelestialSanctuary => r > 0.972,
+                    _ => r > 0.986,
+                };
+                place_heaven_tree(&mut chunk, wx, th + 1, wz, is_golden);
+            } else if r > 0.915 {
+                let flora: BlockId = if r > 0.945 {
+                    BlockId::Dandelion
+                } else {
+                    BlockId::TallGrass
+                };
+                chunk.set_block_raw(lx, (th + 1) as usize, lz, flora);
+            }
+        }
+    }
+    build_heaven_sanctuary(&mut chunk);
+    build_heaven_sun_temple(&mut chunk);
+    chunk
+}
+
+/// Places a Golden Oak or Skyroot tree on a floating Heaven Aether island.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target Heaven chunk.
+/// - `i32` - Trunk world X coordinate.
+/// - `i32` - Trunk base world Y coordinate.
+/// - `i32` - Trunk world Z coordinate.
+/// - `bool` - When `true`, builds a Golden Oak; otherwise builds a Skyroot tree.
+fn place_heaven_tree(chunk: &mut Chunk, tx: i32, base_y: i32, tz: i32, is_golden: bool) {
+    let log: BlockId = if is_golden {
+        BlockId::GoldenOakLog
+    } else {
+        BlockId::SkyrootLog
+    };
+    let leaves: BlockId = if is_golden {
+        BlockId::GoldenOakLeaves
+    } else {
+        BlockId::SkyrootLeaves
+    };
+    let trunk_h: i32 = if is_golden { 6 } else { 5 };
+    for dy in 0..trunk_h {
+        place_world_in_chunk(chunk, tx, base_y + dy, tz, log);
+    }
+    let crown_y: i32 = base_y + trunk_h - 2;
+    for dy in 0..=3_i32 {
+        let rad: i32 = if dy <= 1 { 2 } else { 1 };
+        for dz in -rad..=rad {
+            for dx in -rad..=rad {
+                if dy == 3 && dx.abs() + dz.abs() > 1 {
+                    continue;
+                }
+                if dx == 0 && dz == 0 && dy < 2 {
+                    continue;
+                }
+                place_world_in_chunk(chunk, tx + dx, crown_y + dy, tz + dz, leaves);
+            }
+        }
+    }
+}
+
+/// Populates `AmbrosiumOre`, `ZaniteOre`, and `GravititeOre` inside Heaven Holystone island cores.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target Heaven chunk.
+/// - `u32` - Deterministic world seed.
+fn place_heaven_ores(chunk: &mut Chunk, seed: u32) {
+    let coord: ChunkCoord = chunk.get_coord();
+    let cx: i32 = coord.get_cx();
+    let cz: i32 = coord.get_cz();
+    let specs: [(BlockId, i32, i32, usize, usize, u32); 3] = [
+        (BlockId::AmbrosiumOre, 58, 98, 14, 6, 0xA101),
+        (BlockId::ZaniteOre, 56, 88, 10, 5, 0xA202),
+        (BlockId::GravititeOre, 56, 74, 8, 4, 0xA303),
+    ];
+    let offsets: [[i32; 3]; 6] = [
+        [1, 0, 0],
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, -1, 0],
+        [0, 0, 1],
+        [0, 0, -1],
+    ];
+    for (ore, min_y, max_y, veins, size, salt) in specs {
+        let span: i32 = (max_y - min_y).max(1);
+        for v in 0..veins {
+            let vi: i32 = v as i32;
+            let vs: u32 = seed ^ salt ^ (v as u32).wrapping_mul(0x9E37_79B9);
+            let mut px: i32 = (hash3d_f32(cx, vi, cz, vs ^ 0x11) * 14.0) as i32 + 1;
+            let mut pz: i32 = (hash3d_f32(cx, vi, cz, vs ^ 0x22) * 14.0) as i32 + 1;
+            let mut py: i32 = min_y + (hash3d_f32(cx, vi, cz, vs ^ 0x33) * span as f32) as i32;
+            for step in 0..size {
+                if chunk.get_block(px as usize, py as usize, pz as usize) == BlockId::Holystone {
+                    chunk.set_block_raw(px as usize, py as usize, pz as usize, ore);
+                }
+                let dir_idx: usize =
+                    (hash3d_f32(px, py + step as i32, pz, vs ^ 0xC3A5) * 6.0) as usize % 6;
+                let d: [i32; 3] = offsets[dir_idx];
+                px = (px + d[0]).clamp(0, CHUNK_SIZE as i32 - 1);
+                py = (py + d[1]).clamp(min_y, max_y);
+                pz = (pz + d[2]).clamp(0, CHUNK_SIZE as i32 - 1);
+            }
+        }
+    }
+}
+
+/// Builds the Heaven Sky Sanctuary arrival colonnade and return Heaven Portal near `(0, 74, 0)`.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target Heaven chunk receiving overlapping sanctuary blocks.
+fn build_heaven_sanctuary(chunk: &mut Chunk) {
+    let (ox, oz): (i32, i32) = chunk.get_coord().world_origin();
+    let out_x: bool = ox + CHUNK_SIZE as i32 <= -8 || ox > 8;
+    let out_z: bool = oz + CHUNK_SIZE as i32 <= -8 || oz > 8;
+    if out_x || out_z {
+        return;
+    }
+    let y0: i32 = HEAVEN_SPAWN_Y;
+    for z in -6..=6_i32 {
+        for x in -6..=6_i32 {
+            if x.abs() == 6 && z.abs() == 6 {
+                continue;
+            }
+            let floor: BlockId = if (x + z).rem_euclid(2) == 0 {
+                BlockId::AetherMarble
+            } else {
+                BlockId::HolystoneBricks
+            };
+            place_world_in_chunk(chunk, x, y0 - 1, z, BlockId::Holystone);
+            place_world_in_chunk(chunk, x, y0, z, floor);
+            for wy in 1..=8_i32 {
+                place_world_in_chunk(chunk, x, y0 + wy, z, BlockId::Air);
+            }
+            let is_pillar: bool =
+                (x.abs() == 5 && (z == -5 || z == 0 || z == 5)) || (z.abs() == 5 && x == 0);
+            if is_pillar {
+                for wy in 1..=5_i32 {
+                    place_world_in_chunk(chunk, x, y0 + wy, z, BlockId::AetherMarble);
+                }
+                place_world_in_chunk(chunk, x, y0 + 6, z, BlockId::Sunstone);
+            }
+        }
+    }
+    for z in -2..=1_i32 {
+        place_world_in_chunk(chunk, 4, y0, z, BlockId::Glowstone);
+        place_world_in_chunk(chunk, 4, y0 + 4, z, BlockId::Glowstone);
+    }
+    for y in (y0 + 1)..=(y0 + 3) {
+        place_world_in_chunk(chunk, 4, y, -2, BlockId::Glowstone);
+        place_world_in_chunk(chunk, 4, y, 1, BlockId::Glowstone);
+        place_world_in_chunk(chunk, 4, y, -1, BlockId::HeavenPortal);
+        place_world_in_chunk(chunk, 4, y, 0, BlockId::HeavenPortal);
+    }
+}
+
+/// Builds the celestial Sun Temple colonnade and blazing Sunstone shrine near `(32, 76, 20)`.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target Heaven chunk receiving overlapping Sun Temple blocks.
+fn build_heaven_sun_temple(chunk: &mut Chunk) {
+    let (ox, oz): (i32, i32) = chunk.get_coord().world_origin();
+    let cx: i32 = 32;
+    let cz: i32 = 20;
+    let y0: i32 = 76;
+    if ox + CHUNK_SIZE as i32 <= cx - 9
+        || ox > cx + 9
+        || oz + CHUNK_SIZE as i32 <= cz - 9
+        || oz > cz + 9
+    {
+        return;
+    }
+    for dz in -7..=7_i32 {
+        for dx in -7..=7_i32 {
+            let wx: i32 = cx + dx;
+            let wz: i32 = cz + dz;
+            let floor: BlockId = if dx.abs() <= 2 && dz.abs() <= 2 {
+                BlockId::Sunstone
+            } else if (dx + dz).rem_euclid(2) == 0 {
+                BlockId::AetherMarble
+            } else {
+                BlockId::HolystoneBricks
+            };
+            place_world_in_chunk(chunk, wx, y0 - 1, wz, BlockId::HolystoneBricks);
+            place_world_in_chunk(chunk, wx, y0, wz, floor);
+            for wy in 1..=10_i32 {
+                place_world_in_chunk(chunk, wx, y0 + wy, wz, BlockId::Air);
+            }
+            let on_col: bool = (dx.abs() == 6 && dz.rem_euclid(3) == 0)
+                || (dz.abs() == 6 && dx.rem_euclid(3) == 0);
+            if on_col {
+                for wy in 1..=7_i32 {
+                    place_world_in_chunk(chunk, wx, y0 + wy, wz, BlockId::AetherMarble);
+                }
+            }
+            if dx.abs() == 6 || dz.abs() == 6 {
+                place_world_in_chunk(chunk, wx, y0 + 8, wz, BlockId::HolystoneBricks);
+            }
+            if dx.abs() <= 5 && dz.abs() <= 5 {
+                let roof_mat: BlockId = if dx.abs() <= 1 && dz.abs() <= 1 {
+                    BlockId::Sunstone
+                } else if (dx + dz).rem_euclid(3) == 0 {
+                    BlockId::Glowstone
+                } else {
+                    BlockId::AetherMarble
+                };
+                place_world_in_chunk(chunk, wx, y0 + 9, wz, roof_mat);
+            }
+        }
+    }
+    place_world_in_chunk(chunk, cx, y0 + 1, cz, BlockId::AetherMarble);
+    place_world_in_chunk(chunk, cx, y0 + 2, cz, BlockId::Sunstone);
+    place_world_in_chunk(chunk, cx, y0 + 10, cz, BlockId::Sunstone);
+    place_world_in_chunk(chunk, cx, y0 + 11, cz, BlockId::Glowstone);
+    place_world_in_chunk(chunk, cx - 3, y0 + 1, cz - 3, BlockId::EnchantingTable);
+    place_world_in_chunk(chunk, cx + 3, y0 + 1, cz + 3, BlockId::Chest);
+    place_world_in_chunk(chunk, cx - 4, y0 + 1, cz - 4, BlockId::Bookshelf);
+    place_world_in_chunk(chunk, cx + 4, y0 + 1, cz - 4, BlockId::GoldenOakPlanks);
+}
+
+/// Samples the End dimension biome at world `(wx, wz)`.
+///
+/// # Arguments
+///
+/// - `i32` - World X coordinate.
+/// - `i32` - World Z coordinate.
+/// - `u32` - World generation seed.
+///
+/// # Returns
+///
+/// - `BiomeId` - End biome classification (`EndMainIsland`, `EndHighlands`, or `EndBarrens`).
+fn sample_end_biome(wx: i32, wz: i32, seed: u32) -> BiomeId {
+    let x: f32 = wx as f32;
+    let z: f32 = wz as f32;
+    let dist: f32 = x.hypot(z);
+    if dist <= 52.0 {
+        return BiomeId::EndMainIsland;
+    }
+    if dist > 88.0 {
+        let city_dist: f32 = (x - 112.0).hypot(z);
+        let outer_n: f32 = fbm_2d(x * 0.017, z * 0.017, 3, seed ^ 0xE1D0);
+        if city_dist < 22.0 || outer_n > 0.50 {
+            return BiomeId::EndHighlands;
+        }
+    }
+    BiomeId::EndBarrens
+}
+
+/// Generates an End chunk with cosmic void, main island, 10 Obsidian Pillars, Exit Fountain, and outer cities.
+///
+/// # Arguments
+///
+/// - `ChunkCoord` - Target chunk coordinate.
+/// - `u32` - Deterministic world generation seed.
+///
+/// # Returns
+///
+/// - `Chunk` - End chunk prior to metadata rebuild.
+fn generate_end_chunk(coord: ChunkCoord, seed: u32) -> Chunk {
+    let mut chunk: Chunk = Chunk::new_empty_in_dimension(coord, DimensionId::End);
+    let (ox, oz): (i32, i32) = coord.world_origin();
+    for lz in 0..CHUNK_SIZE {
+        let wz: i32 = oz + lz as i32;
+        let wz_f: f32 = wz as f32;
+        for lx in 0..CHUNK_SIZE {
+            let wx: i32 = ox + lx as i32;
+            let wx_f: f32 = wx as f32;
+            let dist: f32 = wx_f.hypot(wz_f);
+            let biome: BiomeId = sample_end_biome(wx, wz, seed);
+            chunk.set_biome(lx, lz, biome);
+            if dist < 52.0 {
+                let wobble: f32 = (fbm_2d(wx_f * 0.04, wz_f * 0.04, 2, seed ^ 0xE001) - 0.5) * 6.5;
+                let radius: f32 = 46.0 + wobble;
+                if dist < radius {
+                    let norm_r: f32 = (dist / radius).clamp(0.0, 1.0);
+                    let relief: f32 = fbm_2d(wx_f * 0.032, wz_f * 0.032, 2, seed ^ 0xE002);
+                    let mut top_f: f32 = 52.0 + (1.0 - norm_r * norm_r) * 4.5 + relief * 2.5;
+                    if dist < 9.0 {
+                        top_f = END_FOUNTAIN_Y as f32 - 1.0;
+                    }
+                    let d_pad: f32 = wx_f.hypot(wz_f - END_ARRIVAL_Z as f32);
+                    if d_pad < 5.0 {
+                        top_f = END_ARRIVAL_Y as f32;
+                    }
+                    let top_y: i32 = top_f.round().clamp(52.0, 58.0) as i32;
+                    let bot_y: i32 = (top_y as f32 - 4.0 - (1.0 - norm_r * norm_r) * 20.0)
+                        .round()
+                        .max(26.0) as i32;
+                    chunk.set_terrain_height(lx, lz, top_y as u8);
+                    for y in bot_y..=top_y {
+                        chunk.set_block_raw(lx, y as usize, lz, BlockId::EndStone);
+                    }
+                } else {
+                    chunk.set_terrain_height(lx, lz, 0);
+                }
+            } else if dist > 88.0 {
+                let city_dist: f32 = (wx_f - 112.0).hypot(wz_f);
+                let outer_n: f32 = fbm_2d(wx_f * 0.017, wz_f * 0.017, 3, seed ^ 0xE1D0);
+                let city_t: f32 = ((20.0 - city_dist) / 20.0).clamp(0.0, 1.0);
+                let proc_t: f32 = ((outer_n - 0.49) / 0.45).clamp(0.0, 1.0);
+                let strength: f32 = city_t.max(proc_t);
+                if strength > 0.05 {
+                    let mut top_f: f32 = 54.0 + strength * 14.0;
+                    if city_t > 0.4 {
+                        top_f = lerp(top_f, 60.0, fade(((city_t - 0.4) / 0.4).clamp(0.0, 1.0)));
+                    }
+                    let top_y: i32 = top_f.round().clamp(52.0, 70.0) as i32;
+                    let bot_y: i32 = (top_y - (4.0 + strength * 12.0).round() as i32).max(38);
+                    chunk.set_terrain_height(lx, lz, top_y as u8);
+                    for y in bot_y..=top_y {
+                        chunk.set_block_raw(lx, y as usize, lz, BlockId::EndStone);
+                    }
+                } else {
+                    chunk.set_terrain_height(lx, lz, 0);
+                }
+            } else {
+                chunk.set_terrain_height(lx, lz, 0);
+            }
+        }
+    }
+    build_end_obsidian_pillars(&mut chunk);
+    build_end_exit_fountain(&mut chunk);
+    build_end_arrival_pad(&mut chunk);
+    for lz in 2..(CHUNK_SIZE - 2) {
+        let wz: i32 = oz + lz as i32;
+        for lx in 2..(CHUNK_SIZE - 2) {
+            let wx: i32 = ox + lx as i32;
+            let dist: f32 = (wx as f32).hypot(wz as f32);
+            if dist <= 90.0 || ((wx - 112) as f32).hypot(wz as f32) < 10.0 {
+                continue;
+            }
+            let th: i32 = chunk.get_terrain_heights()[lz * CHUNK_SIZE + lx] as i32;
+            if !(52..=72).contains(&th) || chunk.get_block(lx, th as usize, lz) != BlockId::EndStone
+            {
+                continue;
+            }
+            if hash2d_f32(wx, wz, seed ^ 0xC405) > 0.968 {
+                place_chorus_tree(&mut chunk, wx, th + 1, wz, seed);
+            }
+        }
+    }
+    build_purpur_end_cities(&mut chunk, seed);
+    chunk
+}
+
+/// Builds the ring of 10 Obsidian Pillars around `(0, 0)` each topped with Bedrock and an End Crystal.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target End chunk receiving overlapping pillar blocks.
+fn build_end_obsidian_pillars(chunk: &mut Chunk) {
+    let (ox, oz): (i32, i32) = chunk.get_coord().world_origin();
+    let out_x: bool = ox + CHUNK_SIZE as i32 <= -32 || ox > 32;
+    let out_z: bool = oz + CHUNK_SIZE as i32 <= -32 || oz > 32;
+    if out_x || out_z {
+        return;
+    }
+    for i in 0..END_PILLAR_COUNT {
+        let angle: f32 = (i as f32) * TAU / END_PILLAR_COUNT as f32;
+        let px: i32 = (angle.cos() * END_PILLAR_RADIUS).round() as i32;
+        let pz: i32 = (angle.sin() * END_PILLAR_RADIUS).round() as i32;
+        if ox + CHUNK_SIZE as i32 <= px - 2
+            || ox > px + 2
+            || oz + CHUNK_SIZE as i32 <= pz - 2
+            || oz > pz + 2
+        {
+            continue;
+        }
+        let top_y: i32 = 68 + (i as i32 % 5) * 6;
+        for y in 44..=top_y {
+            for dz in -1..=1_i32 {
+                for dx in -1..=1_i32 {
+                    place_world_in_chunk(chunk, px + dx, y, pz + dz, BlockId::Obsidian);
+                }
+            }
+        }
+        for dz in -1..=1_i32 {
+            for dx in -1..=1_i32 {
+                place_world_in_chunk(chunk, px + dx, top_y + 1, pz + dz, BlockId::Air);
+                place_world_in_chunk(chunk, px + dx, top_y + 2, pz + dz, BlockId::Air);
+            }
+        }
+        place_world_in_chunk(chunk, px, top_y + 1, pz, BlockId::Bedrock);
+        place_world_in_chunk(chunk, px, top_y + 2, pz, BlockId::EndCrystal);
+    }
+}
+
+/// Builds the central Bedrock Exit Portal Fountain at `(0, 55, 0)` with rim and 4-block center pillar.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target End chunk receiving overlapping fountain blocks.
+fn build_end_exit_fountain(chunk: &mut Chunk) {
+    let (ox, oz): (i32, i32) = chunk.get_coord().world_origin();
+    let out_x: bool = ox + CHUNK_SIZE as i32 <= -4 || ox > 4;
+    let out_z: bool = oz + CHUNK_SIZE as i32 <= -4 || oz > 4;
+    if out_x || out_z {
+        return;
+    }
+    for dz in -3..=3_i32 {
+        for dx in -3..=3_i32 {
+            if dx * dx + dz * dz <= 9 {
+                place_world_in_chunk(chunk, dx, END_FOUNTAIN_Y - 1, dz, BlockId::Bedrock);
+                for wy in 0..=8_i32 {
+                    place_world_in_chunk(chunk, dx, END_FOUNTAIN_Y + wy, dz, BlockId::Air);
+                }
+            }
+            let on_rim: bool = dx.abs() <= 2
+                && dz.abs() <= 2
+                && (dx.abs() == 2 || dz.abs() == 2)
+                && !(dx.abs() == 2 && dz.abs() == 2);
+            if on_rim {
+                place_world_in_chunk(chunk, dx, END_FOUNTAIN_Y, dz, BlockId::Bedrock);
+            }
+        }
+    }
+    for y in END_FOUNTAIN_Y..=(END_FOUNTAIN_Y + 3) {
+        place_world_in_chunk(chunk, 0, y, 0, BlockId::Bedrock);
+    }
+    place_world_in_chunk(chunk, 1, END_FOUNTAIN_Y + 2, 0, BlockId::EndRod);
+    place_world_in_chunk(chunk, -1, END_FOUNTAIN_Y + 2, 0, BlockId::EndRod);
+    place_world_in_chunk(chunk, 0, END_FOUNTAIN_Y + 2, 1, BlockId::EndRod);
+    place_world_in_chunk(chunk, 0, END_FOUNTAIN_Y + 2, -1, BlockId::EndRod);
+}
+
+/// Builds the 5x5 Obsidian arrival pad near `(0, 56, 36)` facing the central Obsidian Pillars.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target End chunk receiving overlapping arrival pad blocks.
+fn build_end_arrival_pad(chunk: &mut Chunk) {
+    let (ox, oz): (i32, i32) = chunk.get_coord().world_origin();
+    if ox + CHUNK_SIZE as i32 <= -3
+        || ox > 3
+        || oz + CHUNK_SIZE as i32 <= END_ARRIVAL_Z - 3
+        || oz > END_ARRIVAL_Z + 3
+    {
+        return;
+    }
+    for dz in -2..=2_i32 {
+        for dx in -2..=2_i32 {
+            place_world_in_chunk(
+                chunk,
+                dx,
+                END_ARRIVAL_Y,
+                END_ARRIVAL_Z + dz,
+                BlockId::Obsidian,
+            );
+            for wy in 1..=5_i32 {
+                place_world_in_chunk(
+                    chunk,
+                    dx,
+                    END_ARRIVAL_Y + wy,
+                    END_ARRIVAL_Z + dz,
+                    BlockId::Air,
+                );
+            }
+        }
+    }
+}
+
+/// Places a branching Chorus Plant stalk topped with glowing Chorus Flower buds on an outer End island.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target End chunk.
+/// - `i32` - Root world X coordinate.
+/// - `i32` - Root base world Y coordinate.
+/// - `i32` - Root world Z coordinate.
+/// - `u32` - Deterministic seed controlling branching shape.
+fn place_chorus_tree(chunk: &mut Chunk, tx: i32, base_y: i32, tz: i32, seed: u32) {
+    let trunk_h: i32 = 3 + (hash2d_f32(tx, tz, seed ^ 0xC411) * 3.0) as i32;
+    for dy in 0..trunk_h {
+        place_world_in_chunk(chunk, tx, base_y + dy, tz, BlockId::ChorusPlant);
+    }
+    let split_y: i32 = base_y + trunk_h;
+    place_world_in_chunk(chunk, tx, split_y, tz, BlockId::ChorusPlant);
+    let dirs: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    for (idx, (dx, dz)) in dirs.into_iter().enumerate() {
+        let r: f32 = hash3d_f32(tx, idx as i32, tz, seed ^ 0xC422);
+        if r > 0.35 {
+            let bx: i32 = tx + dx;
+            let bz: i32 = tz + dz;
+            let arm_h: i32 = 2 + (r * 3.0) as i32;
+            place_world_in_chunk(chunk, bx, split_y, bz, BlockId::ChorusPlant);
+            for ay in 1..arm_h {
+                place_world_in_chunk(chunk, bx, split_y + ay, bz, BlockId::ChorusPlant);
+            }
+            place_world_in_chunk(chunk, bx, split_y + arm_h, bz, BlockId::ChorusFlower);
+        }
+    }
+    place_world_in_chunk(chunk, tx, split_y + 1, tz, BlockId::ChorusPlant);
+    place_world_in_chunk(chunk, tx, split_y + 2, tz, BlockId::ChorusFlower);
+}
+
+/// Places Purpur End Cities on outer End Highlands islands overlapping `chunk`.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target End chunk receiving overlapping End City blocks.
+/// - `u32` - Deterministic world generation seed.
+fn build_purpur_end_cities(chunk: &mut Chunk, seed: u32) {
+    build_purpur_end_city(chunk, 112, 60, 0);
+    let coord: ChunkCoord = chunk.get_coord();
+    let grid: i32 = 6;
+    let base_gx: i32 = coord.get_cx().div_euclid(grid);
+    let base_gz: i32 = coord.get_cz().div_euclid(grid);
+    for dgz in -1..=1_i32 {
+        for dgx in -1..=1_i32 {
+            let gx: i32 = base_gx + dgx;
+            let gz: i32 = base_gz + dgz;
+            if hash2d_f32(gx, gz, seed ^ 0xEC17) < 0.55 {
+                continue;
+            }
+            let cx: i32 = gx * grid * CHUNK_SIZE as i32 + 48;
+            let cz: i32 = gz * grid * CHUNK_SIZE as i32 + 48;
+            if (cx as f32).hypot(cz as f32) < 110.0 || ((cx - 112) as f32).hypot(cz as f32) < 36.0 {
+                continue;
+            }
+            let outer_n: f32 = fbm_2d(cx as f32 * 0.017, cz as f32 * 0.017, 3, seed ^ 0xE1D0);
+            if outer_n > 0.54 {
+                let base_y: i32 = (54.0 + ((outer_n - 0.49) / 0.45).clamp(0.0, 1.0) * 14.0)
+                    .round()
+                    .clamp(56.0, 68.0) as i32;
+                build_purpur_end_city(chunk, cx, base_y, cz);
+            }
+        }
+    }
+}
+
+/// Builds a Purpur End City tower with End Stone Bricks foundation, End Rods, and Shulker Box vault.
+///
+/// # Arguments
+///
+/// - `&mut Chunk` - Target End chunk receiving overlapping tower blocks.
+/// - `i32` - City tower center world X coordinate.
+/// - `i32` - Ground foundation world Y coordinate.
+/// - `i32` - City tower center world Z coordinate.
+fn build_purpur_end_city(chunk: &mut Chunk, cx: i32, base_y: i32, cz: i32) {
+    let (ox, oz): (i32, i32) = chunk.get_coord().world_origin();
+    if ox + CHUNK_SIZE as i32 <= cx - 6
+        || ox > cx + 6
+        || oz + CHUNK_SIZE as i32 <= cz - 6
+        || oz > cz + 6
+    {
+        return;
+    }
+    for dz in -4..=4_i32 {
+        for dx in -4..=4_i32 {
+            for fy in (base_y - 3)..=base_y {
+                place_world_in_chunk(chunk, cx + dx, fy, cz + dz, BlockId::EndStoneBricks);
+            }
+        }
+    }
+    for wy in 1..=12_i32 {
+        let y: i32 = base_y + wy;
+        let rad: i32 = if wy <= 7 { 3 } else { 4 };
+        for dz in -rad..=rad {
+            for dx in -rad..=rad {
+                let on_wall: bool = dx.abs() == rad || dz.abs() == rad;
+                let door: bool = dz == -rad && dx == 0 && wy <= 2;
+                let mat: BlockId = if wy == 8 || wy == 12 {
+                    BlockId::PurpurBlock
+                } else if on_wall && !door {
+                    if (dx + dz + wy).rem_euclid(3) == 0 {
+                        BlockId::EndStoneBricks
+                    } else {
+                        BlockId::PurpurBlock
+                    }
+                } else {
+                    BlockId::Air
+                };
+                place_world_in_chunk(chunk, cx + dx, y, cz + dz, mat);
+            }
+        }
+    }
+    place_world_in_chunk(chunk, cx - 2, base_y + 9, cz - 2, BlockId::ShulkerBox);
+    place_world_in_chunk(chunk, cx + 2, base_y + 9, cz + 2, BlockId::ShulkerBox);
+    place_world_in_chunk(chunk, cx, base_y + 9, cz, BlockId::EnderChest);
+    for (dx, dz) in [(-4, -4), (4, -4), (-4, 4), (4, 4)] {
+        place_world_in_chunk(chunk, cx + dx, base_y + 13, cz + dz, BlockId::EndRod);
+    }
+    place_world_in_chunk(chunk, cx, base_y + 13, cz, BlockId::PurpurBlock);
+    place_world_in_chunk(chunk, cx, base_y + 14, cz, BlockId::EndRod);
 }
 
 /// Generates deterministic explorable world landmarks on a 6x6 chunk grid outside spawn.
@@ -1734,126 +3289,130 @@ pub(crate) fn apply_recorded_deltas_to_chunk(
 ///
 /// - `&[BlockId]` - Flat voxel block array of length `CHUNK_VOLUME`.
 /// - `&[[u8; 3]]` - Local coordinates `[lx, y, lz]` of every emissive block in the chunk.
+/// - `bool` - Whether skylight propagates downward from the sky in this chunk's dimension.
 /// - `&mut [u8]` - Output packed light buffer (`sky << 4 | block`) of length `CHUNK_VOLUME`.
 pub(crate) fn compute_chunk_light(
     blocks: &[BlockId],
     emissives: &[[u8; 3]],
+    has_sky: bool,
     light_levels: &mut [u8],
 ) {
     light_levels.fill(0);
-    let mut col_blocker: [u8; CHUNK_SIZE * CHUNK_SIZE] = [0; CHUNK_SIZE * CHUNK_SIZE];
-    for lz in 0..CHUNK_SIZE {
-        for lx in 0..CHUNK_SIZE {
-            let mut sky: u8 = LIGHT_MAX_LEVEL;
-            let mut top_blocker: u8 = 0;
-            for y in (0..CHUNK_HEIGHT).rev() {
-                let idx: usize = Chunk::idx(lx, y, lz);
-                let op: u8 = blocks[idx].light_opacity();
-                if op > 0 && top_blocker == 0 {
-                    top_blocker = y as u8;
-                }
-                if op >= LIGHT_MAX_LEVEL {
-                    break;
-                }
-                if op > 0 {
-                    sky = sky.saturating_sub(op);
-                    if sky == 0 {
+    let mut queue: VecDeque<u16> = VecDeque::with_capacity(2048);
+    if has_sky {
+        let mut col_blocker: [u8; CHUNK_SIZE * CHUNK_SIZE] = [0; CHUNK_SIZE * CHUNK_SIZE];
+        for lz in 0..CHUNK_SIZE {
+            for lx in 0..CHUNK_SIZE {
+                let mut sky: u8 = LIGHT_MAX_LEVEL;
+                let mut top_blocker: u8 = 0;
+                for y in (0..CHUNK_HEIGHT).rev() {
+                    let idx: usize = Chunk::idx(lx, y, lz);
+                    let op: u8 = blocks[idx].light_opacity();
+                    if op > 0 && top_blocker == 0 {
+                        top_blocker = y as u8;
+                    }
+                    if op >= LIGHT_MAX_LEVEL {
                         break;
                     }
+                    if op > 0 {
+                        sky = sky.saturating_sub(op);
+                        if sky == 0 {
+                            break;
+                        }
+                    }
+                    light_levels[idx] = sky << LIGHT_SKY_SHIFT;
                 }
-                light_levels[idx] = sky << LIGHT_SKY_SHIFT;
-            }
-            col_blocker[lz * CHUNK_SIZE + lx] = top_blocker;
-        }
-    }
-    let mut queue: VecDeque<u16> = VecDeque::with_capacity(2048);
-    for lz in 0..CHUNK_SIZE {
-        for lx in 0..CHUNK_SIZE {
-            let mut seed_top: usize = col_blocker[lz * CHUNK_SIZE + lx] as usize;
-            if lx > 0 {
-                seed_top = seed_top.max(col_blocker[lz * CHUNK_SIZE + (lx - 1)] as usize);
-            }
-            if lx + 1 < CHUNK_SIZE {
-                seed_top = seed_top.max(col_blocker[lz * CHUNK_SIZE + (lx + 1)] as usize);
-            }
-            if lz > 0 {
-                seed_top = seed_top.max(col_blocker[(lz - 1) * CHUNK_SIZE + lx] as usize);
-            }
-            if lz + 1 < CHUNK_SIZE {
-                seed_top = seed_top.max(col_blocker[(lz + 1) * CHUNK_SIZE + lx] as usize);
-            }
-            let max_y: usize = (seed_top + 1).min(CHUNK_HEIGHT - 1);
-            for y in 0..=max_y {
-                let idx: usize = Chunk::idx(lx, y, lz);
-                let cur_sky: u8 = light_levels[idx] >> LIGHT_SKY_SHIFT;
-                if cur_sky <= 1 {
-                    continue;
-                }
-                let need_push: bool = (lx > 0
-                    && blocks[idx - 1].light_opacity() < LIGHT_MAX_LEVEL
-                    && (light_levels[idx - 1] >> LIGHT_SKY_SHIFT) + 1 < cur_sky)
-                    || (lx + 1 < CHUNK_SIZE
-                        && blocks[idx + 1].light_opacity() < LIGHT_MAX_LEVEL
-                        && (light_levels[idx + 1] >> LIGHT_SKY_SHIFT) + 1 < cur_sky)
-                    || (lz > 0
-                        && blocks[idx - CHUNK_SIZE].light_opacity() < LIGHT_MAX_LEVEL
-                        && (light_levels[idx - CHUNK_SIZE] >> LIGHT_SKY_SHIFT) + 1 < cur_sky)
-                    || (lz + 1 < CHUNK_SIZE
-                        && blocks[idx + CHUNK_SIZE].light_opacity() < LIGHT_MAX_LEVEL
-                        && (light_levels[idx + CHUNK_SIZE] >> LIGHT_SKY_SHIFT) + 1 < cur_sky)
-                    || (y > 0
-                        && blocks[idx - 256].light_opacity() < LIGHT_MAX_LEVEL
-                        && (light_levels[idx - 256] >> LIGHT_SKY_SHIFT) + 1 < cur_sky)
-                    || (y + 1 < CHUNK_HEIGHT
-                        && blocks[idx + 256].light_opacity() < LIGHT_MAX_LEVEL
-                        && (light_levels[idx + 256] >> LIGHT_SKY_SHIFT) + 1 < cur_sky);
-                if need_push {
-                    queue.push_back(idx as u16);
-                }
+                col_blocker[lz * CHUNK_SIZE + lx] = top_blocker;
             }
         }
-    }
-    while let Some(raw_idx) = queue.pop_front() {
-        let idx: usize = raw_idx as usize;
-        let cur_sky: u8 = light_levels[idx] >> LIGHT_SKY_SHIFT;
-        if cur_sky <= 1 {
-            continue;
+        for lz in 0..CHUNK_SIZE {
+            for lx in 0..CHUNK_SIZE {
+                let mut seed_top: usize = col_blocker[lz * CHUNK_SIZE + lx] as usize;
+                if lx > 0 {
+                    seed_top = seed_top.max(col_blocker[lz * CHUNK_SIZE + (lx - 1)] as usize);
+                }
+                if lx + 1 < CHUNK_SIZE {
+                    seed_top = seed_top.max(col_blocker[lz * CHUNK_SIZE + (lx + 1)] as usize);
+                }
+                if lz > 0 {
+                    seed_top = seed_top.max(col_blocker[(lz - 1) * CHUNK_SIZE + lx] as usize);
+                }
+                if lz + 1 < CHUNK_SIZE {
+                    seed_top = seed_top.max(col_blocker[(lz + 1) * CHUNK_SIZE + lx] as usize);
+                }
+                let max_y: usize = (seed_top + 1).min(CHUNK_HEIGHT - 1);
+                for y in 0..=max_y {
+                    let idx: usize = Chunk::idx(lx, y, lz);
+                    let cur_sky: u8 = light_levels[idx] >> LIGHT_SKY_SHIFT;
+                    if cur_sky <= 1 {
+                        continue;
+                    }
+                    let need_push: bool = (lx > 0
+                        && blocks[idx - 1].light_opacity() < LIGHT_MAX_LEVEL
+                        && (light_levels[idx - 1] >> LIGHT_SKY_SHIFT) + 1 < cur_sky)
+                        || (lx + 1 < CHUNK_SIZE
+                            && blocks[idx + 1].light_opacity() < LIGHT_MAX_LEVEL
+                            && (light_levels[idx + 1] >> LIGHT_SKY_SHIFT) + 1 < cur_sky)
+                        || (lz > 0
+                            && blocks[idx - CHUNK_SIZE].light_opacity() < LIGHT_MAX_LEVEL
+                            && (light_levels[idx - CHUNK_SIZE] >> LIGHT_SKY_SHIFT) + 1 < cur_sky)
+                        || (lz + 1 < CHUNK_SIZE
+                            && blocks[idx + CHUNK_SIZE].light_opacity() < LIGHT_MAX_LEVEL
+                            && (light_levels[idx + CHUNK_SIZE] >> LIGHT_SKY_SHIFT) + 1 < cur_sky)
+                        || (y > 0
+                            && blocks[idx - 256].light_opacity() < LIGHT_MAX_LEVEL
+                            && (light_levels[idx - 256] >> LIGHT_SKY_SHIFT) + 1 < cur_sky)
+                        || (y + 1 < CHUNK_HEIGHT
+                            && blocks[idx + 256].light_opacity() < LIGHT_MAX_LEVEL
+                            && (light_levels[idx + 256] >> LIGHT_SKY_SHIFT) + 1 < cur_sky);
+                    if need_push {
+                        queue.push_back(idx as u16);
+                    }
+                }
+            }
         }
-        let lx: usize = idx & 15;
-        let lz: usize = (idx >> 4) & 15;
-        let y: usize = idx >> 8;
-        let neighbors: [Option<usize>; 6] = [
-            if lx > 0 { Some(idx - 1) } else { None },
-            if lx + 1 < CHUNK_SIZE {
-                Some(idx + 1)
-            } else {
-                None
-            },
-            if lz > 0 { Some(idx - 16) } else { None },
-            if lz + 1 < CHUNK_SIZE {
-                Some(idx + 16)
-            } else {
-                None
-            },
-            if y > 0 { Some(idx - 256) } else { None },
-            if y + 1 < CHUNK_HEIGHT {
-                Some(idx + 256)
-            } else {
-                None
-            },
-        ];
-        for nidx in neighbors.into_iter().flatten() {
-            let nb_op: u8 = blocks[nidx].light_opacity();
-            if nb_op >= LIGHT_MAX_LEVEL {
+        while let Some(raw_idx) = queue.pop_front() {
+            let idx: usize = raw_idx as usize;
+            let cur_sky: u8 = light_levels[idx] >> LIGHT_SKY_SHIFT;
+            if cur_sky <= 1 {
                 continue;
             }
-            let step: u8 = 1 + nb_op.min(14);
-            let next_sky: u8 = cur_sky.saturating_sub(step);
-            if next_sky > (light_levels[nidx] >> LIGHT_SKY_SHIFT) {
-                light_levels[nidx] =
-                    (next_sky << LIGHT_SKY_SHIFT) | (light_levels[nidx] & LIGHT_LOW_MASK);
-                if next_sky > 1 {
-                    queue.push_back(nidx as u16);
+            let lx: usize = idx & 15;
+            let lz: usize = (idx >> 4) & 15;
+            let y: usize = idx >> 8;
+            let neighbors: [Option<usize>; 6] = [
+                if lx > 0 { Some(idx - 1) } else { None },
+                if lx + 1 < CHUNK_SIZE {
+                    Some(idx + 1)
+                } else {
+                    None
+                },
+                if lz > 0 { Some(idx - 16) } else { None },
+                if lz + 1 < CHUNK_SIZE {
+                    Some(idx + 16)
+                } else {
+                    None
+                },
+                if y > 0 { Some(idx - 256) } else { None },
+                if y + 1 < CHUNK_HEIGHT {
+                    Some(idx + 256)
+                } else {
+                    None
+                },
+            ];
+            for nidx in neighbors.into_iter().flatten() {
+                let nb_op: u8 = blocks[nidx].light_opacity();
+                if nb_op >= LIGHT_MAX_LEVEL {
+                    continue;
+                }
+                let step: u8 = 1 + nb_op.min(14);
+                let next_sky: u8 = cur_sky.saturating_sub(step);
+                if next_sky > (light_levels[nidx] >> LIGHT_SKY_SHIFT) {
+                    light_levels[nidx] =
+                        (next_sky << LIGHT_SKY_SHIFT) | (light_levels[nidx] & LIGHT_LOW_MASK);
+                    if next_sky > 1 {
+                        queue.push_back(nidx as u16);
+                    }
                 }
             }
         }
@@ -1957,16 +3516,27 @@ fn raw_light_from_grid(grid: &[[Option<&Chunk>; 3]; 3], lx: i32, y: i32, lz: i32
     if y < 0 {
         return (0, 0);
     }
+    let has_sky: bool = grid[1][1].is_none_or(|c: &Chunk| c.get_dimension().has_sky());
     if y >= CHUNK_HEIGHT as i32 {
-        return (LIGHT_MAX_LEVEL, 0);
+        return (if has_sky { LIGHT_MAX_LEVEL } else { 0 }, 0);
     }
     let gx: i32 = lx.div_euclid(CHUNK_SIZE as i32) + 1;
     let gz: i32 = lz.div_euclid(CHUNK_SIZE as i32) + 1;
     if !(0..=2).contains(&gx) || !(0..=2).contains(&gz) {
-        return (if y > SEA_LEVEL { LIGHT_MAX_LEVEL } else { 0 }, 0);
+        let fallback_sky: u8 = if has_sky && y > SEA_LEVEL {
+            LIGHT_MAX_LEVEL
+        } else {
+            0
+        };
+        return (fallback_sky, 0);
     }
     let Some(chunk) = grid[gx as usize][gz as usize] else {
-        return (if y > SEA_LEVEL { LIGHT_MAX_LEVEL } else { 0 }, 0);
+        let fallback_sky: u8 = if has_sky && y > SEA_LEVEL {
+            LIGHT_MAX_LEVEL
+        } else {
+            0
+        };
+        return (fallback_sky, 0);
     };
     let bx: usize = lx.rem_euclid(CHUNK_SIZE as i32) as usize;
     let bz: usize = lz.rem_euclid(CHUNK_SIZE as i32) as usize;
@@ -2170,6 +3740,47 @@ pub(crate) fn sample_cross_chunk_light_refs(
         }
     }
     (sky, blk)
+}
+
+/// Converts smooth `(skylight, block_light)` levels into linear RGB lighting tailored to `dim`.
+///
+/// # Arguments
+///
+/// - `DimensionId` - Dimension supplying the ambient floor and color balance.
+/// - `f32` - Smooth skylight level in `[0.0, 15.0]`.
+/// - `f32` - Smooth block-light level in `[0.0, 15.0]`.
+///
+/// # Returns
+///
+/// - `[f32; 3]` - Linear RGB vertex lighting multiplier.
+pub(crate) fn light_levels_to_rgb_for_dim(dim: DimensionId, sky: f32, blk: f32) -> [f32; 3] {
+    match dim {
+        DimensionId::Overworld | DimensionId::Heaven => light_levels_to_rgb(sky, blk),
+        DimensionId::Nether => {
+            let blk_n: f32 = (blk / 15.0).clamp(0.0, 1.0);
+            let blk_curve: f32 = blk_n.powf(1.15);
+            let br: f32 = 1.24 * blk_curve;
+            let bg: f32 = 0.94 * blk_curve;
+            let bb: f32 = 0.56 * blk_curve;
+            [
+                (0.44_f32.max(br) + 0.44_f32.min(br) * 0.14).min(1.24),
+                (0.32_f32.max(bg) + 0.32_f32.min(bg) * 0.14).min(1.24),
+                (0.28_f32.max(bb) + 0.28_f32.min(bb) * 0.14).min(1.24),
+            ]
+        }
+        DimensionId::End => {
+            let blk_n: f32 = (blk / 15.0).clamp(0.0, 1.0);
+            let blk_curve: f32 = blk_n.powf(1.15);
+            let br: f32 = 1.12 * blk_curve;
+            let bg: f32 = 0.96 * blk_curve;
+            let bb: f32 = 1.20 * blk_curve;
+            [
+                (0.50_f32.max(br) + 0.50_f32.min(br) * 0.14).min(1.24),
+                (0.46_f32.max(bg) + 0.46_f32.min(bg) * 0.14).min(1.24),
+                (0.58_f32.max(bb) + 0.58_f32.min(bb) * 0.14).min(1.24),
+            ]
+        }
+    }
 }
 
 /// Converts smooth `(skylight, block_light)` levels in `[0.0, 15.0]` into natural linear RGB lighting.

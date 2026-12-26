@@ -167,6 +167,11 @@ fn stress_persistence_5000_deltas_roundtrip_budget() {
         mobs_slain: 18,
         treasures_found: 4,
         quests_completed: 5,
+        current_dimension: DimensionId::Overworld,
+        status_effects: StatusEffectManager::default(),
+        dragon_defeated: false,
+        wither_defeated: false,
+        sun_spirit_defeated: false,
     };
     let start: Instant = Instant::now();
     store.save_world(&snap).expect("save 5000-delta snapshot");
@@ -180,5 +185,40 @@ fn stress_persistence_5000_deltas_roundtrip_budget() {
     assert!(
         elapsed_ms < limit_ms,
         "5000-delta save+load roundtrip exceeded budget: {elapsed_ms}ms >= {limit_ms}ms"
+    );
+}
+
+#[test]
+fn stress_all_four_dimensions_switch_and_mesh_budget() {
+    let start: Instant = Instant::now();
+    let mut world: InfiniteWorld = InfiniteWorld::new_with_gen(2026_0517, WorldGenType::Normal, 2);
+    let mut total_tris: usize = 0;
+    for dim in [
+        DimensionId::Nether,
+        DimensionId::Heaven,
+        DimensionId::End,
+        DimensionId::Overworld,
+    ] {
+        let _: [f32; 3] = world.switch_dimension(dim, 2);
+        for cx in -1..=1 {
+            for cz in -1..=1 {
+                let coord: ChunkCoord = ChunkCoord::new(cx, cz);
+                if let Some(snap) = world.light_snapshot(coord) {
+                    let mesh: ChunkMesh = build_chunk_mesh(coord, &snap);
+                    total_tris = total_tris.saturating_add(mesh.get_total_triangles());
+                }
+            }
+        }
+    }
+    let elapsed_ms: u128 = start.elapsed().as_millis();
+    assert!(total_tris > 1_000);
+    let limit_ms: u128 = if cfg!(debug_assertions) {
+        22_000
+    } else {
+        5_000
+    };
+    assert!(
+        elapsed_ms < limit_ms,
+        "4-dimension switch + mesh exceeded budget: {elapsed_ms}ms >= {limit_ms}ms (tris={total_tris})"
     );
 }

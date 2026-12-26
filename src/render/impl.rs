@@ -25,7 +25,7 @@ impl<'a> DynamicPbrFrame<'a> {
         }
     }
 
-    /// Resolves or creates a deduplicated solid-color PBR material for dynamic entities and tools.
+    /// Resolves or creates a deduplicated opaque solid-color PBR material for dynamic entities and tools.
     ///
     /// # Arguments
     ///
@@ -36,10 +36,25 @@ impl<'a> DynamicPbrFrame<'a> {
     ///
     /// - `u32` - Assigned material index in the frame material buffer.
     pub(crate) fn resolve_solid_material(&mut self, rgb: [u8; 3], pbr_finish: [u8; 3]) -> u32 {
-        let key: (u8, u8, u8, u8, u8, u8) = (
-            rgb[0],
-            rgb[1],
-            rgb[2],
+        self.resolve_color_material([rgb[0], rgb[1], rgb[2], 255], pbr_finish)
+    }
+
+    /// Resolves or creates a deduplicated opaque or alpha-blended color PBR material for dynamic visuals.
+    ///
+    /// # Arguments
+    ///
+    /// - `[u8; 4]` - sRGB color and opacity `[r, g, b, a]`.
+    /// - `[u8; 3]` - PBR finish `[metallic_u8, roughness_u8, emissive_u8]`.
+    ///
+    /// # Returns
+    ///
+    /// - `u32` - Assigned material index in the frame material buffer.
+    pub(crate) fn resolve_color_material(&mut self, rgba: [u8; 4], pbr_finish: [u8; 3]) -> u32 {
+        let key: ColorMatKey = (
+            rgba[0],
+            rgba[1],
+            rgba[2],
+            rgba[3],
             pbr_finish[0],
             pbr_finish[1],
             pbr_finish[2],
@@ -47,24 +62,56 @@ impl<'a> DynamicPbrFrame<'a> {
         if let Some(&idx) = self.get_color_mat_cache().get(&key) {
             return idx;
         }
-        let r: f32 = (rgb[0] as f32 / 255.0).powf(2.2);
-        let g: f32 = (rgb[1] as f32 / 255.0).powf(2.2);
-        let b: f32 = (rgb[2] as f32 / 255.0).powf(2.2);
+        let r: f32 = (rgba[0] as f32 / 255.0).powf(2.2);
+        let g: f32 = (rgba[1] as f32 / 255.0).powf(2.2);
+        let b: f32 = (rgba[2] as f32 / 255.0).powf(2.2);
+        let a: f32 = rgba[3] as f32 / 255.0;
         let metallic: f32 = pbr_finish[0] as f32 / 255.0;
         let roughness: f32 = (pbr_finish[1] as f32 / 255.0).clamp(0.06, 1.0);
-        let emissive_s: f32 = (pbr_finish[2] as f32 / 255.0) * 2.4;
+        let emissive_s: f32 = (pbr_finish[2] as f32 / 255.0) * 3.2;
         let mut mat: PrincipledMaterial3D = PrincipledMaterial3D::default();
-        mat.set_base_color_factor([r, g, b, 1.0]);
+        mat.set_base_color_factor([r, g, b, a]);
         mat.set_metallic_factor(metallic);
         mat.set_roughness_factor(roughness);
         if emissive_s > 0.01 {
             mat.set_emissive_factor([r * emissive_s, g * emissive_s, b * emissive_s]);
         }
-        mat.set_alpha_mode(AlphaMode3D::Opaque);
+        if rgba[3] < 255 {
+            mat.set_alpha_mode(AlphaMode3D::Blend);
+            mat.set_double_sided(true);
+        } else {
+            mat.set_alpha_mode(AlphaMode3D::Opaque);
+        }
         let idx: u32 = self.get_materials().len() as u32;
         self.get_mut_materials().push(mat.to_gpu_data());
         let _: Option<u32> = self.get_mut_color_mat_cache().insert(key, idx);
         idx
+    }
+
+    /// Appends pulsating segmented magenta-white healing beams linking End Crystals to the Ender Dragon.
+    ///
+    /// # Arguments
+    ///
+    /// - `&[([f32; 3], [f32; 3])]` - World-space `(crystal_pos, dragon_pos)` beam endpoint pairs.
+    /// - `f32` - Continuous animation clock in seconds.
+    pub fn append_crystal_healing_beams(&mut self, beams: &[([f32; 3], [f32; 3])], anim_time: f32) {
+        append_crystal_healing_beams(beams, anim_time, self);
+    }
+
+    /// Appends translucent vertical sky beams above nearby loaded Beacon and Sunstone shrines.
+    ///
+    /// # Arguments
+    ///
+    /// - `&InfiniteWorld` - Active voxel world to scan for emissive shrine blocks.
+    /// - `[f32; 3]` - Current camera world position.
+    /// - `f32` - Continuous animation clock in seconds.
+    pub fn append_beacon_sky_beams(
+        &mut self,
+        world: &InfiniteWorld,
+        cam_pos: [f32; 3],
+        anim_time: f32,
+    ) {
+        append_beacon_sky_beams(world, cam_pos, anim_time, self);
     }
 
     /// Emits an instanced draw of the baked static unit cube using a 4x4 model matrix.
@@ -159,6 +206,7 @@ impl Default for GpuVoxelRenderer {
             cached_lights_eye: [0.0; 3],
             cached_lights_time: 0.0,
             cached_lights_valid: false,
+            cached_lights_dim: DimensionId::Overworld,
             cached_chunk_count: 0,
             chunk_scan_cooldown: 0,
             last_sort_chunk: ChunkCoord::new(0, 0),
@@ -178,11 +226,11 @@ impl Default for GpuVoxelRenderer {
 
 /// Inherent implementation of [`GpuVoxelRenderer`].
 impl GpuVoxelRenderer {
-    /// Synthesizes all 29 dedicated 512x512 seamless PBR materials plus the vertex-colored entity material.
+    /// Synthesizes all 120 dedicated seamless procedural PBR materials plus the vertex-colored entity material.
     ///
     /// # Arguments
     ///
-    /// - `bool` - When `true`, skips expensive 512x512 CPU texture synthesis.
+    /// - `bool` - When `true`, skips expensive CPU texture synthesis for fast headless unit tests.
     ///
     /// # Returns
     ///
@@ -218,6 +266,7 @@ impl GpuVoxelRenderer {
             cached_lights_eye: [0.0; 3],
             cached_lights_time: 0.0,
             cached_lights_valid: false,
+            cached_lights_dim: DimensionId::Overworld,
             cached_chunk_count: 0,
             chunk_scan_cooldown: 0,
             last_sort_chunk: ChunkCoord::new(0, 0),
@@ -232,6 +281,38 @@ impl GpuVoxelRenderer {
             #[cfg(target_arch = "wasm32")]
             web_gl_epoch: web_gl_context_restored_epoch(),
         }
+    }
+
+    /// Emits segmented pulsating magenta-white 3D healing beams connecting End Crystals to the Ender Dragon.
+    ///
+    /// # Arguments
+    ///
+    /// - `&[([f32; 3], [f32; 3])]` - World-space `(crystal_pos, dragon_pos)` endpoint pairs.
+    /// - `f32` - Continuous animation clock in seconds.
+    /// - `&mut DynamicPbrFrame<'_>` - Mutable per-frame instanced PBR collector.
+    pub fn append_crystal_healing_beams(
+        beams: &[([f32; 3], [f32; 3])],
+        anim_time: f32,
+        frame: &mut DynamicPbrFrame<'_>,
+    ) {
+        append_crystal_healing_beams(beams, anim_time, frame);
+    }
+
+    /// Scans nearby loaded emissive blocks for Beacons or Sunstone shrines and emits vertical sky beams.
+    ///
+    /// # Arguments
+    ///
+    /// - `&InfiniteWorld` - Active voxel world reference.
+    /// - `[f32; 3]` - Current camera eye world position.
+    /// - `f32` - Continuous animation clock in seconds.
+    /// - `&mut DynamicPbrFrame<'_>` - Mutable per-frame instanced PBR collector.
+    pub fn append_beacon_sky_beams(
+        world: &InfiniteWorld,
+        cam_pos: [f32; 3],
+        anim_time: f32,
+        frame: &mut DynamicPbrFrame<'_>,
+    ) {
+        append_beacon_sky_beams(world, cam_pos, anim_time, frame);
     }
 
     /// Returns the most recently submitted camera view-projection matrix.
@@ -283,7 +364,12 @@ impl GpuVoxelRenderer {
     /// - `&InfiniteWorld` - World containing loaded chunks.
     /// - `[f32; 3]` - Current camera eye position for nearest-first meshing priority.
     /// - `[f32; 2]` - Current horizontal camera look direction for forward-first tie breaking.
-    fn sync_chunk_meshes(&mut self, world: &InfiniteWorld, eye: [f32; 3], forward_xz: [f32; 2]) {
+    pub(crate) fn sync_chunk_meshes(
+        &mut self,
+        world: &InfiniteWorld,
+        eye: [f32; 3],
+        forward_xz: [f32; 2],
+    ) {
         let world_chunk_count: usize = world.get_chunks().len();
         let scan_cd: u8 = self.get_chunk_scan_cooldown().saturating_sub(1);
         self.set_chunk_scan_cooldown(scan_cd);
@@ -538,13 +624,13 @@ impl GpuVoxelRenderer {
                 let base_vertex: u32 = vertices.len() as u32;
                 let index_start: u32 = indices.len() as u32;
                 vertices.extend_from_slice(&b_verts);
-                indices.extend_from_slice(&b_inds);
+                indices.extend(b_inds.iter().map(|&idx: &u32| base_vertex + idx));
                 packed_slices.push(PackedSliceRange::new(
                     key.0,
                     key.1,
                     index_start,
                     b_inds.len() as u32,
-                    base_vertex,
+                    0,
                 ));
             }
             entries.push(PackedChunkEntry::new(
@@ -617,7 +703,9 @@ impl GpuVoxelRenderer {
         let prev_vp: [f32; 16] = self.get_prev_view_proj();
         self.set_prev_view_proj(view_proj);
         self.set_last_view_proj(view_proj);
-        let atmo: AtmosphereParams = compute_atmosphere_for_preset(
+        let dim: DimensionId = world.active_dimension();
+        let atmo: AtmosphereParams = compute_atmosphere_for_dimension_underwater(
+            dim,
             params.get_time_of_day(),
             params.get_weather(),
             params.get_underwater(),
@@ -631,6 +719,7 @@ impl GpuVoxelRenderer {
         let light_dist_sq: f32 = ldx * ldx + ldy * ldy + ldz * ldz;
         let light_dt: f32 = (params.get_anim_time() - self.get_cached_lights_time()).abs();
         let refresh_lights: bool = !self.get_cached_lights_valid()
+            || dim != self.get_cached_lights_dim()
             || lights_forced
             || light_dist_sq > LIGHT_REFRESH_DIST_SQ
             || light_dt >= LIGHT_REFRESH_INTERVAL;
@@ -640,6 +729,7 @@ impl GpuVoxelRenderer {
             self.set_cached_lights(fresh_lights);
             self.set_cached_lights_eye(eye);
             self.set_cached_lights_time(params.get_anim_time());
+            self.set_cached_lights_dim(dim);
             self.set_cached_lights_valid(true);
         }
         let mut pbr: Box<GpuPbrScenePass> = GameRenderContext::take_recycled_pbr_scene_pass();
@@ -768,6 +858,33 @@ impl GpuVoxelRenderer {
         );
         mobs.append_pbr_meshes(eye, &mut dyn_frame);
         append_ballistics_3d_meshes(ballistics, eye, &mut dyn_frame);
+        append_dimension_celestial_cues(dim, eye, sun_dir, params.get_anim_time(), &mut dyn_frame);
+        append_beacon_sky_beams(world, eye, params.get_anim_time(), &mut dyn_frame);
+        if dim == DimensionId::End {
+            let mut crystal_beams: Vec<([f32; 3], [f32; 3])> = Vec::new();
+            for mob in mobs.get_mobs() {
+                if mob.get_kind() == MobKind::EnderDragon && mob.get_health() > 0.0 {
+                    let dragon_pos: [f32; 3] = mob.get_pos();
+                    for ([cx, cy, cz], blk) in
+                        world.collect_nearby_emissives(dragon_pos, END_CRYSTAL_BEAM_RANGE)
+                    {
+                        if blk == BlockId::EndCrystal {
+                            crystal_beams.push((
+                                [cx as f32 + 0.5, cy as f32 + 0.65, cz as f32 + 0.5],
+                                [dragon_pos[0], dragon_pos[1] + 1.2, dragon_pos[2]],
+                            ));
+                        }
+                    }
+                }
+            }
+            if !crystal_beams.is_empty() {
+                append_crystal_healing_beams(
+                    &crystal_beams,
+                    params.get_anim_time(),
+                    &mut dyn_frame,
+                );
+            }
+        }
         if let Some((item, anim)) = params.get_held_item_3d() {
             append_first_person_3d_item(rig, item, anim, aspect, eff_fov_y_rad, &mut dyn_frame);
         }

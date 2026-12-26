@@ -1,5 +1,23 @@
 use super::*;
 
+/// Returns a deterministic well-mixed 32-bit hash for RNG-free enchantment and Fortune rolls.
+///
+/// # Arguments
+///
+/// - `u32` - Input seed integer.
+///
+/// # Returns
+///
+/// - `u32` - Deterministic mixed hash output.
+pub(crate) const fn hash_u32(mut x: u32) -> u32 {
+    x ^= x >> 16;
+    x = x.wrapping_mul(0x7FEB_352D);
+    x ^= x >> 15;
+    x = x.wrapping_mul(0x846C_A68B);
+    x ^= x >> 16;
+    x
+}
+
 /// Returns whether `item` is any wooden plank block variant usable interchangeably in wood recipes.
 ///
 /// # Arguments
@@ -8,7 +26,7 @@ use super::*;
 ///
 /// # Returns
 ///
-/// - `bool` - `true` for oak, birch, spruce, or cherry planks.
+/// - `bool` - `true` for oak, birch, spruce, cherry, or golden oak planks.
 pub(crate) const fn is_plank_item(item: HotbarItem) -> bool {
     matches!(
         item,
@@ -17,6 +35,7 @@ pub(crate) const fn is_plank_item(item: HotbarItem) -> bool {
                 | BlockId::BirchPlanks
                 | BlockId::SprucePlanks
                 | BlockId::CherryPlanks
+                | BlockId::GoldenOakPlanks
         )
     )
 }
@@ -68,6 +87,189 @@ pub(crate) const fn armor_slot_index(slot: ArmorSlot) -> usize {
     slot as usize
 }
 
+/// Returns whether `item` is a valid bottle or potion allowed inside a Brewing Stand bottle slot.
+///
+/// # Arguments
+///
+/// - `HotbarItem` - Candidate item to test.
+///
+/// # Returns
+///
+/// - `bool` - `true` for water bottles, awkward potions, and brewed potions.
+pub(crate) const fn is_brew_bottle_item(item: HotbarItem) -> bool {
+    matches!(item, HotbarItem::WaterBottle | HotbarItem::AwkwardPotion) || item.is_potion()
+}
+
+/// Returns the static enchantment pool applicable to `item` at an Enchanting Table.
+///
+/// # Arguments
+///
+/// - `HotbarItem` - Candidate enchantable item.
+///
+/// # Returns
+///
+/// - `&'static [EnchantmentKind]` - Valid enchantments for `item` (empty when non-enchantable).
+pub(crate) const fn applicable_enchantments(item: HotbarItem) -> &'static [EnchantmentKind] {
+    if matches!(item, HotbarItem::Book) {
+        return ENCH_POOL_BOOK;
+    }
+    if let Some(slot) = item.armor_slot() {
+        return match slot {
+            ArmorSlot::Boots => ENCH_POOL_BOOTS,
+            ArmorSlot::Helmet | ArmorSlot::Chestplate | ArmorSlot::Leggings => ENCH_POOL_ARMOR,
+        };
+    }
+    match item.tool_kind() {
+        ToolKind::Sword => ENCH_POOL_SWORD,
+        ToolKind::Pickaxe | ToolKind::Shovel => ENCH_POOL_DIGGER,
+        ToolKind::Axe => ENCH_POOL_AXE,
+        ToolKind::Bow | ToolKind::Crossbow => ENCH_POOL_BOW,
+        ToolKind::Trident => ENCH_POOL_TRIDENT,
+        _ => &[],
+    }
+}
+
+/// Returns the Anvil repair material item matching durable gear `item`, if repairable by material.
+///
+/// # Arguments
+///
+/// - `HotbarItem` - Durable tool, weapon, or armor piece.
+///
+/// # Returns
+///
+/// - `Option<HotbarItem>` - Matching repair material item.
+pub(crate) const fn repair_material_for(item: HotbarItem) -> Option<HotbarItem> {
+    match item {
+        HotbarItem::WoodSword
+        | HotbarItem::WoodPickaxe
+        | HotbarItem::WoodAxe
+        | HotbarItem::WoodShovel => Some(HotbarItem::Block(BlockId::OakPlanks)),
+        HotbarItem::StoneSword
+        | HotbarItem::StonePickaxe
+        | HotbarItem::StoneAxe
+        | HotbarItem::StoneShovel => Some(HotbarItem::Block(BlockId::Cobblestone)),
+        HotbarItem::IronSword
+        | HotbarItem::IronPickaxe
+        | HotbarItem::IronAxe
+        | HotbarItem::IronShovel
+        | HotbarItem::IronHelmet
+        | HotbarItem::IronChestplate
+        | HotbarItem::IronLeggings
+        | HotbarItem::IronBoots
+        | HotbarItem::Shield => Some(HotbarItem::IronIngot),
+        HotbarItem::GoldSword
+        | HotbarItem::GoldPickaxe
+        | HotbarItem::GoldAxe
+        | HotbarItem::GoldShovel
+        | HotbarItem::GoldHelmet
+        | HotbarItem::GoldChestplate
+        | HotbarItem::GoldLeggings
+        | HotbarItem::GoldBoots => Some(HotbarItem::GoldIngot),
+        HotbarItem::DiamondSword
+        | HotbarItem::DiamondPickaxe
+        | HotbarItem::DiamondAxe
+        | HotbarItem::DiamondShovel
+        | HotbarItem::DiamondHelmet
+        | HotbarItem::DiamondChestplate
+        | HotbarItem::DiamondLeggings
+        | HotbarItem::DiamondBoots => Some(HotbarItem::Diamond),
+        HotbarItem::NetheriteSword
+        | HotbarItem::NetheritePickaxe
+        | HotbarItem::NetheriteAxe
+        | HotbarItem::NetheriteShovel
+        | HotbarItem::NetheriteHelmet
+        | HotbarItem::NetheriteChestplate
+        | HotbarItem::NetheriteLeggings
+        | HotbarItem::NetheriteBoots => Some(HotbarItem::NetheriteIngot),
+        HotbarItem::ZaniteSword
+        | HotbarItem::ZanitePickaxe
+        | HotbarItem::ZaniteAxe
+        | HotbarItem::ZaniteShovel
+        | HotbarItem::ZaniteHelmet
+        | HotbarItem::ZaniteChestplate
+        | HotbarItem::ZaniteLeggings
+        | HotbarItem::ZaniteBoots => Some(HotbarItem::ZaniteGem),
+        HotbarItem::GravititeSword
+        | HotbarItem::GravititePickaxe
+        | HotbarItem::GravititeAxe
+        | HotbarItem::GravititeShovel
+        | HotbarItem::GravititeHelmet
+        | HotbarItem::GravititeChestplate
+        | HotbarItem::GravititeLeggings
+        | HotbarItem::GravititeBoots => Some(HotbarItem::GravititeIngot),
+        HotbarItem::LeatherHelmet
+        | HotbarItem::LeatherChestplate
+        | HotbarItem::LeatherLeggings
+        | HotbarItem::LeatherBoots => Some(HotbarItem::Leather),
+        HotbarItem::Elytra => Some(HotbarItem::PhantomMembrane),
+        HotbarItem::Bow | HotbarItem::Crossbow => Some(HotbarItem::StringItem),
+        HotbarItem::Trident => Some(HotbarItem::PrismarineShard),
+        _ => None,
+    }
+}
+
+/// Resolves the upgraded output item for a Smithing Table `(base, upgrade)` pair.
+///
+/// # Arguments
+///
+/// - `HotbarItem` - Base equipment item placed in the left slot.
+/// - `HotbarItem` - Upgrade ingot placed in the right slot.
+///
+/// # Returns
+///
+/// - `Option<HotbarItem>` - Resulting Netherite or Gravitite equipment variant.
+pub(crate) const fn smithing_upgrade_item(
+    base: HotbarItem,
+    upgrade: HotbarItem,
+) -> Option<HotbarItem> {
+    match (base, upgrade) {
+        (HotbarItem::DiamondSword, HotbarItem::NetheriteIngot) => Some(HotbarItem::NetheriteSword),
+        (HotbarItem::DiamondPickaxe, HotbarItem::NetheriteIngot) => {
+            Some(HotbarItem::NetheritePickaxe)
+        }
+        (HotbarItem::DiamondAxe, HotbarItem::NetheriteIngot) => Some(HotbarItem::NetheriteAxe),
+        (HotbarItem::DiamondShovel, HotbarItem::NetheriteIngot) => {
+            Some(HotbarItem::NetheriteShovel)
+        }
+        (HotbarItem::DiamondHelmet, HotbarItem::NetheriteIngot) => {
+            Some(HotbarItem::NetheriteHelmet)
+        }
+        (HotbarItem::DiamondChestplate, HotbarItem::NetheriteIngot) => {
+            Some(HotbarItem::NetheriteChestplate)
+        }
+        (HotbarItem::DiamondLeggings, HotbarItem::NetheriteIngot) => {
+            Some(HotbarItem::NetheriteLeggings)
+        }
+        (HotbarItem::DiamondBoots, HotbarItem::NetheriteIngot) => Some(HotbarItem::NetheriteBoots),
+        (HotbarItem::DiamondSword | HotbarItem::ZaniteSword, HotbarItem::GravititeIngot) => {
+            Some(HotbarItem::GravititeSword)
+        }
+        (HotbarItem::DiamondPickaxe | HotbarItem::ZanitePickaxe, HotbarItem::GravititeIngot) => {
+            Some(HotbarItem::GravititePickaxe)
+        }
+        (HotbarItem::DiamondAxe | HotbarItem::ZaniteAxe, HotbarItem::GravititeIngot) => {
+            Some(HotbarItem::GravititeAxe)
+        }
+        (HotbarItem::DiamondShovel | HotbarItem::ZaniteShovel, HotbarItem::GravititeIngot) => {
+            Some(HotbarItem::GravititeShovel)
+        }
+        (HotbarItem::DiamondHelmet | HotbarItem::ZaniteHelmet, HotbarItem::GravititeIngot) => {
+            Some(HotbarItem::GravititeHelmet)
+        }
+        (
+            HotbarItem::DiamondChestplate | HotbarItem::ZaniteChestplate,
+            HotbarItem::GravititeIngot,
+        ) => Some(HotbarItem::GravititeChestplate),
+        (HotbarItem::DiamondLeggings | HotbarItem::ZaniteLeggings, HotbarItem::GravititeIngot) => {
+            Some(HotbarItem::GravititeLeggings)
+        }
+        (HotbarItem::DiamondBoots | HotbarItem::ZaniteBoots, HotbarItem::GravititeIngot) => {
+            Some(HotbarItem::GravititeBoots)
+        }
+        _ => None,
+    }
+}
+
 /// Checks whether `slots` can accept `count` units of `item` without overflow.
 ///
 /// # Arguments
@@ -104,7 +306,42 @@ pub(crate) fn can_fit_in_slice(slots: &[Option<ItemStack>], item: HotbarItem, co
     false
 }
 
-/// Inserts `stack` into `slots` by merging compatible stacks first, then filling empty slots.
+/// Checks whether `slots` can accept `stack` (respecting enchantments and durability) without overflow.
+///
+/// # Arguments
+///
+/// - `&[Option<ItemStack>]` - Target slot slice to inspect.
+/// - `ItemStack` - Stack required to fit.
+///
+/// # Returns
+///
+/// - `bool` - `true` when the entire stack fits into compatible or empty slots.
+pub(crate) fn can_fit_stack_in_slice(slots: &[Option<ItemStack>], stack: ItemStack) -> bool {
+    let count: u16 = stack.get_count();
+    if count == 0 {
+        return true;
+    }
+    let max_stack: u16 = stack.get_item().max_stack();
+    let mut capacity: u32 = 0;
+    for slot in slots {
+        match slot {
+            Some(existing) if existing.can_stack_with(&stack) => {
+                capacity =
+                    capacity.saturating_add(max_stack.saturating_sub(existing.get_count()) as u32);
+            }
+            None => {
+                capacity = capacity.saturating_add(max_stack as u32);
+            }
+            _ => {}
+        }
+        if capacity >= count as u32 {
+            return true;
+        }
+    }
+    false
+}
+
+/// Inserts `stack` into `slots` preserving durability and enchantments, merging compatible stacks first.
 ///
 /// # Arguments
 ///
@@ -124,6 +361,7 @@ pub(crate) fn insert_stack_into_slice(
     let item: HotbarItem = stack.get_item();
     let max_stack: u16 = item.max_stack();
     let durability: u16 = stack.get_durability();
+    let enchants: ItemEnchantments = stack.get_enchants();
     let mut remaining: u16 = stack.get_count();
     if max_stack > 1 {
         for slot in slots.iter_mut() {
@@ -148,18 +386,20 @@ pub(crate) fn insert_stack_into_slice(
         }
         if slot.is_none() {
             let placed: u16 = remaining.min(max_stack);
-            *slot = Some(ItemStack::new_with_durability(item, placed, durability));
+            *slot = Some(ItemStack::new_enchanted(item, placed, durability, enchants));
             remaining -= placed;
         }
     }
     if remaining == 0 {
         None
     } else {
-        Some(ItemStack::new_with_durability(item, remaining, durability))
+        Some(ItemStack::new_enchanted(
+            item, remaining, durability, enchants,
+        ))
     }
 }
 
-/// Evaluates shaped 3x3 tool patterns that share identical ingredient totals (pickaxe vs axe).
+/// Evaluates shaped 3x3 tool patterns across all tiers that share identical ingredient totals (pickaxe vs axe).
 ///
 /// # Arguments
 ///
@@ -190,7 +430,10 @@ pub(crate) fn match_shaped_tool_3x3(
             HotbarItem::Block(BlockId::OakPlanks) => Some((HotbarItem::WoodPickaxe, 1)),
             HotbarItem::Block(BlockId::Cobblestone) => Some((HotbarItem::StonePickaxe, 1)),
             HotbarItem::IronIngot => Some((HotbarItem::IronPickaxe, 1)),
+            HotbarItem::GoldIngot => Some((HotbarItem::GoldPickaxe, 1)),
             HotbarItem::Diamond => Some((HotbarItem::DiamondPickaxe, 1)),
+            HotbarItem::ZaniteGem => Some((HotbarItem::ZanitePickaxe, 1)),
+            HotbarItem::GravititeIngot => Some((HotbarItem::GravititePickaxe, 1)),
             _ => None,
         };
     }
@@ -224,7 +467,10 @@ pub(crate) fn match_shaped_tool_3x3(
             HotbarItem::Block(BlockId::OakPlanks) => Some((HotbarItem::WoodAxe, 1)),
             HotbarItem::Block(BlockId::Cobblestone) => Some((HotbarItem::StoneAxe, 1)),
             HotbarItem::IronIngot => Some((HotbarItem::IronAxe, 1)),
+            HotbarItem::GoldIngot => Some((HotbarItem::GoldAxe, 1)),
             HotbarItem::Diamond => Some((HotbarItem::DiamondAxe, 1)),
+            HotbarItem::ZaniteGem => Some((HotbarItem::ZaniteAxe, 1)),
+            HotbarItem::GravititeIngot => Some((HotbarItem::GravititeAxe, 1)),
             _ => None,
         };
     }

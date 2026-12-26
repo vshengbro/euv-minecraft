@@ -339,6 +339,63 @@ pub(crate) fn append_first_person_3d_item(
         ),
     );
     match item {
+        HotbarItem::Block(BlockId::SoulTorch) => {
+            let rot: [f32; 3] = [
+                -0.18 - swing_arc * 0.85,
+                0.22 + swing_arc * 0.25,
+                -0.12 - sprint_tilt * 0.4,
+            ];
+            let flicker: f32 = 1.0 + (anim.get_anim_time() * 14.0).sin() * 0.08;
+            let parts: [HeldVoxelPart; 3] = [
+                (
+                    [0.0, -0.02, 0.0],
+                    [0.044, 0.28, 0.044],
+                    [78, 56, 42, 255],
+                    wood_pbr,
+                ),
+                (
+                    [0.0, 0.14, 0.0],
+                    [0.058 * flicker, 0.072 * flicker, 0.058 * flicker],
+                    [42, 224, 252, 255],
+                    glow_pbr,
+                ),
+                (
+                    [0.0, 0.168, 0.0],
+                    [0.036, 0.044, 0.036],
+                    [218, 255, 255, 255],
+                    glow_pbr,
+                ),
+            ];
+            emit_held_local_parts(frame, basis, anchor, rot, &parts);
+        }
+        HotbarItem::Block(BlockId::EndRod) => {
+            let rot: [f32; 3] = [
+                -0.22 - swing_arc * 0.85,
+                0.18 + swing_arc * 0.25,
+                -0.12 - sprint_tilt * 0.4,
+            ];
+            let parts: [HeldVoxelPart; 3] = [
+                (
+                    [0.0, -0.10, 0.0],
+                    [0.064, 0.044, 0.064],
+                    [136, 82, 152, 255],
+                    metal_pbr,
+                ),
+                (
+                    [0.0, 0.06, 0.0],
+                    [0.036, 0.30, 0.036],
+                    [246, 240, 255, 255],
+                    glow_pbr,
+                ),
+                (
+                    [0.0, 0.22, 0.0],
+                    [0.048, 0.038, 0.048],
+                    [255, 252, 255, 255],
+                    glow_pbr,
+                ),
+            ];
+            emit_held_local_parts(frame, basis, anchor, rot, &parts);
+        }
         HotbarItem::Block(BlockId::Torch) => {
             let rot: [f32; 3] = [
                 -0.18 - swing_arc * 0.85,
@@ -868,6 +925,553 @@ pub(crate) fn append_first_person_3d_item(
                 emit_held_local_parts(frame, basis, anchor, rot, &fill);
             }
         }
+        HotbarItem::Crossbow => {
+            let draw: f32 = anim.get_bow_charge().clamp(0.0, 1.0);
+            let cb_anchor: [f32; 3] = [
+                anchor[0] - draw * 0.09,
+                anchor[1] + draw * 0.03,
+                anchor[2] - draw * 0.05,
+            ];
+            let rot: [f32; 3] = [
+                -0.14 + draw * 0.08 - swing_arc * 0.45,
+                -0.14 + draw * 0.08,
+                -0.08,
+            ];
+            let pull_z: f32 = draw * 0.11;
+            let parts: [HeldVoxelPart; 9] = [
+                (
+                    [0.0, 0.0, 0.02],
+                    [0.048, 0.044, 0.34],
+                    [128, 82, 46, 255],
+                    wood_pbr,
+                ),
+                (
+                    [0.0, 0.026, 0.06],
+                    [0.030, 0.018, 0.28],
+                    [172, 178, 190, 255],
+                    metal_pbr,
+                ),
+                (
+                    [-0.105, 0.01, 0.145 - draw * 0.02],
+                    [0.18, 0.028, 0.032],
+                    [154, 102, 56, 255],
+                    wood_pbr,
+                ),
+                (
+                    [0.105, 0.01, 0.145 - draw * 0.02],
+                    [0.18, 0.028, 0.032],
+                    [154, 102, 56, 255],
+                    wood_pbr,
+                ),
+                (
+                    [-0.195, 0.01, 0.115 - draw * 0.03],
+                    [0.038, 0.034, 0.056],
+                    [184, 190, 202, 255],
+                    metal_pbr,
+                ),
+                (
+                    [0.195, 0.01, 0.115 - draw * 0.03],
+                    [0.038, 0.034, 0.056],
+                    [184, 190, 202, 255],
+                    metal_pbr,
+                ),
+                (
+                    [0.0, 0.018, 0.075 - pull_z],
+                    [0.37, 0.008, 0.008],
+                    [236, 232, 224, 255],
+                    cloth_pbr,
+                ),
+                (
+                    [0.0, 0.034, 0.12 - pull_z * 0.6],
+                    [0.014, 0.014, 0.24],
+                    [176, 130, 74, 255],
+                    wood_pbr,
+                ),
+                (
+                    [0.0, 0.034, 0.24 - pull_z * 0.6],
+                    [0.032, 0.024, 0.054],
+                    [102, 242, 250, 255],
+                    if draw >= 0.75 { glow_pbr } else { diamond_pbr },
+                ),
+            ];
+            emit_held_local_parts(frame, basis, cb_anchor, rot, &parts);
+        }
+        HotbarItem::Trident => {
+            let rot: [f32; 3] = [
+                -0.38 - swing_arc * 1.15,
+                -0.22 + swing_arc * 0.28,
+                -0.26 - sprint_tilt * 0.5,
+            ];
+            let prism_pbr: [u8; 3] = [148, 44, 34];
+            let parts: [HeldVoxelPart; 9] = [
+                (
+                    [0.0, -0.02, 0.0],
+                    [0.028, 0.42, 0.028],
+                    [44, 146, 142, 255],
+                    prism_pbr,
+                ),
+                (
+                    [0.0, -0.22, 0.0],
+                    [0.044, 0.036, 0.044],
+                    [62, 188, 182, 255],
+                    prism_pbr,
+                ),
+                (
+                    [0.0, 0.18, 0.0],
+                    [0.145, 0.032, 0.036],
+                    [56, 174, 170, 255],
+                    prism_pbr,
+                ),
+                (
+                    [0.0, 0.27, 0.0],
+                    [0.024, 0.16, 0.020],
+                    [92, 232, 224, 255],
+                    prism_pbr,
+                ),
+                (
+                    [0.0, 0.365, 0.0],
+                    [0.016, 0.042, 0.014],
+                    [174, 255, 250, 255],
+                    glow_pbr,
+                ),
+                (
+                    [-0.068, 0.255, 0.0],
+                    [0.020, 0.135, 0.018],
+                    [78, 214, 208, 255],
+                    prism_pbr,
+                ),
+                (
+                    [-0.068, 0.332, 0.0],
+                    [0.014, 0.034, 0.014],
+                    [156, 250, 246, 255],
+                    glow_pbr,
+                ),
+                (
+                    [0.068, 0.255, 0.0],
+                    [0.020, 0.135, 0.018],
+                    [78, 214, 208, 255],
+                    prism_pbr,
+                ),
+                (
+                    [0.068, 0.332, 0.0],
+                    [0.014, 0.034, 0.014],
+                    [156, 250, 246, 255],
+                    glow_pbr,
+                ),
+            ];
+            emit_held_local_parts(frame, basis, anchor, rot, &parts);
+        }
+        HotbarItem::Shield => {
+            let guard_anchor: [f32; 3] = [anchor[0] - 0.08, anchor[1] + 0.02, anchor[2] - 0.06];
+            let rot: [f32; 3] = [0.06 - swing_arc * 0.25, 0.38, -0.06];
+            let parts: [HeldVoxelPart; 7] = [
+                (
+                    [0.0, 0.0, 0.0],
+                    [0.24, 0.34, 0.032],
+                    [138, 96, 52, 255],
+                    wood_pbr,
+                ),
+                (
+                    [0.0, 0.165, 0.008],
+                    [0.262, 0.032, 0.040],
+                    [184, 192, 204, 255],
+                    metal_pbr,
+                ),
+                (
+                    [0.0, -0.165, 0.008],
+                    [0.262, 0.032, 0.040],
+                    [184, 192, 204, 255],
+                    metal_pbr,
+                ),
+                (
+                    [-0.122, 0.0, 0.008],
+                    [0.028, 0.34, 0.040],
+                    [184, 192, 204, 255],
+                    metal_pbr,
+                ),
+                (
+                    [0.122, 0.0, 0.008],
+                    [0.028, 0.34, 0.040],
+                    [184, 192, 204, 255],
+                    metal_pbr,
+                ),
+                (
+                    [0.0, 0.0, 0.022],
+                    [0.088, 0.088, 0.026],
+                    [208, 214, 224, 255],
+                    metal_pbr,
+                ),
+                (
+                    [0.0, 0.0, 0.034],
+                    [0.042, 0.042, 0.016],
+                    [244, 198, 72, 255],
+                    metal_pbr,
+                ),
+            ];
+            emit_held_local_parts(frame, basis, guard_anchor, rot, &parts);
+        }
+        HotbarItem::FlintAndSteel => {
+            let rot: [f32; 3] = [0.12 - swing_arc * 0.9, 0.44, -0.10];
+            let spark: f32 = 0.8 + (anim.get_anim_time() * 18.0).sin().abs() * 0.4;
+            let parts: [HeldVoxelPart; 6] = [
+                (
+                    [-0.042, 0.0, 0.0],
+                    [0.028, 0.14, 0.028],
+                    [198, 206, 218, 255],
+                    metal_pbr,
+                ),
+                (
+                    [0.008, 0.062, 0.0],
+                    [0.095, 0.028, 0.028],
+                    [198, 206, 218, 255],
+                    metal_pbr,
+                ),
+                (
+                    [0.008, -0.062, 0.0],
+                    [0.095, 0.028, 0.028],
+                    [198, 206, 218, 255],
+                    metal_pbr,
+                ),
+                (
+                    [0.056, -0.016, 0.014],
+                    [0.062, 0.084, 0.048],
+                    [44, 46, 54, 255],
+                    [24, 92, 0],
+                ),
+                (
+                    [0.072, 0.026, 0.014],
+                    [0.036, 0.046, 0.034],
+                    [72, 76, 86, 255],
+                    [24, 92, 0],
+                ),
+                (
+                    [0.024, 0.042, 0.020],
+                    [0.026 * spark, 0.026 * spark, 0.026 * spark],
+                    [255, 198, 68, 255],
+                    glow_pbr,
+                ),
+            ];
+            emit_held_local_parts(frame, basis, anchor, rot, &parts);
+        }
+        HotbarItem::EyeOfEnder => {
+            let t: f32 = anim.get_anim_time();
+            let hover_y: f32 = (t * 3.2).sin() * 0.012;
+            let orb_anchor: [f32; 3] = [anchor[0], anchor[1] + 0.02 + hover_y, anchor[2]];
+            let rot: [f32; 3] = [0.16 - swing_arc * 0.7, 0.42 + (t * 1.4).sin() * 0.25, 0.0];
+            let parts: [HeldVoxelPart; 4] = [
+                (
+                    [0.0, 0.0, 0.0],
+                    [0.132, 0.132, 0.132],
+                    [22, 134, 112, 255],
+                    diamond_pbr,
+                ),
+                (
+                    [0.0, 0.0, -0.052],
+                    [0.086, 0.086, 0.044],
+                    [72, 224, 152, 255],
+                    glow_pbr,
+                ),
+                (
+                    [0.0, 0.0, -0.072],
+                    [0.024, 0.074, 0.020],
+                    [218, 255, 128, 255],
+                    glow_pbr,
+                ),
+                (
+                    [0.0, 0.0, 0.0],
+                    [0.178, 0.018, 0.178],
+                    [116, 255, 192, 255],
+                    glow_pbr,
+                ),
+            ];
+            emit_held_local_parts(frame, basis, orb_anchor, rot, &parts);
+        }
+        HotbarItem::EnderPearl => {
+            let t: f32 = anim.get_anim_time();
+            let rot: [f32; 3] = [0.14 - swing_arc * 0.75, t * 1.2, 0.12];
+            let parts: [HeldVoxelPart; 3] = [
+                (
+                    [0.0, 0.0, 0.0],
+                    [0.128, 0.128, 0.128],
+                    [16, 78, 76, 255],
+                    diamond_pbr,
+                ),
+                (
+                    [0.0, 0.0, 0.0],
+                    [0.140, 0.098, 0.098],
+                    [26, 128, 120, 255],
+                    diamond_pbr,
+                ),
+                (
+                    [-0.026, 0.028, -0.048],
+                    [0.048, 0.048, 0.048],
+                    [92, 232, 214, 255],
+                    glow_pbr,
+                ),
+            ];
+            emit_held_local_parts(frame, basis, anchor, rot, &parts);
+        }
+        HotbarItem::FireCharge => {
+            let t: f32 = anim.get_anim_time();
+            let pulse: f32 = 1.0 + (t * 9.0).sin() * 0.07;
+            let rot: [f32; 3] = [t * 1.6, t * 2.1, 0.25];
+            let parts: [HeldVoxelPart; 3] = [
+                (
+                    [0.0, 0.0, 0.0],
+                    [0.128, 0.128, 0.128],
+                    [56, 30, 26, 255],
+                    [12, 180, 0],
+                ),
+                (
+                    [0.0, 0.0, 0.0],
+                    [0.140 * pulse, 0.088 * pulse, 0.140 * pulse],
+                    [255, 118, 22, 255],
+                    glow_pbr,
+                ),
+                (
+                    [0.0, 0.0, 0.0],
+                    [0.086 * pulse, 0.144 * pulse, 0.086 * pulse],
+                    [255, 226, 84, 255],
+                    glow_pbr,
+                ),
+            ];
+            emit_held_local_parts(frame, basis, anchor, rot, &parts);
+        }
+        HotbarItem::NetherStar => {
+            let spin: f32 = anim.get_anim_time() * 2.4;
+            let star_anchor: [f32; 3] = [
+                anchor[0],
+                anchor[1] + 0.03 + (spin * 1.3).sin() * 0.010,
+                anchor[2],
+            ];
+            let star_glow: [u8; 3] = [28, 24, 240];
+            emit_instanced_cam_box(
+                frame,
+                basis,
+                CamBoxSpec::new(
+                    star_anchor,
+                    [0.18, 0.044, 0.044],
+                    [0.2, spin, 0.0],
+                    [255, 252, 232, 255],
+                    star_glow,
+                    false,
+                    None,
+                ),
+            );
+            emit_instanced_cam_box(
+                frame,
+                basis,
+                CamBoxSpec::new(
+                    star_anchor,
+                    [0.044, 0.18, 0.044],
+                    [0.2, spin, 0.0],
+                    [255, 252, 232, 255],
+                    star_glow,
+                    false,
+                    None,
+                ),
+            );
+            emit_instanced_cam_box(
+                frame,
+                basis,
+                CamBoxSpec::new(
+                    star_anchor,
+                    [0.135, 0.135, 0.048],
+                    [0.2, spin, 0.785],
+                    [224, 246, 255, 255],
+                    star_glow,
+                    false,
+                    None,
+                ),
+            );
+            emit_instanced_cam_box(
+                frame,
+                basis,
+                CamBoxSpec::new(
+                    star_anchor,
+                    [0.21, 0.020, 0.21],
+                    [0.55, -spin * 1.4, 0.35],
+                    [184, 238, 255, 168],
+                    star_glow,
+                    true,
+                    None,
+                ),
+            );
+        }
+        HotbarItem::SunRelic => {
+            let spin: f32 = anim.get_anim_time() * 2.1;
+            let relic_anchor: [f32; 3] = [
+                anchor[0],
+                anchor[1] + 0.03 + (spin * 1.4).sin() * 0.012,
+                anchor[2],
+            ];
+            let solar_glow: [u8; 3] = [120, 28, 248];
+            emit_instanced_cam_box(
+                frame,
+                basis,
+                CamBoxSpec::new(
+                    relic_anchor,
+                    [0.125, 0.125, 0.048],
+                    [0.15, spin * 0.8, spin * 0.5],
+                    [255, 248, 198, 255],
+                    solar_glow,
+                    false,
+                    None,
+                ),
+            );
+            emit_instanced_cam_box(
+                frame,
+                basis,
+                CamBoxSpec::new(
+                    relic_anchor,
+                    [0.21, 0.038, 0.028],
+                    [0.15, spin * 0.8, spin],
+                    [255, 202, 54, 255],
+                    solar_glow,
+                    false,
+                    None,
+                ),
+            );
+            emit_instanced_cam_box(
+                frame,
+                basis,
+                CamBoxSpec::new(
+                    relic_anchor,
+                    [0.038, 0.21, 0.028],
+                    [0.15, spin * 0.8, spin],
+                    [255, 182, 42, 255],
+                    solar_glow,
+                    false,
+                    None,
+                ),
+            );
+            emit_instanced_cam_box(
+                frame,
+                basis,
+                CamBoxSpec::new(
+                    relic_anchor,
+                    [0.22, 0.022, 0.22],
+                    [0.72, -spin * 1.2, 0.25],
+                    [255, 224, 108, 160],
+                    solar_glow,
+                    true,
+                    None,
+                ),
+            );
+        }
+        HotbarItem::TotemOfUndying => {
+            let rot: [f32; 3] = [0.14 - swing_arc * 0.6, 0.42, 0.04];
+            let gold_pbr: [u8; 3] = [236, 40, 26];
+            let parts: [HeldVoxelPart; 6] = [
+                (
+                    [0.0, 0.0, 0.0],
+                    [0.092, 0.145, 0.046],
+                    [248, 202, 56, 255],
+                    gold_pbr,
+                ),
+                (
+                    [0.0, 0.105, 0.0],
+                    [0.086, 0.076, 0.056],
+                    [255, 218, 86, 255],
+                    gold_pbr,
+                ),
+                (
+                    [-0.088, 0.036, 0.0],
+                    [0.088, 0.044, 0.028],
+                    [232, 182, 44, 255],
+                    gold_pbr,
+                ),
+                (
+                    [0.088, 0.036, 0.0],
+                    [0.088, 0.044, 0.028],
+                    [232, 182, 44, 255],
+                    gold_pbr,
+                ),
+                (
+                    [-0.020, 0.112, -0.028],
+                    [0.018, 0.018, 0.014],
+                    [36, 232, 118, 255],
+                    glow_pbr,
+                ),
+                (
+                    [0.020, 0.112, -0.028],
+                    [0.018, 0.018, 0.014],
+                    [36, 232, 118, 255],
+                    glow_pbr,
+                ),
+            ];
+            emit_held_local_parts(frame, basis, anchor, rot, &parts);
+        }
+        HotbarItem::Elytra => {
+            let rot: [f32; 3] = [0.22 - swing_arc * 0.6, 0.48, -0.10];
+            let wing_pbr: [u8; 3] = [96, 98, 10];
+            let parts: [HeldVoxelPart; 4] = [
+                (
+                    [-0.052, 0.0, 0.0],
+                    [0.086, 0.24, 0.024],
+                    [132, 134, 152, 255],
+                    wing_pbr,
+                ),
+                (
+                    [0.052, 0.0, 0.0],
+                    [0.086, 0.24, 0.024],
+                    [132, 134, 152, 255],
+                    wing_pbr,
+                ),
+                (
+                    [-0.064, -0.08, 0.008],
+                    [0.068, 0.09, 0.018],
+                    [184, 188, 206, 255],
+                    wing_pbr,
+                ),
+                (
+                    [0.064, -0.08, 0.008],
+                    [0.068, 0.09, 0.018],
+                    [184, 188, 206, 255],
+                    wing_pbr,
+                ),
+            ];
+            emit_held_local_parts(frame, basis, anchor, rot, &parts);
+        }
+        flask if potion_elixir_style(flask).is_some() => {
+            let rot: [f32; 3] = [0.16 - swing_arc * 0.72, 0.42, -0.08];
+            let glass_pbr: [u8; 3] = [18, 24, 0];
+            let (elixir_col, elixir_pbr): ([u8; 4], [u8; 3]) =
+                potion_elixir_style(flask).unwrap_or(([148, 214, 248, 255], glow_pbr));
+            let parts: [HeldVoxelPart; 5] = [
+                (
+                    [0.0, -0.036, 0.0],
+                    [0.118, 0.112, 0.118],
+                    [198, 228, 244, 255],
+                    glass_pbr,
+                ),
+                (
+                    [0.0, -0.044, 0.0],
+                    [0.098, 0.086, 0.098],
+                    elixir_col,
+                    elixir_pbr,
+                ),
+                (
+                    [0.0, 0.048, 0.0],
+                    [0.052, 0.064, 0.052],
+                    [204, 232, 248, 255],
+                    glass_pbr,
+                ),
+                (
+                    [0.0, 0.086, 0.0],
+                    [0.068, 0.022, 0.068],
+                    [216, 240, 252, 255],
+                    glass_pbr,
+                ),
+                (
+                    [0.0, 0.106, 0.0],
+                    [0.044, 0.030, 0.044],
+                    [156, 108, 62, 255],
+                    wood_pbr,
+                ),
+            ];
+            emit_held_local_parts(frame, basis, anchor, rot, &parts);
+        }
         HotbarItem::WindCharge => {
             let spin: f32 = anim.get_anim_time() * 3.4;
             emit_instanced_cam_box(
@@ -943,6 +1547,8 @@ pub(crate) fn append_first_person_3d_item(
                 (f32::from(col[2]) * 1.28).min(255.0) as u8,
                 255,
             ];
+            let (accent_col, accent_finish): ([u8; 4], [u8; 3]) =
+                held_tier_accent(other.tool_tier(), dark_col, finish);
             let rot: [f32; 3] = [
                 -0.42 - swing_arc * 1.18,
                 -0.28 + swing_arc * 0.25,
@@ -950,8 +1556,13 @@ pub(crate) fn append_first_person_3d_item(
             ];
             match other.tool_kind() {
                 ToolKind::Sword => {
-                    let parts: [HeldVoxelPart; 6] = [
-                        ([0.0, -0.105, 0.0], [0.048, 0.034, 0.048], dark_col, finish),
+                    let parts: [HeldVoxelPart; 9] = [
+                        (
+                            [0.0, -0.105, 0.0],
+                            [0.052, 0.036, 0.052],
+                            accent_col,
+                            accent_finish,
+                        ),
                         (
                             [0.0, -0.04, 0.0],
                             [0.034, 0.11, 0.034],
@@ -964,9 +1575,17 @@ pub(crate) fn append_first_person_3d_item(
                             [78, 52, 36, 255],
                             leather_pbr,
                         ),
-                        ([0.0, 0.025, 0.0], [0.145, 0.032, 0.048], dark_col, finish),
-                        ([0.0, 0.18, 0.0], [0.056, 0.28, 0.016], col, finish),
-                        ([0.0, 0.34, 0.0], [0.036, 0.055, 0.014], tip_col, finish),
+                        (
+                            [0.0, 0.025, 0.0],
+                            [0.148, 0.032, 0.048],
+                            accent_col,
+                            accent_finish,
+                        ),
+                        ([-0.082, 0.038, 0.0], [0.032, 0.034, 0.042], col, finish),
+                        ([0.082, 0.038, 0.0], [0.032, 0.034, 0.042], col, finish),
+                        ([0.0, 0.175, 0.0], [0.034, 0.27, 0.028], dark_col, finish),
+                        ([0.0, 0.185, 0.0], [0.062, 0.28, 0.014], col, finish),
+                        ([0.0, 0.355, 0.0], [0.038, 0.058, 0.014], tip_col, finish),
                     ];
                     emit_held_local_parts(frame, basis, anchor, rot, &parts);
                 }
@@ -990,7 +1609,12 @@ pub(crate) fn append_first_person_3d_item(
                             [82, 54, 36, 255],
                             leather_pbr,
                         ),
-                        ([0.0, 0.165, 0.0], [0.054, 0.056, 0.068], dark_col, finish),
+                        (
+                            [0.0, 0.165, 0.0],
+                            [0.054, 0.056, 0.068],
+                            accent_col,
+                            accent_finish,
+                        ),
                         ([0.0, 0.172, 0.065], [0.044, 0.048, 0.082], col, finish),
                         ([0.0, 0.148, 0.132], [0.036, 0.042, 0.068], hi_col, finish),
                         ([0.0, 0.106, 0.184], [0.024, 0.034, 0.054], tip_col, finish),
@@ -1001,7 +1625,7 @@ pub(crate) fn append_first_person_3d_item(
                     emit_held_local_parts(frame, basis, anchor, rot, &parts);
                 }
                 ToolKind::Axe => {
-                    let parts: [HeldVoxelPart; 6] = [
+                    let parts: [HeldVoxelPart; 7] = [
                         (
                             [0.0, -0.155, 0.0],
                             [0.044, 0.032, 0.044],
@@ -1020,14 +1644,20 @@ pub(crate) fn append_first_person_3d_item(
                             [82, 54, 36, 255],
                             leather_pbr,
                         ),
-                        ([0.0, 0.155, 0.0], [0.052, 0.072, 0.064], dark_col, finish),
+                        (
+                            [0.0, 0.155, 0.0],
+                            [0.052, 0.072, 0.064],
+                            accent_col,
+                            accent_finish,
+                        ),
                         ([0.0, 0.155, 0.072], [0.036, 0.135, 0.085], col, finish),
                         ([0.0, 0.152, 0.128], [0.018, 0.165, 0.042], tip_col, finish),
+                        ([0.0, 0.072, 0.080], [0.024, 0.042, 0.050], hi_col, finish),
                     ];
                     emit_held_local_parts(frame, basis, anchor, rot, &parts);
                 }
                 ToolKind::Shovel => {
-                    let parts: [HeldVoxelPart; 5] = [
+                    let parts: [HeldVoxelPart; 6] = [
                         (
                             [0.0, -0.145, 0.0],
                             [0.042, 0.030, 0.042],
@@ -1040,9 +1670,15 @@ pub(crate) fn append_first_person_3d_item(
                             [144, 98, 56, 255],
                             wood_pbr,
                         ),
-                        ([0.0, 0.155, 0.0], [0.044, 0.042, 0.044], dark_col, finish),
-                        ([0.0, 0.215, 0.0], [0.092, 0.095, 0.022], col, finish),
-                        ([0.0, 0.275, 0.0], [0.064, 0.038, 0.018], tip_col, finish),
+                        (
+                            [0.0, 0.155, 0.0],
+                            [0.044, 0.042, 0.044],
+                            accent_col,
+                            accent_finish,
+                        ),
+                        ([0.0, 0.215, 0.0], [0.096, 0.095, 0.022], col, finish),
+                        ([0.0, 0.275, 0.0], [0.070, 0.038, 0.018], hi_col, finish),
+                        ([0.0, 0.308, 0.0], [0.044, 0.028, 0.014], tip_col, finish),
                     ];
                     emit_held_local_parts(frame, basis, anchor, rot, &parts);
                 }
@@ -1062,6 +1698,57 @@ pub(crate) fn append_first_person_3d_item(
     }
 }
 
+/// Resolves the glowing liquid color and PBR finish for bottled alchemy potions and flasks.
+///
+/// # Arguments
+///
+/// - `HotbarItem` - Candidate potion or bottle item.
+///
+/// # Returns
+///
+/// - `Option<([u8; 4], [u8; 3])>` - Glowing elixir RGBA and PBR finish, or `None` for non-flask items.
+fn potion_elixir_style(item: HotbarItem) -> Option<([u8; 4], [u8; 3])> {
+    let elixir_glow: [u8; 3] = [24, 36, 175];
+    match item {
+        HotbarItem::GlassBottle => Some(([210, 232, 246, 255], [16, 28, 0])),
+        HotbarItem::WaterBottle => Some(([56, 152, 244, 255], [16, 28, 22])),
+        HotbarItem::AwkwardPotion => Some(([88, 124, 238, 255], [18, 32, 64])),
+        HotbarItem::PotionHealing => Some(([248, 42, 68, 255], elixir_glow)),
+        HotbarItem::PotionSwiftness => Some(([116, 214, 255, 255], elixir_glow)),
+        HotbarItem::PotionStrength => Some(([212, 46, 36, 255], elixir_glow)),
+        HotbarItem::PotionFireResistance => Some(([255, 156, 36, 255], elixir_glow)),
+        HotbarItem::PotionNightVision => Some(([62, 74, 242, 255], elixir_glow)),
+        HotbarItem::PotionRegeneration => Some(([246, 108, 198, 255], elixir_glow)),
+        HotbarItem::PotionSlowFalling => Some(([244, 236, 214, 255], elixir_glow)),
+        HotbarItem::PotionWaterBreathing => Some(([42, 118, 228, 255], elixir_glow)),
+        HotbarItem::PotionInvisibility => Some(([184, 196, 214, 255], [20, 32, 112])),
+        HotbarItem::SplashPotionHarming => Some(([136, 18, 48, 255], elixir_glow)),
+        HotbarItem::DragonBreath => Some(([224, 78, 255, 255], [32, 28, 220])),
+        _ => None,
+    }
+}
+
+/// Resolves distinctive crossguard and pommel accent styling for elite tool tiers.
+///
+/// # Arguments
+///
+/// - `ToolTier` - Tool material tier.
+/// - `[u8; 4]` - Default darker base accent color.
+/// - `[u8; 3]` - Default PBR finish.
+///
+/// # Returns
+///
+/// - `([u8; 4], [u8; 3])` - Accent RGBA color and PBR finish.
+fn held_tier_accent(tier: ToolTier, fallback: [u8; 4], finish: [u8; 3]) -> ([u8; 4], [u8; 3]) {
+    match tier {
+        ToolTier::Gold => ([255, 230, 112, 255], [244, 34, 22]),
+        ToolTier::Netherite => ([188, 128, 72, 255], [230, 44, 26]),
+        ToolTier::Zanite => ([218, 142, 255, 255], [128, 28, 74]),
+        ToolTier::Gravitite => ([255, 194, 232, 255], [204, 24, 118]),
+        _ => (fallback, finish),
+    }
+}
+
 /// Resolves representative albedo RGBA and PBR finish for tiered tools, armor, food, and crafting resources.
 ///
 /// # Arguments
@@ -1075,8 +1762,13 @@ fn held_item_material_style(item: HotbarItem) -> ([u8; 4], [u8; 3]) {
     let wood_pbr: [u8; 3] = [6, 188, 0];
     let stone_pbr: [u8; 3] = [8, 210, 0];
     let metal_pbr: [u8; 3] = [212, 68, 0];
+    let gold_pbr: [u8; 3] = [238, 40, 16];
     let diamond_pbr: [u8; 3] = [108, 38, 18];
+    let netherite_pbr: [u8; 3] = [224, 54, 18];
+    let zanite_pbr: [u8; 3] = [118, 34, 52];
+    let gravitite_pbr: [u8; 3] = [188, 28, 88];
     let food_pbr: [u8; 3] = [6, 152, 0];
+    let glow_pbr: [u8; 3] = [42, 44, 175];
     match item {
         HotbarItem::WoodSword
         | HotbarItem::WoodPickaxe
@@ -1096,25 +1788,98 @@ fn held_item_material_style(item: HotbarItem) -> ([u8; 4], [u8; 3]) {
         | HotbarItem::IronChestplate
         | HotbarItem::IronLeggings
         | HotbarItem::IronBoots
-        | HotbarItem::IronIngot => ([214, 218, 224, 255], metal_pbr),
+        | HotbarItem::IronIngot
+        | HotbarItem::Compass => ([214, 218, 224, 255], metal_pbr),
+        HotbarItem::GoldSword
+        | HotbarItem::GoldPickaxe
+        | HotbarItem::GoldAxe
+        | HotbarItem::GoldShovel
+        | HotbarItem::GoldHelmet
+        | HotbarItem::GoldChestplate
+        | HotbarItem::GoldLeggings
+        | HotbarItem::GoldBoots
+        | HotbarItem::GoldIngot
+        | HotbarItem::GoldenApple
+        | HotbarItem::GoldenCarrot
+        | HotbarItem::Clock
+        | HotbarItem::Honeycomb => ([248, 202, 58, 255], gold_pbr),
+        HotbarItem::EnchantedGoldenApple => ([255, 198, 92, 255], [220, 32, 138]),
         HotbarItem::DiamondHelmet
         | HotbarItem::DiamondChestplate
         | HotbarItem::DiamondLeggings
         | HotbarItem::DiamondBoots
         | HotbarItem::Diamond => ([72, 232, 238, 255], diamond_pbr),
+        HotbarItem::NetheriteSword
+        | HotbarItem::NetheritePickaxe
+        | HotbarItem::NetheriteAxe
+        | HotbarItem::NetheriteShovel
+        | HotbarItem::NetheriteHelmet
+        | HotbarItem::NetheriteChestplate
+        | HotbarItem::NetheriteLeggings
+        | HotbarItem::NetheriteBoots
+        | HotbarItem::NetheriteIngot
+        | HotbarItem::NetheriteScrap => ([68, 58, 66, 255], netherite_pbr),
+        HotbarItem::ZaniteSword
+        | HotbarItem::ZanitePickaxe
+        | HotbarItem::ZaniteAxe
+        | HotbarItem::ZaniteShovel
+        | HotbarItem::ZaniteHelmet
+        | HotbarItem::ZaniteChestplate
+        | HotbarItem::ZaniteLeggings
+        | HotbarItem::ZaniteBoots
+        | HotbarItem::ZaniteGem => ([164, 72, 238, 255], zanite_pbr),
+        HotbarItem::GravititeSword
+        | HotbarItem::GravititePickaxe
+        | HotbarItem::GravititeAxe
+        | HotbarItem::GravititeShovel
+        | HotbarItem::GravititeHelmet
+        | HotbarItem::GravititeChestplate
+        | HotbarItem::GravititeLeggings
+        | HotbarItem::GravititeBoots
+        | HotbarItem::GravititeIngot => ([244, 118, 188, 255], gravitite_pbr),
+        HotbarItem::Emerald | HotbarItem::Slimeball => ([34, 218, 108, 255], diamond_pbr),
         HotbarItem::LeatherHelmet
         | HotbarItem::LeatherChestplate
         | HotbarItem::LeatherLeggings
         | HotbarItem::LeatherBoots
-        | HotbarItem::Leather => ([152, 92, 54, 255], wood_pbr),
-        HotbarItem::GoldIngot => ([244, 198, 68, 255], metal_pbr),
-        HotbarItem::Coal => ([44, 44, 50, 255], stone_pbr),
+        | HotbarItem::Leather
+        | HotbarItem::Book => ([152, 92, 54, 255], wood_pbr),
+        HotbarItem::EnchantedBook => ([154, 86, 224, 255], [40, 72, 118]),
+        HotbarItem::Coal | HotbarItem::Charcoal | HotbarItem::WitherSkull => {
+            ([44, 44, 50, 255], stone_pbr)
+        }
         HotbarItem::RawIron => ([188, 152, 120, 255], stone_pbr),
-        HotbarItem::Redstone => ([226, 44, 38, 255], [20, 80, 96]),
+        HotbarItem::Redstone | HotbarItem::NetherWart => ([226, 44, 38, 255], [20, 80, 96]),
         HotbarItem::LapisLazuli => ([46, 92, 214, 255], diamond_pbr),
-        HotbarItem::Bread => ([212, 156, 76, 255], food_pbr),
-        HotbarItem::RawBeef => ([198, 64, 62, 255], food_pbr),
-        HotbarItem::CookedPorkchop => ([208, 134, 96, 255], food_pbr),
+        HotbarItem::BlazeRod
+        | HotbarItem::BlazePowder
+        | HotbarItem::GlowstoneDust
+        | HotbarItem::AmbrosiumShard
+        | HotbarItem::MagmaCream => ([255, 198, 56, 255], glow_pbr),
+        HotbarItem::NetherQuartz
+        | HotbarItem::GhastTear
+        | HotbarItem::Sugar
+        | HotbarItem::Paper
+        | HotbarItem::Feather
+        | HotbarItem::PhantomMembrane => ([236, 236, 242, 255], [20, 88, 16]),
+        HotbarItem::PrismarineShard => ([68, 196, 188, 255], diamond_pbr),
+        HotbarItem::ShulkerShell | HotbarItem::ChorusFruit | HotbarItem::PoppedChorusFruit => {
+            ([154, 88, 182, 255], stone_pbr)
+        }
+        HotbarItem::NetherBrickItem => ([92, 34, 42, 255], stone_pbr),
+        HotbarItem::Bread | HotbarItem::Wheat | HotbarItem::Cake => ([212, 156, 76, 255], food_pbr),
+        HotbarItem::Carrot => ([242, 134, 38, 255], food_pbr),
+        HotbarItem::MelonSlice | HotbarItem::GlisteringMelon => ([226, 62, 68, 255], food_pbr),
+        HotbarItem::RawBeef | HotbarItem::RawPorkchop | HotbarItem::RawMutton => {
+            ([198, 64, 62, 255], food_pbr)
+        }
+        HotbarItem::CookedPorkchop
+        | HotbarItem::CookedChicken
+        | HotbarItem::CookedMutton
+        | HotbarItem::CookedFish
+        | HotbarItem::MushroomStew => ([208, 134, 96, 255], food_pbr),
+        HotbarItem::RawChicken | HotbarItem::RawFish => ([226, 178, 158, 255], food_pbr),
+        HotbarItem::SpiderEye | HotbarItem::FermentedSpiderEye => ([142, 26, 48, 255], food_pbr),
         HotbarItem::Wool | HotbarItem::Bone | HotbarItem::StringItem => {
             ([234, 232, 226, 255], food_pbr)
         }
@@ -1185,6 +1950,87 @@ pub(crate) fn append_ballistics_3d_meshes(
         let basis: [[f32; 3]; 4] = [center, world_basis[0], world_basis[1], world_basis[2]];
         let spin: f32 = age * 2.2;
         match dropped.get_item() {
+            HotbarItem::Block(BlockId::SoulTorch) => {
+                let rot: [f32; 3] = [0.0, spin, 0.0];
+                let flicker: f32 = 1.0 + (age * 14.0).sin() * 0.08;
+                let parts: [HeldVoxelPart; 2] = [
+                    (
+                        [0.0, -0.02, 0.0],
+                        [0.055, 0.24, 0.055],
+                        [78, 56, 42, 255],
+                        wood_pbr,
+                    ),
+                    (
+                        [0.0, 0.12, 0.0],
+                        [0.072 * flicker, 0.08 * flicker, 0.072 * flicker],
+                        [62, 232, 255, 255],
+                        glow_pbr,
+                    ),
+                ];
+                emit_held_local_parts(frame, basis, [0.0; 3], rot, &parts);
+            }
+            HotbarItem::NetherStar => {
+                let star_glow: [u8; 3] = [28, 24, 240];
+                emit_instanced_cam_box(
+                    frame,
+                    basis,
+                    CamBoxSpec::new(
+                        [0.0, 0.02, 0.0],
+                        [0.24, 0.07, 0.07],
+                        [0.3, spin * 1.4, 0.0],
+                        [255, 252, 234, 255],
+                        star_glow,
+                        false,
+                        None,
+                    ),
+                );
+                emit_instanced_cam_box(
+                    frame,
+                    basis,
+                    CamBoxSpec::new(
+                        [0.0, 0.02, 0.0],
+                        [0.07, 0.24, 0.07],
+                        [0.3, spin * 1.4, 0.0],
+                        [224, 246, 255, 255],
+                        star_glow,
+                        false,
+                        None,
+                    ),
+                );
+            }
+            HotbarItem::SunRelic => {
+                let solar_glow: [u8; 3] = [120, 28, 248];
+                emit_instanced_cam_box(
+                    frame,
+                    basis,
+                    CamBoxSpec::new(
+                        [0.0, 0.02, 0.0],
+                        [0.22, 0.22, 0.07],
+                        [0.2, spin * 1.3, spin * 0.5],
+                        [255, 224, 86, 255],
+                        solar_glow,
+                        false,
+                        None,
+                    ),
+                );
+            }
+            flask if potion_elixir_style(flask).is_some() => {
+                let (col, finish): ([u8; 4], [u8; 3]) =
+                    potion_elixir_style(flask).unwrap_or(([116, 214, 255, 255], glow_pbr));
+                emit_instanced_cam_box(
+                    frame,
+                    basis,
+                    CamBoxSpec::new(
+                        [0.0, 0.0, 0.0],
+                        [0.16, 0.20, 0.16],
+                        [0.0, spin, 0.0],
+                        col,
+                        finish,
+                        false,
+                        None,
+                    ),
+                );
+            }
             HotbarItem::Block(BlockId::Torch) => {
                 let rot: [f32; 3] = [0.0, spin, 0.0];
                 let flicker: f32 = 1.0 + (age * 14.0).sin() * 0.08;
@@ -1338,6 +2184,71 @@ pub(crate) fn append_ballistics_3d_meshes(
                     ),
                 );
             }
+            HotbarItem::Crossbow => {
+                emit_instanced_cam_box(
+                    frame,
+                    basis,
+                    CamBoxSpec::new(
+                        [0.0, 0.0, 0.0],
+                        [0.24, 0.07, 0.24],
+                        [0.0, spin, 0.15],
+                        [142, 92, 52, 255],
+                        wood_pbr,
+                        false,
+                        None,
+                    ),
+                );
+            }
+            HotbarItem::Trident => {
+                emit_instanced_cam_box(
+                    frame,
+                    basis,
+                    CamBoxSpec::new(
+                        [0.0, 0.0, 0.0],
+                        [0.05, 0.36, 0.05],
+                        [0.0, spin, 0.28],
+                        [62, 198, 192, 255],
+                        diamond_pbr,
+                        false,
+                        None,
+                    ),
+                );
+            }
+            HotbarItem::Shield => {
+                emit_instanced_cam_box(
+                    frame,
+                    basis,
+                    CamBoxSpec::new(
+                        [0.0, 0.0, 0.0],
+                        [0.20, 0.28, 0.05],
+                        [0.0, spin, 0.08],
+                        [152, 108, 60, 255],
+                        wood_pbr,
+                        false,
+                        None,
+                    ),
+                );
+            }
+            HotbarItem::EyeOfEnder | HotbarItem::EnderPearl | HotbarItem::FireCharge => {
+                let (col, finish): ([u8; 4], [u8; 3]) = match dropped.get_item() {
+                    HotbarItem::EyeOfEnder => ([56, 224, 152, 255], glow_pbr),
+                    HotbarItem::EnderPearl => ([28, 134, 126, 255], diamond_pbr),
+                    _ => ([255, 138, 32, 255], glow_pbr),
+                };
+                emit_instanced_cam_box(
+                    frame,
+                    basis,
+                    CamBoxSpec::new(
+                        [0.0, 0.0, 0.0],
+                        [0.18, 0.18, 0.18],
+                        [spin * 0.5, spin, 0.2],
+                        col,
+                        finish,
+                        false,
+                        None,
+                    ),
+                );
+            }
             HotbarItem::WindCharge => {
                 emit_instanced_cam_box(
                     frame,
@@ -1444,6 +2355,303 @@ pub(crate) fn append_ballistics_3d_meshes(
     }
 }
 
+/// Emits segmented pulsating magenta-white 3D healing beams connecting End Crystals to the Ender Dragon.
+///
+/// # Arguments
+///
+/// - `&[([f32; 3], [f32; 3])]` - World-space `(crystal_pos, dragon_pos)` beam endpoint pairs.
+/// - `f32` - Continuous animation clock in seconds.
+/// - `&mut DynamicPbrFrame<'_>` - Mutable per-frame instanced PBR collector.
+pub(crate) fn append_crystal_healing_beams(
+    beams: &[([f32; 3], [f32; 3])],
+    anim_time: f32,
+    frame: &mut DynamicPbrFrame<'_>,
+) {
+    let core_pbr: [u8; 3] = [16, 28, 255];
+    let sheath_pbr: [u8; 3] = [10, 40, 236];
+    for &(start, end) in beams {
+        let delta: [f32; 3] = [end[0] - start[0], end[1] - start[1], end[2] - start[2]];
+        let dist: f32 = render_dot3(delta, delta).sqrt();
+        if dist < 0.25 {
+            continue;
+        }
+        let fwd: [f32; 3] = [delta[0] / dist, delta[1] / dist, delta[2] / dist];
+        let ref_up: [f32; 3] = if fwd[1].abs() > 0.92 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [0.0, 1.0, 0.0]
+        };
+        let right: [f32; 3] = render_normalize3(render_cross3(fwd, ref_up));
+        let up: [f32; 3] = render_normalize3(render_cross3(right, fwd));
+        let segments: usize = ((dist / 1.45).ceil() as usize).clamp(4, 28);
+        let seg_len: f32 = dist / segments as f32;
+        for seg_idx in 0..segments {
+            let t: f32 = (seg_idx as f32 + 0.5) / segments as f32;
+            let wave: f32 = ((t * 5.0 - anim_time * 4.2) * TAU).sin() * 0.5 + 0.5;
+            let center: [f32; 3] = [
+                start[0] + delta[0] * t,
+                start[1] + delta[1] * t,
+                start[2] + delta[2] * t,
+            ];
+            let basis: [[f32; 3]; 4] = [center, right, up, fwd];
+            let core_w: f32 = 0.14 + wave * 0.09;
+            let core_col: [u8; 4] = [255, (172.0 + wave * 74.0) as u8, 255, 255];
+            emit_instanced_cam_box(
+                frame,
+                basis,
+                CamBoxSpec::new(
+                    [0.0, 0.0, 0.0],
+                    [core_w, core_w, seg_len * 0.94],
+                    [0.0, 0.0, anim_time * 2.2 + seg_idx as f32 * 0.45],
+                    core_col,
+                    core_pbr,
+                    false,
+                    None,
+                ),
+            );
+            if seg_idx % 2 == 0 {
+                let ring_w: f32 = 0.34 + wave * 0.14;
+                emit_instanced_cam_box(
+                    frame,
+                    basis,
+                    CamBoxSpec::new(
+                        [0.0, 0.0, 0.0],
+                        [ring_w, ring_w, seg_len * 0.36],
+                        [0.0, 0.0, -anim_time * 3.4 + seg_idx as f32 * 0.65],
+                        [226, 72, 255, 138],
+                        sheath_pbr,
+                        true,
+                        None,
+                    ),
+                );
+            }
+        }
+    }
+}
+
+/// Scans nearby loaded emissive blocks for Beacons or Sunstone shrines and emits vertical translucent sky beams.
+///
+/// # Arguments
+///
+/// - `&InfiniteWorld` - Active infinite voxel world.
+/// - `[f32; 3]` - Current camera eye world position.
+/// - `f32` - Continuous animation clock in seconds.
+/// - `&mut DynamicPbrFrame<'_>` - Mutable per-frame instanced PBR collector.
+pub(crate) fn append_beacon_sky_beams(
+    world: &InfiniteWorld,
+    cam_pos: [f32; 3],
+    anim_time: f32,
+    frame: &mut DynamicPbrFrame<'_>,
+) {
+    let world_basis: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let mut beams: Vec<(f32, [i32; 3], BlockId)> = Vec::new();
+    for (pos, block) in world.collect_nearby_emissives(cam_pos, BEACON_BEAM_SEARCH_RADIUS) {
+        if !matches!(block, BlockId::Beacon | BlockId::Sunstone) {
+            continue;
+        }
+        if world.get_block(pos[0], pos[1] + 1, pos[2]).is_opaque() {
+            continue;
+        }
+        let d2: f32 =
+            (pos[0] as f32 + 0.5 - cam_pos[0]).powi(2) + (pos[2] as f32 + 0.5 - cam_pos[2]).powi(2);
+        beams.push((d2, pos, block));
+    }
+    beams.sort_by(|a: &(f32, [i32; 3], BlockId), b: &(f32, [i32; 3], BlockId)| a.0.total_cmp(&b.0));
+    beams.truncate(MAX_BEACON_BEAMS);
+    for (_, pos, block) in beams {
+        let is_sunstone: bool = block == BlockId::Sunstone;
+        let pulse: f32 = 1.0 + (anim_time * 3.2 + pos[0] as f32 * 0.5).sin() * 0.08;
+        let core_w: f32 = if is_sunstone { 0.28 } else { 0.24 } * pulse;
+        let halo_w: f32 = if is_sunstone { 0.60 } else { 0.52 } * pulse;
+        let (core_col, halo_col): ([u8; 4], [u8; 4]) = if is_sunstone {
+            ([255, 244, 186, 210], [255, 198, 72, 94])
+        } else {
+            ([218, 252, 255, 218], [96, 232, 255, 108])
+        };
+        let origin: [f32; 3] = [
+            pos[0] as f32 + 0.5,
+            pos[1] as f32 + 1.0 + BEACON_BEAM_HEIGHT * 0.5,
+            pos[2] as f32 + 0.5,
+        ];
+        let basis: [[f32; 3]; 4] = [origin, world_basis[0], world_basis[1], world_basis[2]];
+        let spin: f32 = if is_sunstone {
+            -anim_time * 0.85
+        } else {
+            anim_time * 1.15
+        };
+        emit_instanced_cam_box(
+            frame,
+            basis,
+            CamBoxSpec::new(
+                [0.0, 0.0, 0.0],
+                [core_w, BEACON_BEAM_HEIGHT, core_w],
+                [0.0, spin, 0.0],
+                core_col,
+                [12, 24, 255],
+                true,
+                None,
+            ),
+        );
+        emit_instanced_cam_box(
+            frame,
+            basis,
+            CamBoxSpec::new(
+                [0.0, 0.0, 0.0],
+                [halo_w, BEACON_BEAM_HEIGHT, halo_w],
+                [0.0, -spin * 0.7, 0.0],
+                halo_col,
+                [8, 36, 218],
+                true,
+                None,
+            ),
+        );
+    }
+}
+
+/// Emits dimension-specific 3D celestial backdrop cues (End cosmic starfield & Heaven golden sunbeam aura).
+///
+/// # Arguments
+///
+/// - `DimensionId` - Active sandbox dimension.
+/// - `[f32; 3]` - Current camera eye position.
+/// - `[f32; 3]` - Normalized directional light vector.
+/// - `f32` - Continuous animation clock in seconds.
+/// - `&mut DynamicPbrFrame<'_>` - Mutable per-frame instanced PBR collector.
+pub(crate) fn append_dimension_celestial_cues(
+    dim: DimensionId,
+    eye: [f32; 3],
+    sun_dir: [f32; 3],
+    anim_time: f32,
+    frame: &mut DynamicPbrFrame<'_>,
+) {
+    let world_basis: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    match dim {
+        DimensionId::End => {
+            let star_pbr: [u8; 3] = [8, 24, 255];
+            let nebula_pbr: [u8; 3] = [4, 48, 196];
+            for idx in 0..44_u32 {
+                let h0: f32 = ((idx.wrapping_mul(2_654_435_761) >> 8) & 0xFFFF) as f32 / 65535.0;
+                let h1: f32 = ((idx.wrapping_mul(1_597_334_677) >> 8) & 0xFFFF) as f32 / 65535.0;
+                let h2: f32 = ((idx.wrapping_mul(3_266_489_917) >> 8) & 0xFFFF) as f32 / 65535.0;
+                let az: f32 = h0 * TAU + anim_time * 0.008;
+                let elev: f32 = 0.14 + h1 * 1.28;
+                let radius: f32 = 250.0 + h2 * 55.0;
+                let ce: f32 = elev.cos();
+                let pos: [f32; 3] = [
+                    eye[0] + az.cos() * ce * radius,
+                    eye[1] + elev.sin() * radius,
+                    eye[2] + az.sin() * ce * radius,
+                ];
+                let twinkle: f32 = 0.62 + 0.38 * (anim_time * (1.8 + h2 * 2.6) + h0 * TAU).sin();
+                let sz: f32 = (1.1 + h2 * 1.6) * twinkle;
+                let col: [u8; 4] = if idx % 3 == 0 {
+                    [236, 224, 255, 255]
+                } else if idx % 3 == 1 {
+                    [188, 232, 255, 255]
+                } else {
+                    [246, 178, 255, 255]
+                };
+                let basis: [[f32; 3]; 4] = [pos, world_basis[0], world_basis[1], world_basis[2]];
+                emit_instanced_cam_box(
+                    frame,
+                    basis,
+                    CamBoxSpec::new(
+                        [0.0, 0.0, 0.0],
+                        [sz, sz, sz],
+                        [h1 * PI, az, h2 * PI],
+                        col,
+                        star_pbr,
+                        false,
+                        None,
+                    ),
+                );
+            }
+            for band in 0..6_u32 {
+                let ang: f32 = (band as f32 / 6.0) * PI - 0.5 * PI + anim_time * 0.012;
+                let pos: [f32; 3] = [
+                    eye[0] + ang.cos() * 190.0,
+                    eye[1] + 150.0 + (band as f32 * 1.1).sin() * 22.0,
+                    eye[2] + ang.sin() * 190.0,
+                ];
+                let basis: [[f32; 3]; 4] = [pos, world_basis[0], world_basis[1], world_basis[2]];
+                emit_instanced_cam_box(
+                    frame,
+                    basis,
+                    CamBoxSpec::new(
+                        [0.0, 0.0, 0.0],
+                        [46.0, 2.8, 16.0],
+                        [0.12, -ang, 0.25],
+                        [142, 64, 228, 56],
+                        nebula_pbr,
+                        true,
+                        None,
+                    ),
+                );
+            }
+        }
+        DimensionId::Heaven => {
+            let sun_pos: [f32; 3] = [
+                eye[0] + sun_dir[0] * 240.0,
+                eye[1] + sun_dir[1] * 240.0,
+                eye[2] + sun_dir[2] * 240.0,
+            ];
+            let fwd: [f32; 3] = render_normalize3(sun_dir);
+            let ref_up: [f32; 3] = if fwd[1].abs() > 0.92 {
+                [1.0, 0.0, 0.0]
+            } else {
+                [0.0, 1.0, 0.0]
+            };
+            let right: [f32; 3] = render_normalize3(render_cross3(fwd, ref_up));
+            let up: [f32; 3] = render_normalize3(render_cross3(right, fwd));
+            let basis: [[f32; 3]; 4] = [sun_pos, right, up, fwd];
+            let pulse: f32 = 1.0 + (anim_time * 1.4).sin() * 0.06;
+            emit_instanced_cam_box(
+                frame,
+                basis,
+                CamBoxSpec::new(
+                    [0.0, 0.0, 0.0],
+                    [20.0 * pulse, 20.0 * pulse, 3.0],
+                    [0.0, 0.0, anim_time * 0.18],
+                    [255, 248, 204, 255],
+                    [16, 20, 255],
+                    false,
+                    None,
+                ),
+            );
+            emit_instanced_cam_box(
+                frame,
+                basis,
+                CamBoxSpec::new(
+                    [0.0, 0.0, -2.0],
+                    [44.0 * pulse, 44.0 * pulse, 2.0],
+                    [0.0, 0.0, -anim_time * 0.14],
+                    [255, 226, 128, 86],
+                    [8, 32, 232],
+                    true,
+                    None,
+                ),
+            );
+            for ray in 0..4_u32 {
+                let angle: f32 = (ray as f32 / 4.0) * PI + anim_time * 0.10;
+                emit_instanced_cam_box(
+                    frame,
+                    basis,
+                    CamBoxSpec::new(
+                        [0.0, 0.0, -4.0],
+                        [74.0 * pulse, 5.5, 1.5],
+                        [0.0, 0.0, angle],
+                        [255, 238, 164, 62],
+                        [8, 36, 220],
+                        true,
+                        None,
+                    ),
+                );
+            }
+        }
+        DimensionId::Overworld | DimensionId::Nether => {}
+    }
+}
+
 /// Rotates a local vector by XYZ Euler angles.
 ///
 /// # Arguments
@@ -1515,6 +2723,8 @@ fn emit_instanced_cam_box(frame: &mut DynamicPbrFrame<'_>, basis: [[f32; 3]; 4],
     ];
     let mat_idx: u32 = if face_mats.is_some() {
         0
+    } else if is_translucent || color[3] < 255 {
+        frame.resolve_color_material(color, pbr_finish)
     } else {
         frame.resolve_solid_material([color[0], color[1], color[2]], pbr_finish)
     };

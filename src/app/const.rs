@@ -9,7 +9,15 @@ pub(crate) const MOBILE_PREVIEW_HEIGHT: u32 = 390;
 pub(crate) const HEADLESS_FLAG: &str = "--headless";
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const MOBILE_FLAG: &str = "--mobile";
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const SHOWCASE_FLAG_PREFIX: &str = "--showcase=";
 pub(crate) const FIXED_STEP_SECS: f32 = 1.0 / 60.0;
+#[cfg(target_arch = "wasm32")]
+pub(crate) const WEB_PROP_LOCATION: &str = "location";
+#[cfg(target_arch = "wasm32")]
+pub(crate) const WEB_PROP_SEARCH: &str = "search";
+#[cfg(target_arch = "wasm32")]
+pub(crate) const WEB_QUERY_SHOWCASE: &str = "showcase=";
 #[cfg(target_arch = "wasm32")]
 pub(crate) const WEB_SELECTOR_CANVAS: &str = "canvas";
 #[cfg(target_arch = "wasm32")]

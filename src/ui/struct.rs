@@ -18,6 +18,8 @@ pub struct F3Telemetry<'a> {
     #[get(type(copy))]
     pub(crate) biome: BiomeId,
     #[get(type(copy))]
+    pub(crate) dimension: DimensionId,
+    #[get(type(copy))]
     pub(crate) sky_light: u8,
     #[get(type(copy))]
     pub(crate) block_light: u8,
@@ -81,6 +83,8 @@ pub struct MenuStateSnapshot {
     pub(crate) return_screen: UiScreen,
     #[get(type(copy))]
     pub(crate) mode: GameMode,
+    #[get(type(copy))]
+    pub(crate) dimension: DimensionId,
     #[get(type(copy))]
     pub(crate) render_radius: i32,
     #[get(type(copy))]

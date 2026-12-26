@@ -869,3 +869,151 @@ fn narrow_inventory_recipe_book_toggle_and_multitouch_verified() {
     assert_eq!(a3.get_stick_y(), 0.0);
     assert!(!a3.get_attack_down());
 }
+
+#[test]
+fn all_four_dimensions_showcase_presets_and_slash_commands_verified() {
+    assert_eq!(
+        SlashCommand::parse("/tp nether"),
+        SlashCommand::TeleportDimension(DimensionId::Nether)
+    );
+    assert_eq!(
+        SlashCommand::parse("/tp heaven"),
+        SlashCommand::TeleportDimension(DimensionId::Heaven)
+    );
+    assert_eq!(
+        SlashCommand::parse("/tp end"),
+        SlashCommand::TeleportDimension(DimensionId::End)
+    );
+    assert_eq!(
+        SlashCommand::parse("/tp overworld"),
+        SlashCommand::TeleportDimension(DimensionId::Overworld)
+    );
+    assert_eq!(
+        SlashCommand::parse("/summon ender_dragon"),
+        SlashCommand::Summon(MobKind::EnderDragon)
+    );
+    assert_eq!(
+        SlashCommand::parse("/summon wither"),
+        SlashCommand::Summon(MobKind::Wither)
+    );
+    assert_eq!(
+        SlashCommand::parse("/summon sun_spirit"),
+        SlashCommand::Summon(MobKind::SunSpirit)
+    );
+    assert_eq!(
+        SlashCommand::parse("/summon aerwhale"),
+        SlashCommand::Summon(MobKind::Aerwhale)
+    );
+    assert_eq!(
+        SlashCommand::parse("/give netherite_sword 1"),
+        SlashCommand::Give(HotbarItem::NetheriteSword, 1)
+    );
+    assert_eq!(
+        SlashCommand::parse("/give eye_of_ender 12"),
+        SlashCommand::Give(HotbarItem::EyeOfEnder, 12)
+    );
+    let mut scene: MinecraftScene = MinecraftScene::create(true);
+    scene.switch_to_dimension(DimensionId::Nether);
+    assert_eq!(scene.get_world().active_dimension(), DimensionId::Nether);
+    scene.switch_to_dimension(DimensionId::Heaven);
+    assert_eq!(scene.get_world().active_dimension(), DimensionId::Heaven);
+    scene.switch_to_dimension(DimensionId::End);
+    assert_eq!(scene.get_world().active_dimension(), DimensionId::End);
+    assert!(
+        scene.get_mobs().active_boss_bar(scene.get_pos()).is_some(),
+        "expected Ender Dragon boss bar active in The End"
+    );
+    assert!(
+        scene.get_world().active_end_crystal_positions().len() >= 10,
+        "expected 10 End Crystals loaded atop End Obsidian Pillars"
+    );
+    for preset in [
+        "overworld",
+        "nether",
+        "heaven",
+        "end",
+        "enchant",
+        "brewing",
+        "crafting",
+    ] {
+        scene.apply_showcase_preset(preset);
+        assert_eq!(scene.get_ui_screen(), UiScreen::Playing);
+    }
+}
+
+#[test]
+fn aercloud_bounce_and_cushion_physics_verified() {
+    let mut world: InfiniteWorld = InfiniteWorld::new_with_gen(2026_0517, WorldGenType::Flat, 1);
+    let bx: i32 = 4;
+    let by: i32 = 50;
+    let bz: i32 = 4;
+    let _: bool = world.set_block(bx, by, bz, BlockId::BlueAercloud);
+    let mut pos: [f32; 3] = [bx as f32 + 0.5, by as f32 + 1.05, bz as f32 + 0.5];
+    let mut vel: [f32; 3] = [0.0, -16.0, 0.0];
+    let inp: PlayerMotionInput = PlayerMotionInput {
+        wish_dir: [0.0; 3],
+        jump: false,
+        jump_buffered: false,
+        coyote_active: false,
+        sneak: false,
+        sprint: false,
+        flying: false,
+        in_water: false,
+        fly_up: false,
+        fly_down: false,
+    };
+    let bounce_res: PlayerMotionResult =
+        step_player_physics(&mut pos, &mut vel, false, false, 1.0 / 60.0, &inp, &world);
+    assert!(
+        vel[1] > 10.0 && bounce_res.get_fall_impact_speed() == 0.0,
+        "BlueAercloud must bounce upward with zero fall impact, got vy={} impact={}",
+        vel[1],
+        bounce_res.get_fall_impact_speed()
+    );
+    let _: bool = world.set_block(bx, by, bz, BlockId::GoldAercloud);
+    let mut gpos: [f32; 3] = [bx as f32 + 0.5, by as f32 + 1.05, bz as f32 + 0.5];
+    let mut gvel: [f32; 3] = [0.0, -18.0, 0.0];
+    let cushion_res: PlayerMotionResult =
+        step_player_physics(&mut gpos, &mut gvel, false, false, 1.0 / 60.0, &inp, &world);
+    assert!(
+        cushion_res.get_on_ground() && cushion_res.get_fall_impact_speed() == 0.0,
+        "GoldAercloud must absorb fall damage cleanly"
+    );
+}
+
+#[test]
+fn webgl2_packed_chunk_batches_prebake_base_vertex_zero() {
+    let scene: MinecraftScene = MinecraftScene::create(true);
+    let world: &InfiniteWorld = scene.get_world();
+    let eye: [f32; 3] = scene.get_pos();
+    let mut gpu: GpuVoxelRenderer = GpuVoxelRenderer::new(true);
+    let coords: Vec<ChunkCoord> = world.get_chunks().keys().copied().collect();
+    gpu.mark_chunks_dirty(&coords);
+    gpu.sync_chunk_meshes(world, eye, [0.0, -1.0]);
+    assert!(!gpu.get_packed_entries().is_empty());
+    let mesh_buf: &GpuPbrMeshBuffer = gpu.get_cached_mesh_buffer();
+    let vert_len: u32 = mesh_buf.get_vertices().len() as u32;
+    let indices: &[u32] = mesh_buf.get_indices().as_slice();
+    assert!(vert_len > 24);
+    let mut checked_slices: usize = 0;
+    for entry in gpu.get_packed_entries() {
+        for slice in entry.get_slices() {
+            assert_eq!(
+                slice.get_base_vertex(),
+                0,
+                "WebGL2 drawElementsInstanced ignores base_vertex; chunk indices must be pre-baked"
+            );
+            let start: usize = slice.get_index_start() as usize;
+            let count: usize = slice.get_index_count() as usize;
+            assert!(start + count <= indices.len());
+            for &idx in &indices[start..start + count] {
+                assert!(
+                    idx >= 24 && idx < vert_len,
+                    "chunk index {idx} must point into chunk vertices [24..{vert_len})"
+                );
+            }
+            checked_slices += 1;
+        }
+    }
+    assert!(checked_slices > 0);
+}
